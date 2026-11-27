@@ -22,6 +22,7 @@ import { useInstall } from '@/lib/pwa'
 import { keepLens } from '@/lib/ledger/search'
 import { openPalette } from '@/lib/ledger/useLens'
 import { cn } from '@/lib/utils'
+import { useViewportFix } from '@/lib/viewport'
 import { CommandPalette } from '@/components/lens/CommandPalette'
 import { LedgerSaveError } from '@/components/shared/LedgerSaveError'
 
@@ -96,8 +97,9 @@ function BottomBar() {
   const active = NAV.findIndex((n) =>
     n.to === '/' ? pathname === '/' : pathname.startsWith(n.to),
   )
+  useViewportFix()
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:hidden">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex translate-y-(--viewport-shift,0px) items-end gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:hidden">
       <nav
         aria-label="Main"
         className="glass pointer-events-auto relative flex h-[60px] flex-1 items-stretch rounded-full p-1"

@@ -12,6 +12,7 @@ import type { SessionState } from '@/lib/auth/session'
 import { Onboarding } from '@/components/households/Onboarding'
 import { JoinHousehold } from '@/components/households/JoinHousehold'
 import { HouseholdScreen } from '@/components/households/HouseholdScreen'
+import { SESSION_KEY } from '@/lib/ledger/useLedger'
 
 const mocks = vi.hoisted(() => ({
   start: vi.fn(),
@@ -25,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   session: null as SessionState | null,
 }))
+// Server functions and Better Auth's client are HTTP calls: the only stubs.
 vi.mock('@/lib/households/server', () => ({
   startHousehold: mocks.start,
   getHouseholdInvite: mocks.preview,
@@ -36,11 +38,7 @@ vi.mock('@/lib/households/server', () => ({
   getHousehold: mocks.details,
   saveHouseholdSettings: mocks.saveSettings,
 }))
-vi.mock('@/lib/ledger/useLedger', () => ({
-  SESSION_KEY: ['session'],
-  LEDGER_KEY: ['ledger'],
-  useSession: () => ({ data: mocks.session }),
-}))
+vi.mock('@/lib/ledger/server')
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => (
     <a href="/">{children}</a>
@@ -68,6 +66,8 @@ function mount(component: React.ReactNode) {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   clients.push(client)
+  // The session as the server last said it, read by the real useSession.
+  if (mocks.session) client.setQueryData(SESSION_KEY, mocks.session)
   return render(
     <QueryClientProvider client={client}>{component}</QueryClientProvider>,
   )

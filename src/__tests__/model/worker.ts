@@ -12,10 +12,15 @@
  * The first invocation of a trial applies `drizzle/*.sql` to D1 and links
  * one Household's connection: a card that has its history (routine syncs
  * only) and a checking account reading back its history.
+ *
+ * For the model's checks, each delivery is logged in `model_deliveries`:
+ * its body, attempt, whether the consumer acked or retried it, and the
+ * HTTP statuses Bridge answered it with (`cut` for a dropped connection).
+ * The scheduled handler runs the production cron (`enqueueSyncs`).
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import type { SyncMessage } from '@/lib/updates/syncQueue'
-import { consumeSyncBatch } from '@/lib/updates/syncQueue'
+import { consumeSyncBatch, enqueueSyncs } from '@/lib/updates/syncQueue'
 import { bankKeys, encryptAccess } from '@/lib/updates/crypto'
 import { dbFromD1 } from '@/lib/db'
 import {
@@ -58,6 +63,9 @@ function setUp(env: Env) {
         .filter(Boolean)
       for (const statement of statements) await env.DB.prepare(statement).run()
     }
+    await env.DB.prepare(
+      'create table model_deliveries (seq integer primary key autoincrement, body text not null, attempts integer not null, outcome text not null, statuses text not null)',
+    ).run()
     const db = dbFromD1(env.DB)
     await db.insert(households).values({ id: HOUSEHOLD, name: 'Model' })
     await db.insert(accounts).values(
@@ -130,14 +138,58 @@ export default {
     return new Response('not found', { status: 404 })
   },
 
+  scheduled(_controller: unknown, env: Env, ctx: ExecutionContext): void {
+    ctx.waitUntil(setUp(env).then(() => enqueueSyncs(env.DB, env.SYNC_QUEUE)))
+  },
+
   async queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {
     await setUp(env)
-    await consumeSyncBatch(
-      env.DB,
-      batch,
-      bankKeys(env),
-      toFake(env.SIMPLEFIN_URL),
-      env.SYNC_QUEUE,
-    )
+    const fake = toFake(env.SIMPLEFIN_URL)
+    // One message per batch (max_batch_size 1), so one transport each.
+    for (const message of batch.messages) {
+      const statuses: Array<string> = []
+      const transport: typeof fetch = async (input, init) => {
+        try {
+          const response = await fake(input, init)
+          statuses.push(String(response.status))
+          return response
+        } catch (error) {
+          statuses.push('cut')
+          throw error
+        }
+      }
+      let outcome = 'none'
+      const watched = {
+        id: message.id,
+        timestamp: message.timestamp,
+        body: message.body,
+        attempts: message.attempts,
+        ack: () => {
+          outcome = 'ack'
+          message.ack()
+        },
+        retry: (options?: QueueRetryOptions) => {
+          outcome = 'retry'
+          message.retry(options)
+        },
+      } as Message<unknown>
+      await consumeSyncBatch(
+        env.DB,
+        { messages: [watched] } as unknown as MessageBatch<unknown>,
+        bankKeys(env),
+        transport,
+        env.SYNC_QUEUE,
+      )
+      await env.DB.prepare(
+        'insert into model_deliveries (body, attempts, outcome, statuses) values (?, ?, ?, ?)',
+      )
+        .bind(
+          JSON.stringify(message.body),
+          message.attempts,
+          outcome,
+          statuses.join(','),
+        )
+        .run()
+    }
   },
 }

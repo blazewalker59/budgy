@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { testDatabase } from '../../helpers/d1'
+import { TEST_AUTH_SECRET, sessionHeaders } from '../../helpers/session'
 import type { DatabaseSync } from 'node:sqlite'
 import { householdDatabase, householdRow } from '@/lib/households/scope'
 import { memberHousehold, requireHousehold } from '@/lib/households/membership'
@@ -40,28 +41,6 @@ import {
   transactions,
   user,
 } from '@/lib/db/schema'
-
-vi.mock('@/lib/auth/server', () => ({
-  getAuth: () => ({
-    api: {
-      getSession: ({ headers }: { headers: Headers }) => {
-        const id = headers.get('x-test-member')
-        return Promise.resolve(
-          id
-            ? {
-                user: {
-                  id,
-                  name: id,
-                  email: `${id}@example.com`,
-                  emailVerified: true,
-                },
-              }
-            : null,
-        )
-      },
-    },
-  }),
-}))
 
 const open: Array<DatabaseSync> = []
 afterEach(() => {
@@ -195,19 +174,28 @@ async function fixture() {
 
 describe('Household isolation', () => {
   it('derives request scope from verified membership, not a client Household header', async () => {
-    const { d1 } = await fixture()
+    const { d1, db } = await fixture()
     const env = {
       DB: d1,
       ALLOWED_EMAILS: 'alice@example.com,bob@example.com,stranger@example.com',
+      BETTER_AUTH_SECRET: TEST_AUTH_SECRET,
     }
-    const request = (id: string) =>
-      serverRequestContext.run(
-        {
-          env,
-          headers: new Headers({ 'x-test-member': id, 'x-household-id': 'b' }),
-        },
-        () => withMember(({ db }) => loadLedger(db)),
+    await db.insert(user).values(
+      ['stranger', 'not-allowed'].map((id) => ({
+        id,
+        name: id,
+        email: `${id}@example.com`,
+        emailVerified: true,
+      })),
+    )
+    // Better Auth's real session lookup; the client's Household header is ignored.
+    const request = async (id: string) => {
+      const headers = await sessionHeaders(db, id)
+      headers.set('x-household-id', 'b')
+      return serverRequestContext.run({ env, headers }, () =>
+        withMember(({ db: scoped }) => loadLedger(scoped)),
       )
+    }
     expect((await request('alice')).txns.map((t) => t.amount)).toEqual([500])
     expect((await request('bob')).txns.map((t) => t.amount)).toEqual([900])
     await expect(request('stranger')).rejects.toThrow('membership')

@@ -1,7 +1,15 @@
 /**
- * SimpleFIN history, connection health and single-account retries
+ * Single examples of SimpleFIN history, connection health and retries
  * (docs/adr/0014), against a fake Bridge that honours start-date, end-date
  * and account the way the real one does.
+ *
+ * The queue's rules over any sequence (no double import, balances, retry
+ * bounds, follow-up rounds, request windows, credentials) are the model's:
+ * src/__tests__/model/sync-queue.system.ts. What stays here needs a set-up
+ * the model doesn't drive: today's request budget, re-linking, two
+ * accounts sharing a window, wording Members see, reconnecting, other
+ * Households, and follow-ups stopping after their last round (too long a
+ * sequence for the model to reach).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
@@ -10,7 +18,6 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { SyncMessage } from '@/lib/updates/syncQueue'
 import { householdDatabase } from '@/lib/households/scope'
 import {
-  accountUpdates,
   bankAccounts,
   bankConnections,
   households,
@@ -18,7 +25,7 @@ import {
   transactions,
 } from '@/lib/db/schema'
 import { saveAccount } from '@/lib/ledger/accounts'
-import { HISTORY_DAYS, WINDOW_DAYS, syncConnection } from '@/lib/updates/sync'
+import { syncConnection } from '@/lib/updates/sync'
 import {
   consumeSyncBatch,
   enqueueSyncs,
@@ -183,30 +190,6 @@ const card = (history: FakeAccount['history']): FakeAccount => ({
 })
 
 describe('SimpleFIN history', () => {
-  it('reads a new account back about six months, in windows of at most 90 days, newest first', async () => {
-    const f = await fixture([card(spending(300))])
-    await f.link('ACT-1', 'Card')
-    await f.sync()
-    expect(f.requests).toHaveLength(2)
-    const [newest, older] = f.requests
-    expect(newest.end).toBeNull()
-    expect(now - newest.start!).toBeLessThanOrEqual(WINDOW_DAYS * DAY)
-    expect(older.end).toBe(newest.start)
-    expect(older.end! - older.start!).toBeLessThanOrEqual(WINDOW_DAYS * DAY)
-    expect(now - older.start!).toBeLessThanOrEqual(HISTORY_DAYS * DAY)
-    // Just this account each time: Bridge's per-account requests.
-    expect(f.requests.map((r) => r.accounts)).toEqual([['ACT-1'], ['ACT-1']])
-    // Purchases every 10 days back to day 171; nothing older than the cap.
-    expect(await f.added()).toBe(18)
-    expect(await f.row()).toMatchObject({ historyComplete: true })
-    // Each window is its own receipt, like any sync.
-    const receipts = await f.db.select().from(accountUpdates)
-    expect(receipts.map((r) => [r.source, r.status, r.added])).toEqual([
-      ['simplefin', 'succeeded', 9],
-      ['simplefin', 'succeeded', 9],
-    ])
-  })
-
   it('stops when a window comes back empty: the bank has no older history', async () => {
     const empty = await fixture([card([])])
     await empty.link('ACT-1', 'Card')

@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/sqlite-core'
 import { testDatabase } from '../../helpers/d1'
+import { TEST_AUTH_SECRET, cookieFor } from '../../helpers/session'
 import type { DatabaseSync } from 'node:sqlite'
 import type { CloudflareEnv } from '@/lib/db'
 import type { AdminAction } from '@/lib/demo/admin'
@@ -33,20 +34,6 @@ import { loadLedger } from '@/lib/ledger/queries'
 import { saveAccount } from '@/lib/ledger/accounts'
 import { createToken } from '@/lib/agents/tokens'
 
-// Better Auth's session comes from a real OAuth cookie; the test says whose
-// session this request carries instead.
-const auth = vi.hoisted(() => ({
-  current: null as null | {
-    user: { id: string; name: string; email: string; emailVerified: boolean }
-    session: { id: string }
-  },
-}))
-vi.mock('@/lib/auth/server', () => ({
-  getAuth: () => ({
-    api: { getSession: () => Promise.resolve(auth.current) },
-  }),
-}))
-
 const ADMIN = {
   id: 'admin',
   name: 'Ada',
@@ -63,7 +50,6 @@ const ALLOWED = 'ada@example.com, rae@example.com'
 
 const open: Array<DatabaseSync> = []
 afterEach(() => {
-  auth.current = null
   for (const sqlite of open.splice(0)) sqlite.close()
 })
 
@@ -87,13 +73,12 @@ async function fixture() {
     DB: d1,
     ALLOWED_EMAILS: ALLOWED,
     ADMIN_EMAILS: ADMIN.email,
+    BETTER_AUTH_SECRET: TEST_AUTH_SECRET,
   }
-  const as = <T>(person: typeof ADMIN | null, fn: () => Promise<T>) => {
-    auth.current = person && {
-      user: person,
-      session: { id: `s_${person.id}` },
-    }
-    return serverRequestContext.run({ headers: new Headers(), env }, fn)
+  // Better Auth's real session lookup, from the session's signed cookie.
+  const as = async <T>(person: typeof ADMIN | null, fn: () => Promise<T>) => {
+    const headers = person ? await cookieFor(`t_${person.id}`) : new Headers()
+    return serverRequestContext.run({ headers, env }, fn)
   }
   const setEnv = (next: Partial<CloudflareEnv>) => {
     env = { ...env, ...next }

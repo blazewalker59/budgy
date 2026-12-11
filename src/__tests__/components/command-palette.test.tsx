@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderApp } from '@test/render'
 import { CommandPalette } from '@/components/lens/CommandPalette'
 
 const mocks = vi.hoisted(() => ({
@@ -25,20 +26,6 @@ vi.mock('@tanstack/react-router', () => ({
   }) => select({ location: mocks.loc }),
 }))
 
-vi.mock('@/lib/ledger/book', async () => {
-  const { indexLedger } = await import('@/lib/model/ledger')
-  const { ledger } = await import('@test/factories')
-  const ix = indexLedger(ledger())
-  const plannedIds = new Set<string>()
-  return {
-    useBook: () => ({
-      ix,
-      today: '2026-10-08',
-      plannedIds,
-    }),
-  }
-})
-
 function open(query: string) {
   fireEvent.click(screen.getByRole('button', { name: /Search or filter/ }))
   fireEvent.change(screen.getByRole('combobox'), { target: { value: query } })
@@ -58,7 +45,7 @@ afterEach(() => {
 
 describe('Command palette destinations', () => {
   it('opens Planned bills and Store Rules on their real screens, with the filter', () => {
-    render(<CommandPalette />)
+    renderApp(<CommandPalette />)
     open('planned bills')
     fireEvent.click(screen.getByRole('option', { name: 'Planned bills' }))
     const bills = mocks.navigate.mock.calls.at(-1)?.[0]
@@ -71,7 +58,7 @@ describe('Command palette destinations', () => {
     mocks.loc.pathname = '/accounts'
     mocks.loc.search = { people: ['Alex'], tab: 'updates', month: '2026-10' }
     cleanup()
-    render(<CommandPalette />)
+    renderApp(<CommandPalette />)
     open('store rules')
     fireEvent.click(screen.getByRole('option', { name: 'Store Rules' }))
     const rules = mocks.navigate.mock.calls.at(-1)?.[0]
@@ -82,7 +69,7 @@ describe('Command palette destinations', () => {
   })
 
   it('still carries the filter onto Spending, and Agents stays a plain route', () => {
-    render(<CommandPalette />)
+    renderApp(<CommandPalette />)
     open('spending')
     fireEvent.click(screen.getByRole('option', { name: /^Spending/ }))
     const spending = mocks.navigate.mock.calls.at(-1)?.[0]

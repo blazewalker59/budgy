@@ -7,18 +7,6 @@ import { householdDatabase } from '@/lib/households/scope'
 import { LEGACY_HOUSEHOLD_ID } from '@/lib/households/membership'
 import { householdMembers, households, user } from '@/lib/db/schema'
 
-// A database failure mid-request, as Drizzle reports it: the SQL and the
-// values bound into it. Nothing else here can make a real query fail.
-vi.mock('@/lib/households/locale', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  householdTimeZone: () =>
-    Promise.reject(
-      new Error('Failed query: select … params: alice@example.com', {
-        cause: new Error('D1_ERROR: no such column'),
-      }),
-    ),
-}))
-
 const open: Array<DatabaseSync> = []
 afterEach(() => {
   for (const db of open.splice(0)) db.close()
@@ -43,6 +31,9 @@ describe('serveMcp', () => {
       { id: 'alice', email: 'alice@example.com' },
       'Agent',
     )
+    // A real query failing mid-request: Drizzle's error carries the SQL and
+    // its bound values, which must not reach the log.
+    sqlite.exec('ALTER TABLE households RENAME COLUMN time_zone TO zone')
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const response = await serveMcp(
       new Request('https://budgy.test/mcp', {
@@ -92,10 +83,7 @@ describe('serveMcp', () => {
         // The old address is still allowlisted; the new one isn't.
         { DB: d1, ALLOWED_EMAILS: 'alice@example.com' },
       )
-    // Admitted (this file's failing time zone then makes it a 500).
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     expect((await call()).status).not.toBe(401)
-    log.mockRestore()
     await db.update(user).set({ email: 'alice@elsewhere.example' })
     expect((await call()).status).toBe(401)
   })

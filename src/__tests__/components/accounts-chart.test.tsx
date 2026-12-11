@@ -1,16 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderApp } from '@test/render'
 import { ledger } from '../_setup/factories'
 import type { Account } from '@/lib/model/types'
 import { accountsOverTime } from '@/lib/model/accountsOverTime'
 import { AccountsChart } from '@/components/accounts/AccountsChart'
 
-const mocks = vi.hoisted(() => ({ ledger: null as unknown }))
-// AccountName reads label colours from the book; nothing else is needed.
-vi.mock('@/lib/ledger/book', () => ({
-  useBook: () => ({ ix: { ledger: mocks.ledger } }),
-}))
 afterEach(cleanup)
 
 const acct = (name: string, kind: Account['kind']): Account => ({
@@ -38,15 +34,15 @@ const book = ledger({
     { account: 'Card', date: '2026-11-04', amount: 120_000 },
   ],
 })
-mocks.ledger = book
 
 function show() {
-  render(
+  renderApp(
     <AccountsChart
       data={accountsOverTime(book, '2026-11-01', '2026-11-04')}
       today="2026-11-16"
       headline="Net worth −$700 since Nov 1"
     />,
+    { ledger: book },
   )
 }
 

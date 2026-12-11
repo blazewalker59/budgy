@@ -1,28 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { ledger } from '@test/factories'
-import { indexLedger } from '@/lib/model/ledger'
+import { renderApp } from '@test/render'
+import { addFromBank } from '@/lib/updates/server'
 import {
   AddBankAccounts,
   unlinkedBankAccounts,
 } from '@/components/accounts/AddBankAccounts'
 
-const mocks = vi.hoisted(() => ({ add: vi.fn() }))
-const ix = indexLedger(ledger())
-vi.mock('@/lib/ledger/book', () => ({ useBook: () => ({ ix }) }))
-vi.mock('@/lib/updates/server', () => ({ addFromBank: mocks.add }))
-vi.mock('@/lib/ledger/useLedger', () => ({ LEDGER_KEY: ['ledger'] }))
-vi.mock('@/lib/households/useHousehold', () => ({
-  useHousehold: () => ({ data: undefined }),
-}))
+// Server functions are HTTP calls to the Worker: the only stubs.
+vi.mock('@/lib/updates/server')
+vi.mock('@/lib/households/server')
+const book = ledger()
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
@@ -45,14 +35,7 @@ const bank = (providerId: string, name: string, over = {}) => ({
   ...over,
 })
 
-function mount(node: React.ReactNode) {
-  const client = new QueryClient({
-    defaultOptions: { mutations: { retry: false } },
-  })
-  return render(
-    <QueryClientProvider client={client}>{node}</QueryClientProvider>,
-  )
-}
+const mount = (node: React.ReactNode) => renderApp(node, { ledger: book })
 
 describe('Add these accounts', () => {
   it('offers only bank accounts that could be linked', () => {
@@ -67,7 +50,7 @@ describe('Add these accounts', () => {
   })
 
   it('adds each as a new account with a guessed kind, unless skipped', async () => {
-    mocks.add.mockResolvedValue({ added: 1, linked: 1 })
+    vi.mocked(addFromBank).mockResolvedValue({ added: 1, linked: 1 } as never)
     const onDone = vi.fn()
     mount(
       <AddBankAccounts
@@ -84,7 +67,7 @@ describe('Add these accounts', () => {
     fireEvent.click(skip)
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 account' }))
     await waitFor(() =>
-      expect(mocks.add).toHaveBeenCalledWith({
+      expect(addFromBank).toHaveBeenCalledWith({
         data: {
           choices: [
             {
@@ -105,7 +88,7 @@ describe('Add these accounts', () => {
   })
 
   it('won’t add one under a name already used', () => {
-    mount(<AddBankAccounts banks={[bank('p1', ix.ledger.accounts[0].name)]} />)
+    mount(<AddBankAccounts banks={[bank('p1', book.accounts[0].name)]} />)
     expect(screen.getByRole('alert').textContent).toMatch(/not already used/)
     expect(
       (

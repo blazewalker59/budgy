@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { ledger } from '@test/factories'
+import { renderApp } from '@test/render'
+import type { QueryClient } from '@tanstack/react-query'
+import type { Ledger } from '@/lib/model/types'
 import { AccountUpdates } from '@/components/accounts/AccountUpdates'
 import { EXPORT_LABELS } from '@/lib/updates/exports'
 
@@ -48,6 +45,8 @@ const mocks = vi.hoisted(() => ({
     { name: 'Asher', color: 'blue' },
   ],
 }))
+// Server functions are HTTP calls to the Worker: the only stubs of ours.
+vi.mock('@/lib/ledger/server')
 vi.mock('@/lib/updates/server', () => ({
   getAccountUpdates: mocks.get,
   updateAccountExport: mocks.update,
@@ -63,27 +62,6 @@ vi.mock('@/lib/updates/server', () => ({
   disconnectBank: vi.fn(),
   syncBank: vi.fn(),
 }))
-vi.mock('@/lib/ledger/useLedger', () => ({
-  LEDGER_KEY: ['ledger'],
-  useSession: () => ({
-    data: {
-      status: 'member',
-      member: { id: 'member' },
-      household: { id: 'hh_test' },
-    },
-  }),
-}))
-vi.mock('@/lib/ledger/book', () => ({
-  useBook: () => ({
-    ix: {
-      ledger: {
-        accounts: mocks.accounts,
-        labels: mocks.labels,
-        balances: [],
-      },
-    },
-  }),
-}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => (
     <a href="/spending">{children}</a>
@@ -95,15 +73,17 @@ function mount() {
   if (!mocks.tokens.getMockImplementation()) mocks.tokens.mockResolvedValue([])
   if (!mocks.connections.getMockImplementation())
     mocks.connections.mockResolvedValue([])
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  const l = ledger({
+    accounts: mocks.accounts.map((a) => ({
+      sourceName: a.name,
+      institution: null,
+      securedBy: null,
+      ...a,
+    })) as Ledger['accounts'],
+    labels: mocks.labels as Ledger['labels'],
   })
+  const { client } = renderApp(<AccountUpdates />, { ledger: l })
   clients.push(client)
-  return render(
-    <QueryClientProvider client={client}>
-      <AccountUpdates />
-    </QueryClientProvider>,
-  )
 }
 afterEach(() => {
   vi.useRealTimers()

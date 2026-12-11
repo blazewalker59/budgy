@@ -1,30 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { testDatabase } from '../../helpers/d1'
+import { TEST_AUTH_SECRET, sessionHeaders } from '../../helpers/session'
 import type { DatabaseSync } from 'node:sqlite'
 import type { CloudflareEnv, Database } from '@/lib/db'
 import { sessionState, signedIn } from '@/lib/auth/session'
 import { serverRequestContext } from '@/lib/db'
 import { householdMembers, households, session, user } from '@/lib/db/schema'
 import { LEGACY_HOUSEHOLD_ID } from '@/lib/households/membership'
-
-// The session comes from Better Auth's cookie handling, which needs a real
-// OAuth sign-in; the test supplies the user it would return instead.
-vi.mock('@/lib/auth/server', () => ({
-  getAuth: () => ({
-    api: {
-      getSession: ({ headers }: { headers: Headers }) =>
-        Promise.resolve({
-          user: {
-            id: 'alice',
-            name: 'Alice',
-            email: 'alice@example.com',
-            emailVerified: headers.get('x-verified') === 'yes',
-          },
-        }),
-    },
-  }),
-}))
 
 const open: Array<DatabaseSync> = []
 afterEach(() => {
@@ -44,10 +27,16 @@ async function stateFor(verified: boolean) {
   await db
     .insert(householdMembers)
     .values({ householdId: 'a', memberId: 'alice', role: 'owner' })
+  // Better Auth's real session lookup, from a signed session cookie.
+  const headers = await sessionHeaders(db, 'alice')
   return serverRequestContext.run(
     {
-      headers: new Headers({ 'x-verified': verified ? 'yes' : 'no' }),
-      env: { DB: d1, ALLOWED_EMAILS: 'alice@example.com' },
+      headers,
+      env: {
+        DB: d1,
+        ALLOWED_EMAILS: 'alice@example.com',
+        BETTER_AUTH_SECRET: TEST_AUTH_SECRET,
+      },
     },
     () => sessionState(),
   )

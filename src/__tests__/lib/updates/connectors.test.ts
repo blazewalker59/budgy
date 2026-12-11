@@ -1159,25 +1159,6 @@ describe('SimpleFIN sync', () => {
     expect(await shops(f.db)).toEqual([])
   })
 
-  it('retries a connection Bridge can’t reach, a few times, without holding up the others', async () => {
-    const f = await twoHouseholds()
-    f.failing.add('a')
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const first = batchOf([
-      { householdId: 'a', connectionId: f.idA },
-      { householdId: 'b', connectionId: f.idB },
-    ])
-    await consumeSyncBatch(f.env.DB, first.batch, KEY, f.transport)
-    expect(first.settled).toEqual([{ retry: 600 }, { acked: true }])
-    expect(await shops(f.db)).toEqual(['b:b shop'])
-
-    const last = batchOf([{ householdId: 'a', connectionId: f.idA }], 3)
-    await consumeSyncBatch(f.env.DB, last.batch, KEY, f.transport)
-    expect(last.settled).toEqual([{ acked: true }])
-    expect(JSON.stringify(log.mock.calls)).not.toContain('secret')
-    log.mockRestore()
-  })
-
   it('doesn’t retry what another try can’t fix, such as today’s request limit', async () => {
     const f = await twoHouseholds()
     await f.db

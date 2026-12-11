@@ -1,7 +1,14 @@
 /**
- * SimpleFIN history, connection health and single-account retries
+ * Single examples of SimpleFIN history, connection health and retries
  * (docs/adr/0014), against a fake Bridge that honours start-date, end-date
  * and account the way the real one does.
+ *
+ * The queue's rules over any sequence (no double import, balances, retry
+ * bounds, follow-up rounds, request windows, credentials) are the model's:
+ * src/__tests__/model/sync-queue.system.ts. What stays here needs a set-up
+ * the model doesn't drive: today's request budget, re-linking, two
+ * accounts sharing a window, wording Members see, reconnecting, and other
+ * Households.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
@@ -10,7 +17,6 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { SyncMessage } from '@/lib/updates/syncQueue'
 import { householdDatabase } from '@/lib/households/scope'
 import {
-  accountUpdates,
   bankAccounts,
   bankConnections,
   households,
@@ -18,7 +24,7 @@ import {
   transactions,
 } from '@/lib/db/schema'
 import { saveAccount } from '@/lib/ledger/accounts'
-import { HISTORY_DAYS, WINDOW_DAYS, syncConnection } from '@/lib/updates/sync'
+import { syncConnection } from '@/lib/updates/sync'
 import {
   consumeSyncBatch,
   enqueueSyncs,
@@ -183,30 +189,6 @@ const card = (history: FakeAccount['history']): FakeAccount => ({
 })
 
 describe('SimpleFIN history', () => {
-  it('reads a new account back about six months, in windows of at most 90 days, newest first', async () => {
-    const f = await fixture([card(spending(300))])
-    await f.link('ACT-1', 'Card')
-    await f.sync()
-    expect(f.requests).toHaveLength(2)
-    const [newest, older] = f.requests
-    expect(newest.end).toBeNull()
-    expect(now - newest.start!).toBeLessThanOrEqual(WINDOW_DAYS * DAY)
-    expect(older.end).toBe(newest.start)
-    expect(older.end! - older.start!).toBeLessThanOrEqual(WINDOW_DAYS * DAY)
-    expect(now - older.start!).toBeLessThanOrEqual(HISTORY_DAYS * DAY)
-    // Just this account each time: Bridge's per-account requests.
-    expect(f.requests.map((r) => r.accounts)).toEqual([['ACT-1'], ['ACT-1']])
-    // Purchases every 10 days back to day 171; nothing older than the cap.
-    expect(await f.added()).toBe(18)
-    expect(await f.row()).toMatchObject({ historyComplete: true })
-    // Each window is its own receipt, like any sync.
-    const receipts = await f.db.select().from(accountUpdates)
-    expect(receipts.map((r) => [r.source, r.status, r.added])).toEqual([
-      ['simplefin', 'succeeded', 9],
-      ['simplefin', 'succeeded', 9],
-    ])
-  })
-
   it('stops when a window comes back empty: the bank has no older history', async () => {
     const empty = await fixture([card([])])
     await empty.link('ACT-1', 'Card')
@@ -618,51 +600,6 @@ describe('Retrying single accounts', () => {
     } as unknown as Queue<SyncMessage>
     return { sent, queue }
   }
-  const failing = [
-    { code: 'act.failed', msg: 'Try later', account_id: 'ACT-1' },
-  ]
-
-  it('queues a failed account to try alone, a bounded number of times, for just that account', async () => {
-    const f = await fixture([card([[2, '-1.00']]), checking])
-    await f.link('ACT-1', 'Card')
-    await f.link('CHK', 'Checking')
-    await f.sync()
-    f.reply.errlist = failing
-    const q = sending()
-    const full = batchOf({ householdId: 'a', connectionId: f.id })
-    await consumeSyncBatch(f.d1, full.batch, KEY, f.transport, q.queue)
-    expect(full.settled).toEqual({ acked: true })
-    expect(q.sent).toEqual([
-      {
-        body: {
-          householdId: 'a',
-          connectionId: f.id,
-          accountIds: ['ACT-1'],
-          round: 1,
-        },
-        delaySeconds: 1800,
-      },
-    ])
-
-    // Still failing: one more, later.
-    const before = f.requests.length
-    const first = batchOf(q.sent[0].body)
-    await consumeSyncBatch(f.d1, first.batch, KEY, f.transport, q.queue)
-    expect(f.requests.slice(before).map((r) => r.accounts)).toEqual([['ACT-1']])
-    expect(q.sent[1]).toMatchObject({ body: { round: 2 }, delaySeconds: 7200 })
-    // Then the cron's turn.
-    const last = batchOf(q.sent[1].body)
-    await consumeSyncBatch(f.d1, last.batch, KEY, f.transport, q.queue)
-    expect(q.sent).toHaveLength(2)
-
-    // Working again: the account catches up and its problem clears.
-    f.reply.errlist = []
-    const again = batchOf(q.sent[0].body)
-    await consumeSyncBatch(f.d1, again.batch, KEY, f.transport, q.queue)
-    expect(q.sent).toHaveLength(2)
-    expect((await f.row()).problem).toBeNull()
-  })
-
   it('queues what failed in a Member’s Sync now, in their Household only', async () => {
     const f = await fixture([card([[2, '-1.00']])])
     const q = sending()

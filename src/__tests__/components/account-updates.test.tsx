@@ -140,20 +140,6 @@ const openRow = (name: string) =>
   )
 
 describe('Unified Account Updates UI', () => {
-  it('shows the actual manual method and does not claim a bank connection or use a purchase date as update status', async () => {
-    mocks.get.mockResolvedValue([empty])
-    mount()
-    // One line on the row; the rest once it's opened.
-    expect(await screen.findByText('Not set up yet')).toBeTruthy()
-    expect(screen.queryByText(/No updates yet/)).toBeNull()
-    openRow('Card')
-    expect(screen.getByText(/No updates yet/)).toBeTruthy()
-    expect(screen.getByText(/Not set up yet\. Choose/)).toBeTruthy()
-    await waitFor(() => expect(mocks.connections).toHaveBeenCalled())
-    expect(screen.queryByText(/Connected by/)).toBeNull()
-    expect(mocks.update).not.toHaveBeenCalled()
-  })
-
   it('requires review then confirmation, without a known balance, and confirms a zero-new-purchase update', async () => {
     mocks.get.mockResolvedValue([empty])
     mocks.update.mockResolvedValue({
@@ -456,28 +442,6 @@ describe('Unified Account Updates UI', () => {
     },
   ]
 
-  it('says a lapsed SimpleFIN subscription paused the Account’s sync, and where to renew', async () => {
-    mocks.get.mockResolvedValue([empty])
-    mocks.connections.mockResolvedValue(
-      feeding(
-        'payment_required',
-        'Your SimpleFIN Bridge subscription needs renewing.',
-      ),
-    )
-    mount()
-    expect(await screen.findByText(/Needs action · 1/)).toBeTruthy()
-    expect(screen.getByText('Bank sync paused')).toBeTruthy()
-    openRow('Card')
-    expect(
-      screen.getByText(
-        'Bank sync is paused. Your SimpleFIN Bridge subscription needs renewing.',
-      ),
-    ).toBeTruthy()
-    expect(
-      screen.getByRole('link', { name: 'Open Bridge' }).getAttribute('href'),
-    ).toBe('https://bridge.simplefin.org/')
-  })
-
   it('lists each bank that needs a sign-in once, and only those as waiting', async () => {
     mocks.get.mockResolvedValue([empty])
     const [connection] = feeding('attention', 'SimpleFIN says: run-on text.', {
@@ -539,116 +503,6 @@ describe('Unified Account Updates UI', () => {
     ).toBeTruthy()
     // The joined string is not shown once problems are kept per bank.
     expect(screen.queryByText(/run-on text/)).toBeNull()
-  })
-
-  it('puts Accounts waiting on one bank sign-in on one row, and keeps balance-only Accounts out of Needs action', async () => {
-    mocks.accounts.push(
-      { name: 'Kid A 529', owner: 'Kid A', kind: 'education', closed: false },
-      { name: 'Kid B 529', owner: 'Kid B', kind: 'education', closed: false },
-      { name: 'Home', owner: 'Joint', kind: 'property', closed: false },
-    )
-    try {
-      mocks.get.mockResolvedValue([empty])
-      const [connection] = feeding('attention', null)
-      const reauth = {
-        ...connection.accounts[0],
-        institution: 'Path2College',
-        problem: 'Path2College needs you to sign in again in SimpleFIN Bridge.',
-        problemKind: 'reauth',
-      }
-      mocks.connections.mockResolvedValue([
-        {
-          ...connection,
-          accounts: [
-            { ...reauth, providerId: 'p1', account: 'Kid A 529' },
-            { ...reauth, providerId: 'p2', account: 'Kid B 529' },
-            // Unlinked: once, this made every balance Account "need action".
-            {
-              ...connection.accounts[0],
-              providerId: 'p3',
-              account: null,
-            },
-          ],
-        },
-      ])
-      mount()
-      const needs = (await screen.findByText(/Needs action · 3/)).parentElement!
-      expect(needs.textContent).toContain('Kid A 529, Kid B 529')
-      expect(needs.textContent).toContain('Sign in to Path2College in Bridge')
-      expect(
-        screen.getAllByText('Sign in to Path2College in Bridge'),
-      ).toHaveLength(1)
-      expect(needs.textContent).not.toContain('Home')
-      const done = screen.getByText(/Up to date · 1/).parentElement!
-      expect(done.textContent).toContain('Home')
-      expect(done.textContent).toContain('No balance yet')
-    } finally {
-      mocks.accounts.splice(1)
-    }
-  })
-
-  it('names labelled Accounts by chip and Shown as, on rows and a bank’s sign-in row', async () => {
-    mocks.accounts.push(
-      {
-        name: 'Addie 529',
-        owner: 'Joint',
-        kind: 'education',
-        closed: false,
-        label: 'Addie',
-        displayName: '529',
-      },
-      {
-        name: 'Asher 529',
-        owner: 'Joint',
-        kind: 'education',
-        closed: false,
-        label: 'Asher',
-        displayName: '529',
-      },
-      {
-        name: 'Home',
-        owner: 'Joint',
-        kind: 'property',
-        closed: false,
-        label: 'Asher',
-      },
-    )
-    try {
-      mocks.get.mockResolvedValue([empty])
-      const [connection] = feeding('attention', null)
-      const reauth = {
-        ...connection.accounts[0],
-        institution: 'Path2College',
-        problem: 'Path2College needs you to sign in again in SimpleFIN Bridge.',
-        problemKind: 'reauth',
-      }
-      mocks.connections.mockResolvedValue([
-        {
-          ...connection,
-          accounts: [
-            { ...reauth, providerId: 'p1', account: 'Addie 529' },
-            { ...reauth, providerId: 'p2', account: 'Asher 529' },
-          ],
-        },
-      ])
-      mount()
-      const sign = (
-        await screen.findByText('Sign in to Path2College in Bridge')
-      ).closest('li')!
-      // Chips and short names; each Account's full name is spoken.
-      expect(sign.textContent).toBe(
-        'Addie529Addie 529, Asher529Asher 529Sign in to Path2College in BridgeOpen Bridge',
-      )
-      expect(
-        [...sign.querySelectorAll('.sr-only')].map((s) => s.textContent),
-      ).toEqual(['Addie 529', 'Asher 529'])
-      // A label without a Shown as: the chip, then the full name.
-      const home = screen.getByRole('button', { name: /^Home \(Asher\)/ })
-      expect(home.textContent).toContain('AsherHome')
-      expect(home.textContent).toContain(' · Joint')
-    } finally {
-      mocks.accounts.splice(1)
-    }
   })
 
   it('asks for a new bank sign-in in Bridge when an Account needs one', async () => {

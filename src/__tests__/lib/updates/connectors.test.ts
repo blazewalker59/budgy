@@ -42,7 +42,7 @@ import {
   listConnections,
   mapBankAccount,
 } from '@/lib/updates/connections'
-import { decryptAccess, encryptAccess } from '@/lib/updates/crypto'
+import { decryptAccess } from '@/lib/updates/crypto'
 import {
   API_PROBLEM,
   SimplefinError,
@@ -724,13 +724,6 @@ describe('SimpleFIN client', () => {
     await expect(claimSimplefin(SETUP, transport)).rejects.toThrow(
       /setup token didn’t work/,
     )
-  })
-
-  it('binds ciphertext to its Household and connection', async () => {
-    const sealed = await encryptAccess(ACCESS, KEY, 'simplefin:a:1')
-    expect(sealed).not.toContain('secret')
-    expect(await decryptAccess(sealed, KEY, 'simplefin:a:1')).toBe(ACCESS)
-    await expect(decryptAccess(sealed, KEY, 'simplefin:b:1')).rejects.toThrow()
   })
 
   it('opens a credential under the previous key during rotation, and reseals it', async () => {

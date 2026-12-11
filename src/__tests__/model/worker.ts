@@ -49,17 +49,15 @@ function setUp(env: Env) {
       ).all<{ n: number }>()
     ).results
     if (n) return
-    // One batch: each D1 call is a settle round on tear's host.
-    const statements = readdirSync(MIGRATIONS)
+    for (const file of readdirSync(MIGRATIONS)
       .filter((f) => f.endsWith('.sql'))
-      .sort()
-      .flatMap((file) =>
-        readFileSync(new URL(file, MIGRATIONS), 'utf8')
-          .split('--> statement-breakpoint')
-          .map((s) => s.trim())
-          .filter(Boolean),
-      )
-    await env.DB.batch(statements.map((s) => env.DB.prepare(s)))
+      .sort()) {
+      const statements = readFileSync(new URL(file, MIGRATIONS), 'utf8')
+        .split('--> statement-breakpoint')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      for (const statement of statements) await env.DB.prepare(statement).run()
+    }
     const db = dbFromD1(env.DB)
     await db.insert(households).values({ id: HOUSEHOLD, name: 'Model' })
     await db.insert(accounts).values(

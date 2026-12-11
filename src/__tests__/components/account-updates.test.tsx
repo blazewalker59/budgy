@@ -106,6 +106,7 @@ function mount() {
   )
 }
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   for (const client of clients.splice(0)) client.clear()
   vi.resetAllMocks()
@@ -262,6 +263,11 @@ describe('Unified Account Updates UI', () => {
     expect(await screen.findByText('Bearer bu_secret')).toBeTruthy()
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, { clipboard: { writeText } })
+    // "Copied" resets after 2 s: a timer that mustn't outlive the test file.
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ['setTimeout', 'clearTimeout'],
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Copy header value' }))
     expect(writeText).toHaveBeenCalledWith('Bearer bu_secret')
     expect(await screen.findByText('Copied')).toBeTruthy()
@@ -270,6 +276,7 @@ describe('Unified Account Updates UI', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(screen.queryByText('Bearer bu_secret')).toBeNull()
+    vi.clearAllTimers()
   })
 
   it('links a bank account from its Budgy Account, with connections collapsed', async () => {

@@ -37,7 +37,9 @@ Set `DEV_MEMBER_EMAIL` to skip Google locally (development builds only).
 Add your own email to `ADMIN_EMAILS` in `.dev.vars` to use the demo
 sandbox locally (it works with `DEV_MEMBER_EMAIL` too).
 
-`bun run ci` runs format, lint, typecheck, tests and the build.
+`bun run ci` runs format, lint, typecheck, the migration drift check, tests
+(examples and tear properties), the tear model test and the build. Tests run
+on Node 24 (`.node-version`), which `node:sqlite` needs.
 
 ## Demo sandbox
 
@@ -80,8 +82,10 @@ account's purchases, record balances, and Move or note purchases.
 
 ## Deploy
 
-Merges to `main` deploy to production via GitHub Actions (no staging). By
-hand: `bun run ship`. Migrations: `bun run db:migrate:remote -- --env production`.
+Merges to `main` deploy to production via GitHub Actions (no staging), through
+the shared [`blazewalker59/ci`](https://github.com/blazewalker59/ci) workflow:
+migrations, then the tested `dist/`, then a `/health` check. By hand:
+`bun run ship`. Migrations alone: `bun run migrate:remote`.
 Purchases come in per Account: upload its export on its Accounts sheet.
 The routine update flow is **Accounts → Updates**: choose an
 export, review its purchases, and confirm. This needs no known balance and keeps

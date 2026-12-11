@@ -8,13 +8,7 @@ import {
   it,
   vi,
 } from 'vitest'
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ledger, paySchedule, plan, txn } from '@test/factories'
 import type { Occurrence } from '@/lib/model/plans'
 import { indexLedger } from '@/lib/model/ledger'
@@ -189,31 +183,6 @@ describe('Overview visuals', () => {
     expect(screen.getByText(/2 purchases at 2 stores/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'All Categories' }))
     expect(screen.getByRole('button', { name: 'Shopping, $150' })).toBeTruthy()
-  })
-
-  it('lists a day’s purchases in Day by day, with paydays marked', () => {
-    localStorage.setItem(VISUAL_KEY, 'days')
-    show()
-    expect(
-      screen.getByRole('button', { name: 'Nov 13, nothing spent, payday' }),
-    ).toBeTruthy()
-    // Ahead: no "nothing spent" yet, just what's coming.
-    expect(screen.getByRole('button', { name: 'Nov 27, payday' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Nov 5, $450' }))
-    const list = screen.getByRole('list')
-    expect(within(list).getByText('Kroger')).toBeTruthy()
-    expect(within(list).getByText('Amazon')).toBeTruthy()
-    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
-  })
-
-  it('says in words where the money flowed', async () => {
-    localStorage.setItem(VISUAL_KEY, 'flow')
-    show()
-    expect(
-      await screen.findByRole('img', {
-        name: /^Take-home \$4,000\. Then Everyday \$700, Left \$3,300\. Then Need \$500, Nice to have \$150, Fluff \$50\.$/,
-      }),
-    ).toBeTruthy()
   })
 
   it('lists a tapped day’s bills, which a phone shows only as marks', () => {

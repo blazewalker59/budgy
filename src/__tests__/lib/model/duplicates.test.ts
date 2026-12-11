@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { gen, property } from '@anomaly/tear/pbt'
+import { propTest } from '@anomaly/tear/pbt/vitest'
 import { ledger, txn } from '@test/factories'
 import { indexLedger } from '@/lib/model/ledger'
 import { pairKey, possibleDuplicates } from '@/lib/model/duplicates'
@@ -39,36 +41,6 @@ describe('possible duplicates', () => {
       ['again', 'near'],
       [synced.id, 'far'],
     ])
-  })
-
-  it('leaves other Accounts, other amounts, distant dates and kept pairs alone', () => {
-    const cases = [
-      { ...uploaded, account: 'Blaze Apple Card' },
-      { ...uploaded, amount: 210_001 },
-      { ...uploaded, date: '2026-10-05' },
-    ]
-    for (const other of cases)
-      expect(
-        possibleDuplicates(indexLedger(ledger({ txns: [other, synced] }))),
-      ).toEqual([])
-    expect(
-      possibleDuplicates(
-        indexLedger(
-          ledger({
-            txns: [uploaded, synced],
-            kept: [pairKey(uploaded.id, synced.id)],
-          }),
-        ),
-      ),
-    ).toEqual([])
-  })
-
-  it('never pairs two synced purchases: the bank knows those apart', () => {
-    expect(
-      possibleDuplicates(
-        indexLedger(ledger({ txns: [{ ...uploaded, synced: true }, synced] })),
-      ),
-    ).toEqual([])
   })
 
   it('pairs a starting purchase with an upload under another name; the upload stays', () => {
@@ -122,4 +94,93 @@ describe('possible duplicates', () => {
       possibleDuplicates(indexLedger(ledger({ txns: [clean, other] }))),
     ).toEqual([])
   })
+})
+
+/** Up to 7 purchases over 2 Accounts, 2 amounts, 5 nearby days and 3 Stores. */
+const purchases = gen
+  .array(
+    gen.record({
+      account: gen.constantFrom('Blaze Apple Card', 'Joint Checking (0001)'),
+      amount: gen.constantFrom(2000, 2100),
+      date: gen.constantFrom(
+        '2026-10-01',
+        '2026-10-02',
+        '2026-10-04',
+        '2026-10-05',
+        '2026-10-09',
+      ),
+      store: gen.constantFrom('Shellpoint', 'Ach Pmt Shellpoint', 'Kroger'),
+      starting: gen.bool(),
+      synced: gen.bool(),
+    }),
+    { maxLength: 7 },
+  )
+  .map((rows) =>
+    rows.map((r, i) =>
+      txn({
+        ...r,
+        id: `p${i}`,
+        description: r.store,
+        starting: r.starting || undefined,
+        synced: r.synced || undefined,
+      }),
+    ),
+  )
+const days = (a: string, b: string) =>
+  Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000
+
+describe('possible duplicates, for any purchases', () => {
+  propTest(
+    'pairs are same-Account, same-amount, near, distinct, never synced twice or kept',
+    property(
+      purchases,
+      gen.array(gen.int({ min: 0, max: 6 }), { maxLength: 2 }),
+      (txns, keptAt, cx) => {
+        const kept = keptAt.flatMap((i) =>
+          txns[i] && txns[i + 1] ? [pairKey(txns[i].id, txns[i + 1].id)] : [],
+        )
+        const pairs = possibleDuplicates(indexLedger(ledger({ txns, kept })))
+        cx.collect(pairs.length ? `${Math.min(pairs.length, 3)} pairs` : 'none')
+        const seen = new Set<string>()
+        for (const { goes, stays, key } of pairs) {
+          expect(goes.id, 'not-itself').not.toBe(stays.id)
+          expect(key, 'key-either-order').toBe(pairKey(stays.id, goes.id))
+          expect(pairKey(goes.id, stays.id), 'pairKey-symmetric').toBe(key)
+          expect(goes.account, 'same-account').toBe(stays.account)
+          expect(goes.amount, 'same-amount').toBe(stays.amount)
+          expect(days(goes.date, stays.date), 'near').toBeLessThanOrEqual(3)
+          expect(!!goes.synced && !!stays.synced, 'not-both-synced').toBe(false)
+          expect(kept, 'not-kept').not.toContain(key)
+          for (const id of [goes.id, stays.id]) {
+            expect(seen.has(id), 'one-pair-per-purchase').toBe(false)
+            seen.add(id)
+          }
+        }
+      },
+    ),
+  )
+
+  // Known bug, https://github.com/blazewalker59/budgy/issues/6: ties have no
+  // tie-break, so three identical purchases pair differently in another
+  // order. Remove .skip once fixed, and pin the issue's minimal case.
+  propTest.skip(
+    'the pairs found don’t depend on the order purchases come in',
+    property(
+      purchases,
+      gen.array(gen.int({ min: 0, max: 100 }), { minLength: 7, maxLength: 7 }),
+      (txns, ranks, cx) => {
+        const shuffled = txns
+          .map((t, i) => ({ t, rank: ranks[i] }))
+          .sort((a, b) => a.rank - b.rank)
+          .map(({ t }) => t)
+        const keys = (list: typeof txns) =>
+          possibleDuplicates(indexLedger(ledger({ txns: list }))).map(
+            (p) => p.key,
+          )
+        const found = keys(txns)
+        cx.collect(found.length ? 'pairs' : 'none')
+        expect(keys(shuffled), 'order-invariant').toEqual(found)
+      },
+    ),
+  )
 })

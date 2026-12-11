@@ -18,3 +18,9 @@ seed/
 
 # Agent worktrees (local only)
 .claude/worktrees/
+
+# tear and tool caches
+.tear-failures/
+.tear-report.json
+.ci.log
+node_modules/.cache/

@@ -1,0 +1,25 @@
+# The sync queue's bindings for the tear model (sync-queue.system.ts), as in
+# wrangler.jsonc: D1 `DB` and the `budgy-sync` queue, produced and consumed
+# by the same Worker, one message per batch, three attempts.
+name = "budgy-sync-model"
+main = "worker.ts"
+compatibility_date = "2025-09-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "budgy-db"
+database_id = "budgy-model"
+
+[[queues.producers]]
+binding = "SYNC_QUEUE"
+queue = "budgy-sync"
+
+[[queues.consumers]]
+queue = "budgy-sync"
+max_batch_size = 1
+max_batch_timeout = 5
+max_retries = 3
+max_concurrency = 2
+
+[vars]
+BANK_CONNECTION_KEY = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="

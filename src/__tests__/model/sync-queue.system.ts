@@ -5,8 +5,8 @@
  *
  * Each step runs the cron, redelivers the last acknowledged message (queues
  * deliver at least once), answers an open Bridge request, or moves the
- * clock to a retry (10 minutes) or a single-account follow-up (30 minutes,
- * 2 hours). Bridge answers with an export from a small pool of overlapping
+ * clock on to the next delayed message: a retry (10, then 20 minutes) or a
+ * single-account follow-up (30 minutes, then 2 hours). Bridge answers with an export from a small pool of overlapping
  * transactions (a card on routine syncs, a checking account reading back
  * its history), one that reports an account failed, a bank sign-in needed
  * or leaves an account out, a 402, a 403, a 500, or a cut connection. Two
@@ -23,7 +23,8 @@
  * - `unreachable-retried`: Bridge unreachable on the first request is
  *   retried while attempts remain.
  * - `follow-up-rounds`: single-account follow-ups go at most two rounds,
- *   for accounts Bridge failed or left out.
+ *   for accounts Bridge failed or left out. (A third round takes longer
+ *   than a trial; sync.test.ts pins that the rounds stop.)
  * - `window-at-most-90-days`, `history-at-most-180-days`,
  *   `history-per-account`, `history-newest-first`: every request Bridge
  *   gets is one it allows, and history reads back newest first.
@@ -173,6 +174,7 @@ type Act =
         /** What the reply says, for the checks. */
         cents?: number
         problem?: Problem
+        outage?: boolean
       }
     }
   | { env: { kind: 'advance'; by: { ms: number } } }
@@ -185,6 +187,8 @@ interface State {
   /** Bridge calls already checked, and each account's last history end. */
   seen: Array<string>
   historyEnd: Record<string, number>
+  /** Bridge's last answer was a 500 or a cut. */
+  outage: boolean
 }
 
 const snap = (w: World<State>) => w.snapshots['worker'] as Snap | undefined
@@ -240,7 +244,13 @@ export default test({
   hosts: { worker: edge },
   links: { worker: ['worker', 'simplefin'] },
   services: ['simplefin'],
-  state: (): State => ({ balances: [], failed: [], seen: [], historyEnd: {} }),
+  state: (): State => ({
+    balances: [],
+    failed: [],
+    seen: [],
+    historyEnd: {},
+    outage: false,
+  }),
   choices(w: World<State>): Array<Choice<Act>> {
     const out: Array<Choice<Act>> = [
       choice<Act>({ worker: { kind: 'scheduled' } }, 2),
@@ -252,7 +262,7 @@ export default test({
       const answer = (
         part: unknown,
         weight: number,
-        sent?: { cents: number; problem?: Problem },
+        sent?: { cents?: number; problem?: Problem; outage?: boolean },
       ) =>
         out.push(
           choice<Act>({ simplefin: { call: call.id, part, ...sent } }, weight),
@@ -267,22 +277,35 @@ export default test({
           cents: EXPORTS[0].cents,
           problem,
         })
-      for (const status of [402, 403, 500]) answer(reply.json(status, {}), 1)
-      answer(reply.cut(), 1)
+      for (const status of [402, 403]) answer(reply.json(status, {}), 1)
+      // Bridge unreachable; an outage lasts until Bridge answers again, so
+      // a message can run out of attempts.
+      const down = w.state.outage ? 8 : 2
+      answer(reply.json(500, {}), down, { outage: true })
+      answer(reply.cut(), down, { outage: true })
     }
+    // On to the next delayed message: a retry (10, then 20 minutes) or a
+    // single-account follow-up (30 minutes, then 2 hours).
     if (!w.calls.length)
-      for (const minutes of [10, 30, 120])
+      for (const [minutes, weight] of [
+        [10, 3],
+        [20, 2],
+        [30, 2],
+        [120, 1],
+      ])
         out.push(
-          choice<Act>({
-            env: { kind: 'advance', by: { ms: minutes * 60_000 } },
-          }),
+          choice<Act>(
+            { env: { kind: 'advance', by: { ms: minutes * 60_000 } } },
+            weight,
+          ),
         )
     return out
   },
   act(w: World<State>, action: Act) {
     checkRequests(w)
     if ('simplefin' in action) {
-      const { cents, problem } = action.simplefin
+      const { cents, problem, outage } = action.simplefin
+      w.state.outage = outage === true
       if (cents !== undefined && !w.state.balances.includes(cents))
         w.state.balances.push(cents)
       if (

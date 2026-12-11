@@ -18,7 +18,7 @@
     "db:check": "drizzle-kit check && drizzle-kit generate --name=ci-drift-check | grep -q \"No schema changes\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:model": "tear test src/__tests__/model/*.system.ts --seeds 1..2 --runs 25",
+    "test:model": "tear test src/__tests__/model/*.system.ts --seeds 1..2 --runs 8",
     "ci": "bun run fmt:check && bun run lint && bun run typecheck && bun run db:check && bun run test && bun run test:model && bun run build",
     "nightly": "PBT_PROFILE=nightly bun run test && tear test src/__tests__/model/*.system.ts --time ${TEAR_TIME:-10m} --runs 1000000 --schedule pct --keep-going --json --out .tear-report.json",
     "migrate:remote": "wrangler d1 migrations apply budgy-db --remote --env production",

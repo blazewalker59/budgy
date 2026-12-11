@@ -7,8 +7,9 @@
  * bounds, follow-up rounds, request windows, credentials) are the model's:
  * src/__tests__/model/sync-queue.system.ts. What stays here needs a set-up
  * the model doesn't drive: today's request budget, re-linking, two
- * accounts sharing a window, wording Members see, reconnecting, and other
- * Households.
+ * accounts sharing a window, wording Members see, reconnecting, other
+ * Households, and follow-ups stopping after their last round (too long a
+ * sequence for the model to reach).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
@@ -600,6 +601,51 @@ describe('Retrying single accounts', () => {
     } as unknown as Queue<SyncMessage>
     return { sent, queue }
   }
+  const failing = [
+    { code: 'act.failed', msg: 'Try later', account_id: 'ACT-1' },
+  ]
+
+  it('queues a failed account to try alone, a bounded number of times, for just that account', async () => {
+    const f = await fixture([card([[2, '-1.00']]), checking])
+    await f.link('ACT-1', 'Card')
+    await f.link('CHK', 'Checking')
+    await f.sync()
+    f.reply.errlist = failing
+    const q = sending()
+    const full = batchOf({ householdId: 'a', connectionId: f.id })
+    await consumeSyncBatch(f.d1, full.batch, KEY, f.transport, q.queue)
+    expect(full.settled).toEqual({ acked: true })
+    expect(q.sent).toEqual([
+      {
+        body: {
+          householdId: 'a',
+          connectionId: f.id,
+          accountIds: ['ACT-1'],
+          round: 1,
+        },
+        delaySeconds: 1800,
+      },
+    ])
+
+    // Still failing: one more, later.
+    const before = f.requests.length
+    const first = batchOf(q.sent[0].body)
+    await consumeSyncBatch(f.d1, first.batch, KEY, f.transport, q.queue)
+    expect(f.requests.slice(before).map((r) => r.accounts)).toEqual([['ACT-1']])
+    expect(q.sent[1]).toMatchObject({ body: { round: 2 }, delaySeconds: 7200 })
+    // Then the cron's turn.
+    const last = batchOf(q.sent[1].body)
+    await consumeSyncBatch(f.d1, last.batch, KEY, f.transport, q.queue)
+    expect(q.sent).toHaveLength(2)
+
+    // Working again: the account catches up and its problem clears.
+    f.reply.errlist = []
+    const again = batchOf(q.sent[0].body)
+    await consumeSyncBatch(f.d1, again.batch, KEY, f.transport, q.queue)
+    expect(q.sent).toHaveLength(2)
+    expect((await f.row()).problem).toBeNull()
+  })
+
   it('queues what failed in a Member’s Sync now, in their Household only', async () => {
     const f = await fixture([card([[2, '-1.00']])])
     const q = sending()

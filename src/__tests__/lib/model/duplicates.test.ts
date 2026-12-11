@@ -1,9 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import { gen, property } from '@anomaly/tear/pbt'
-import { propTest } from '@anomaly/tear/pbt/vitest'
+import { createVitestPropTest, propTest } from '@anomaly/tear/pbt/vitest'
 import { ledger, txn } from '@test/factories'
 import { indexLedger } from '@/lib/model/ledger'
 import { pairKey, possibleDuplicates } from '@/lib/model/duplicates'
+
+/**
+ * A property that fails today because of issue #6: it.fails, so the gate
+ * stays green while the bug is real, and a warning names it in every run.
+ */
+const knownBug6 = createVitestPropTest((name, fn, timeout) =>
+  it.fails(
+    name,
+    async () => {
+      console.warn(
+        `KNOWN BUG #6 still present (expected failure): ${name}. https://github.com/blazewalker59/budgy/issues/6`,
+      )
+      await fn()
+    },
+    timeout,
+  ),
+)
 
 const account = 'Joint Checking (0001)'
 const uploaded = txn({
@@ -160,11 +177,13 @@ describe('possible duplicates, for any purchases', () => {
     ),
   )
 
-  // Known bug, https://github.com/blazewalker59/budgy/issues/6: ties have no
-  // tie-break, so three identical purchases pair differently in another
-  // order. Remove .skip once fixed, and pin the issue's minimal case.
-  propTest.skip(
-    'the pairs found don’t depend on the order purchases come in',
+  // KNOWN BUG #6 (https://github.com/blazewalker59/budgy/issues/6): ties
+  // have no tie-break, so three identical purchases pair differently in
+  // another order. This runs as an expected failure, pinned to the issue's
+  // minimal case so it fails every run, and says so in the output. Once #6
+  // is fixed it goes red: make it a plain propTest and keep the .example.
+  knownBug6(
+    'KNOWN BUG #6: the pairs found don’t depend on the order purchases come in',
     property(
       purchases,
       gen.array(gen.int({ min: 0, max: 100 }), { minLength: 7, maxLength: 7 }),
@@ -181,6 +200,21 @@ describe('possible duplicates, for any purchases', () => {
         cx.collect(found.length ? 'pairs' : 'none')
         expect(keys(shuffled), 'order-invariant').toEqual(found)
       },
-    ),
+    ).example([
+      // Three copies of one purchase; the second comes last when shuffled.
+      ['p0', 'p1', 'p2'].map((id) =>
+        txn({
+          id,
+          date: '2026-10-01',
+          account: 'Blaze Apple Card',
+          store: 'Shellpoint',
+          description: 'Shellpoint',
+          amount: 2000,
+          starting: undefined,
+          synced: undefined,
+        }),
+      ),
+      [0, 1, 0, 0, 0, 0, 0],
+    ]),
   )
 })

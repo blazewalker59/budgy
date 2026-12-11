@@ -19,7 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:model": "tear test src/__tests__/model/*.system.ts --seeds 1..2 --runs 25",
-    "ci": "bun run fmt:check && bun run lint && bun run typecheck && bun run db:check && bun run test:all && bun run build",
+    "ci": "bun run fmt:check && bun run lint && bun run typecheck && bun run db:check && bun run test && bun run test:model && bun run build",
     "nightly": "PBT_PROFILE=nightly bun run test && tear test src/__tests__/model/*.system.ts --time ${TEAR_TIME:-10m} --runs 1000000 --schedule pct --keep-going --json --out .tear-report.json",
     "migrate:remote": "wrangler d1 migrations apply budgy-db --remote --env production",
     "deploy:dist": "wrangler deploy dist/server/index.js --config wrangler.jsonc --env production",
@@ -27,8 +27,7 @@
     "ship": "bun run ci && bun run migrate:remote && bun run deploy:dist && bun run smoke",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply budgy-db --local",
-    "postinstall": "[ -n \"$CI\" ] || lefthook install --force",
-    "test:all": "bun scripts/test-all.ts"
+    "postinstall": "[ -n \"$CI\" ] || lefthook install --force"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.6",

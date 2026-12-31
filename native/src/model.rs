@@ -118,6 +118,9 @@ pub struct Purchase {
     pub usual: String,
     #[serde(rename = "move")]
     pub moved: Option<String>,
+    /// Where its Store always goes, if anywhere: what "Always" says it saw.
+    #[serde(default)]
+    pub rule: Option<String>,
     pub tag: Tag,
     pub planned: bool,
     pub amount: i64,
@@ -156,6 +159,38 @@ pub struct Sort {
     pub today: String,
     pub stores: Vec<Unsorted>,
     pub categories: Vec<Choice>,
+}
+
+/// What undoing "Always" needs.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AlwaysWas {
+    pub was: Option<String>,
+    /// Moves it made redundant.
+    pub cleared: Vec<String>,
+}
+
+/// The answer to a change: the totals and rows as they are now.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Changed {
+    pub overviews: Vec<Overview>,
+    pub sort: Sort,
+    pub purchases: Vec<Purchase>,
+    pub undo: Option<AlwaysWas>,
+    /// What the Household's reads are at now.
+    pub tag: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Me {
+    pub name: String,
+    pub email: String,
+    pub household: Option<Household>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Household {
+    pub id: String,
+    pub name: String,
 }
 
 /// `$1,234.56`, or `$1,235` without cents. A refund has a minus sign.

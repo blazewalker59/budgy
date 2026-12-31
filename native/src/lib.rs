@@ -1,5 +1,9 @@
 //! Budgy for iPhone.
 
+pub mod api;
+#[cfg(target_os = "ios")]
+pub mod auth_sheet;
+pub mod connect;
 pub mod demo;
 pub mod model;
 pub mod state;

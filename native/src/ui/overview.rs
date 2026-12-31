@@ -192,8 +192,34 @@ fn sort_card(s: &State, f: Frame) -> Option<El> {
             .child(
                 row()
                     .w_full()
+                    .h(22.0)
+                    .center_y()
                     .justify_between()
-                    .child(text("Where does this go?").role("heading").font(SMALL).color(t.muted))
+                    .child(match s.sorted_here() {
+                        Some(d) => row()
+                            .key("sorted")
+                            .role("status")
+                            .label(format!("{} is always in {}", d.store, d.category))
+                            .gap(10.0)
+                            .center_y()
+                            .child(text(format!("Always in {}", d.category)).font(SMALL).color(t.muted).truncate())
+                            .child(
+                                // Taller to a finger than it looks.
+                                row()
+                                    .key("sorted-undo")
+                                    .role("button")
+                                    .label("Undo")
+                                    .focusable(true)
+                                    .h(TOUCH)
+                                    .my(-11.0)
+                                    .px(6.0)
+                                    .center_y()
+                                    .child(text("Undo").font(SMALL).color(t.accent))
+                                    .on_press(|s: &mut State, tx: &mut Tx| s.undo(tx)),
+                            )
+                            .transition(Transition::offset(0.0, 0.0)),
+                        None => text("Where does this go?").key("sort-ask").role("heading").font(SMALL).color(t.muted),
+                    })
                     .child(figure("sort-left", format!("{left} to sort"), SMALL, t.muted, f)),
             )
             // The one that's done goes out as the next comes in, side by side.

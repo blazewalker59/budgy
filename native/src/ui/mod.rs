@@ -59,7 +59,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// What was just done: Undo, and for one purchase, "Always" for its Store.
 fn undo(s: &State, f: Frame) -> Option<El> {
     let t = f.t;
-    let d = s.filed.as_ref()?;
+    let d = s.filed.as_ref().filter(|_| s.sorted_here().is_none())?;
     let key = |key: &'static str, name: &'static str| {
         row().key(key).role("button").label(name).focusable(true).h(TOUCH).px(12.0).center().child(text(name).font(BODY_BOLD).color(t.background))
     };

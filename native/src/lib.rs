@@ -3,13 +3,24 @@
 pub mod demo;
 pub mod model;
 pub mod state;
+#[cfg(feature = "tour")]
+mod tour;
 pub mod ui;
 
 use rune::{App, AppSpec, Tx};
 use state::State;
 
 fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
-    s.poll(tx)
+    #[cfg(feature = "tour")]
+    let toured = {
+        static AT: std::sync::Mutex<(usize, Option<f64>)> = std::sync::Mutex::new((0, None));
+        let mut at = AT.lock().unwrap();
+        let (done, start) = &mut *at;
+        tour::play(s, done, start, tx)
+    };
+    #[cfg(not(feature = "tour"))]
+    let toured = false;
+    s.poll(tx) || toured
 }
 
 pub fn build() -> App<State> {

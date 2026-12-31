@@ -362,6 +362,12 @@ impl State {
         self.filed.as_ref().filter(|_| seen)
     }
 
+    /// A Store just sorted, when the sorting card is there to say so and offer Undo, not the bar over it.
+    pub fn sorted_here(&self) -> Option<&Filed> {
+        let card = self.tab == Tab::Overview && self.at + 1 == self.months.len() && !self.sort.stores.is_empty();
+        self.filed.as_ref().filter(|d| card && d.always && d.pile.is_some())
+    }
+
     // ------------------------------------------------------------ Spending
 
     /// Only one Category's purchases, from its line on Overview.
@@ -463,6 +469,9 @@ mod tests {
         assert_eq!(spent(&s, "Shopping"), before + top.spent);
         s.poll(&mut Tx::at(1.0 + LAND));
         assert_eq!(s.sort.stores.len(), pile - 1);
+        assert!(s.sorted_here().is_some());
+        s.tab = Tab::Spending;
+        assert!(s.sorted_here().is_none(), "the bar offers Undo where the card isn't");
     }
 
     #[test]

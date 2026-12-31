@@ -13,13 +13,16 @@ case "$PLATFORM_NAME" in
 esac
 profile=dev dir=debug
 [ "$CONFIGURATION" = Release ] && profile=release dir=release
+# Recordings only, and only for the simulator: src/tour.rs.
+features=
+[ "$PLATFORM_NAME" = iphonesimulator ] && features="${BUDGY_FEATURES:-}"
 # The simulator reads an app's identity, which its Keychain needs, from a section Xcode's own linker adds.
 set --
 [ "$PLATFORM_NAME" = iphonesimulator ] && set -- -C "link-arg=-Wl,-sectcreate,__TEXT,__entitlements,$SRCROOT/Simulator.entitlements"
 env -i HOME="$HOME" USER="$USER" TMPDIR="${TMPDIR:-/tmp}" PATH="$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
   DEVELOPER_DIR="$DEVELOPER_DIR" IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" \
   CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none \
-  nice -n 15 cargo rustc --locked -j "${CARGO_BUILD_JOBS:-4}" --profile "$profile" \
+  nice -n 15 cargo rustc --locked -j "${CARGO_BUILD_JOBS:-4}" --profile "$profile" --features "$features" \
   --bin budgy-phone --target "$target" -- "$@"
 mkdir -p "$(dirname "$out")"
 cp "target/$target/$dir/budgy-phone" "$out"

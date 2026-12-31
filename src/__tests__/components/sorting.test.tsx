@@ -36,7 +36,9 @@ describe('UnsortedStores', () => {
 
   it('says when nothing is left', () => {
     renderApp(<UnsortedStores />, { ledger: ledger({ txns: [txn()] }) })
-    expect(screen.getByRole('status').textContent).toBe('Nothing left to sort.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'Nothing left to categorize.',
+    )
   })
 })
 
@@ -47,7 +49,7 @@ describe('BankCategories', () => {
     ]
     vi.mocked(getBankCategories).mockResolvedValue(bank as never)
     renderApp(<BankCategories />)
-    expect(await screen.findByText(/2 to sort/)).toBeTruthy()
+    expect(await screen.findByText(/2 to categorize/)).toBeTruthy()
     choose('Category for Medical', 'Big Purchases')
     await vi.waitFor(() =>
       expect(setBankCategory).toHaveBeenCalledWith({

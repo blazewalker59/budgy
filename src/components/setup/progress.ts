@@ -31,7 +31,7 @@ export const STEP_COPY: Record<SetupStep, { title: string; detail: string }> = {
     detail: 'A few months back makes the Budget useful.',
   },
   sort: {
-    title: 'Sort your spending',
+    title: 'Categorize your spending',
     detail: 'File the stores that came in Uncategorized.',
   },
   pay: {

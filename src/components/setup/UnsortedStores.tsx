@@ -22,7 +22,7 @@ export function UnsortedStores() {
   if (!stores.length)
     return (
       <p role="status" className="text-sm text-accent">
-        Nothing left to sort.
+        Nothing left to categorize.
       </p>
     )
   const shown = more ? stores : stores.slice(0, PAGE)
@@ -30,7 +30,8 @@ export function UnsortedStores() {
     <section className="overflow-hidden rounded-xl border border-border bg-surface">
       <div className="border-b border-border px-3 py-1.5">
         <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-          To sort · {stores.length} {stores.length === 1 ? 'store' : 'stores'}
+          To categorize · {stores.length}{' '}
+          {stores.length === 1 ? 'store' : 'stores'}
         </h2>
       </div>
       <ul className="divide-y divide-border">

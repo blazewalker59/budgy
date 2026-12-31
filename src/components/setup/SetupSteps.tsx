@@ -367,7 +367,7 @@ function SortStep() {
     <div className="space-y-3 text-sm">
       <p className="text-muted">
         {purchases === 0
-          ? 'Nothing to sort until purchases come in.'
+          ? 'Nothing to categorize until purchases come in.'
           : `${unsorted} of ${purchases} purchases are Uncategorized.`}{' '}
         Pick a category for a store and every purchase there goes to it, now and
         later. You can change it on Accounts, Rules.

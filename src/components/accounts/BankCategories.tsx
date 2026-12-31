@@ -43,7 +43,7 @@ export function BankCategories({ limit }: { limit?: number }) {
               <span className="block text-[11px] text-muted">
                 {c.purchases} {c.purchases === 1 ? 'purchase' : 'purchases'} ·{' '}
                 {dollars(c.spent)}
-                {c.unsorted > 0 && ` · ${c.unsorted} to sort`}
+                {c.unsorted > 0 && ` · ${c.unsorted} to categorize`}
               </span>
             </span>
             <CategorySelect

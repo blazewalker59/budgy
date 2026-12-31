@@ -5,7 +5,12 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Ledger, Txn } from '@/lib/model/types'
-import { overviewView, purchasesView, sortView } from '@/lib/api/views'
+import {
+  overviewView,
+  purchasesView,
+  rulesView,
+  sortView,
+} from '@/lib/api/views'
 import { buildBook } from '@/lib/model/book'
 import { DEFAULT_CATEGORIES } from '@/lib/model/defaults'
 import { addDays, monthRange } from '@/lib/model/dates'
@@ -184,3 +189,4 @@ save(
   }),
 )
 save('sort.json', sortView(book))
+save('rules.json', rulesView(book))

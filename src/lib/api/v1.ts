@@ -12,7 +12,13 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { deviceBearer, findDevice, revokeDevice } from './devices'
-import { overviewView, purchaseRow, purchasesView, sortView } from './views'
+import {
+  overviewView,
+  purchaseRow,
+  purchasesView,
+  rulesView,
+  sortView,
+} from './views'
 import type { Device } from './devices'
 import type { CloudflareEnv, Database } from '@/lib/db'
 import type { HouseholdDatabase } from '@/lib/households/scope'
@@ -27,6 +33,7 @@ import {
   requireHousehold,
 } from '@/lib/households/membership'
 import {
+  dismissSuggestion,
   loadLedger,
   moveTransaction,
   noteTransaction,
@@ -35,6 +42,7 @@ import { restoreMoves, saveStoreRule } from '@/lib/ledger/storeRules'
 import { buildBook } from '@/lib/model/book'
 import { today } from '@/lib/model/dates'
 import { ANY_SOURCE, everyTxn } from '@/lib/model/ledger'
+import { suggestionKey } from '@/lib/model/rules'
 import { suggester } from '@/lib/model/suggest'
 import { readLens } from '@/lib/model/lens'
 import { overRateLimit } from '@/lib/rateLimit'
@@ -205,6 +213,8 @@ const READS: Partial<Record<string, Read>> = {
 
   'GET sort': async (book) => sortView(await book()),
 
+  'GET rules': async (book) => rulesView(await book()),
+
   /** `lens` is a Lens as JSON; `after` the last purchase the phone has. */
   'GET purchases': async (book, query) => {
     let lens: unknown = {}
@@ -227,7 +237,7 @@ const READS: Partial<Record<string, Read>> = {
 // ─── Changes ─────────────────────────────────────────────────────────────
 
 /** Which purchases to send back as they are now. */
-type About = { id: string } | { store: string }
+type About = { id: string } | { store: string; rules?: boolean }
 type Change = (
   scope: HouseholdDatabase,
   sent: unknown,
@@ -255,6 +265,16 @@ const alwaysInput = z.object({
   restore: z.object({ ids: z.array(ID).max(5000), category: NAME }).optional(),
 })
 
+const ruleInput = z.object({
+  store: STORE,
+  /** The import Category it's only for; null for every purchase. */
+  source: NAME.nullable(),
+  /** Null removes the rule, its Tag too. */
+  category: NAME.nullable(),
+  was: NAME.nullable(),
+})
+const dismissInput = z.object({ store: STORE, category: NAME })
+
 const CHANGES: Partial<Record<string, Change>> = {
   'POST purchases/move': async (scope, sent) => {
     const { id, category, was } = check(moveInput, sent)
@@ -279,6 +299,29 @@ const CHANGES: Partial<Record<string, Change>> = {
     if (restore) await restoreMoves(scope, restore.ids, restore.category)
     return { about: { store }, extra: { undo } }
   },
+
+  /** Add, change or remove a Store Rule. A change keeps its Tag. */
+  'POST rules/save': async (scope, sent) => {
+    const { store, source, category, was } = check(ruleInput, sent)
+    const undo = await saveStoreRule(
+      scope,
+      {
+        sourceCategory: source ?? ANY_SOURCE,
+        store,
+        category,
+        ...(category === null && { tag: null }),
+      },
+      was,
+    )
+    return { about: { store, rules: true }, extra: { undo } }
+  },
+
+  /** Don't suggest this rule again, to anyone in the Household. */
+  'POST rules/dismiss': async (scope, sent) => {
+    const { store, category } = check(dismissInput, sent)
+    await dismissSuggestion(scope, suggestionKey(store, category))
+    return { about: { store, rules: true } }
+  },
 }
 
 /** What a change alters on screen: the totals, what's to sort, the rows. */
@@ -299,6 +342,7 @@ function after(book: Book, { owners }: Household, about: About) {
     ),
     sort: sortView(book),
     purchases: rows.map((t) => purchaseRow(book, t, suggest)),
+    ...('rules' in about && about.rules && { rules: rulesView(book) }),
   }
 }
 

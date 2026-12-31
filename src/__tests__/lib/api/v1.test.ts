@@ -8,7 +8,12 @@ import { and, eq } from 'drizzle-orm'
 import { testDatabase } from '../../helpers/d1'
 import type { DatabaseSync } from 'node:sqlite'
 import type { CloudflareEnv, Database } from '@/lib/db'
-import type { OverviewView, PurchasesView, SortView } from '@/lib/api/views'
+import type {
+  OverviewView,
+  PurchasesView,
+  RulesView,
+  SortView,
+} from '@/lib/api/views'
 import type { Plan } from '@/lib/model/types'
 import {
   apiTokens,
@@ -563,6 +568,52 @@ describe('changes', () => {
         .from(storeRules)
         .where(and(eq(storeRules.householdId, 'a'))),
     ).toMatchObject([{ store: 'CORNER A', category: 'Dining' }])
+  })
+
+  it('manage rules: what each covers, changed, removed and suggested', async () => {
+    const rules = () => read<RulesView>(sam, 'rules')
+    expect(await rules()).toEqual({ rules: [], suggestions: [] })
+    await post(sam, 'purchases/move', { id: 't1', category: 'Kids', was: null })
+    await post(sam, 'purchases/move', { id: 't2', category: 'Kids', was: null })
+    const [suggested] = (await rules()).suggestions
+    expect(suggested).toMatchObject({ store: 'Corner a', category: 'Kids' })
+
+    const put = (category: string | null, was: string | null, who = sam) =>
+      post(who, 'rules/save', {
+        store: 'Corner a',
+        source: null,
+        category,
+        was,
+      })
+    const made = (await (await put('Kids', null)).json()) as Changed & {
+      rules: RulesView
+    }
+    expect(made.rules).toEqual(await rules())
+    expect(made.rules.suggestions).toEqual([])
+    expect(made.rules.rules).toMatchObject([
+      { store: 'Corner a', source: null, category: 'Kids', tag: null },
+    ])
+    expect(made.rules.rules[0]!.purchases).toBe(made.purchases.length)
+
+    // Riley had it as no rule at all; Bob's Household has none of it.
+    expect((await put('Dining', null, riley)).status).toBe(409)
+    expect(await read<RulesView>(bob, 'rules')).toEqual({
+      rules: [],
+      suggestions: [],
+    })
+    await put('Pets', null, bob)
+    await post(bob, 'rules/dismiss', { store: 'Corner a', category: 'Kids' })
+    expect((await rules()).rules).toEqual(made.rules.rules)
+
+    await put(null, 'Kids')
+    expect((await rules()).rules).toEqual([])
+  })
+
+  it('stop suggesting a rule once it’s dismissed', async () => {
+    await post(sam, 'purchases/move', { id: 't1', category: 'Kids', was: null })
+    await post(sam, 'purchases/move', { id: 't2', category: 'Kids', was: null })
+    await post(sam, 'rules/dismiss', { store: 'Corner a', category: 'Kids' })
+    expect((await read<RulesView>(riley, 'rules')).suggestions).toEqual([])
   })
 
   it('never puts the database’s own words in an answer', async () => {

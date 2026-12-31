@@ -26,6 +26,7 @@ import { monthPace } from '@/lib/model/pace'
 import { monthBills, monthPay } from '@/lib/model/bills'
 import { coverageGaps } from '@/lib/model/coverage'
 import { pickableCategoryNames } from '@/lib/model/categories'
+import { ruleUses, suggestRules } from '@/lib/model/rules'
 import { suggester } from '@/lib/model/suggest'
 import { UNCATEGORIZED, unsortedStores } from '@/lib/model/sorting'
 import { addDays, horizon } from '@/lib/model/dates'
@@ -250,6 +251,24 @@ export function sortView(book: Book) {
   }
 }
 
+/** Where Stores always go: every Store Rule, and the ones the Moves suggest. */
+export function rulesView({ ix }: Book) {
+  return {
+    rules: ruleUses(ix).map(({ rule, purchases, last }) => ({
+      store: rule.store,
+      /** The import Category it's only for; null when it's every purchase. */
+      source: rule.sourceCategory === ANY_SOURCE ? null : rule.sourceCategory,
+      category: rule.category,
+      tag: rule.tag,
+      /** What it files now, Moves aside, and the newest of them. */
+      purchases,
+      last,
+    })),
+    suggestions: suggestRules(ix),
+  }
+}
+
+export type RulesView = ReturnType<typeof rulesView>
 export type OverviewView = ReturnType<typeof overviewView>
 export type PurchasesView = ReturnType<typeof purchasesView>
 export type SortView = ReturnType<typeof sortView>

@@ -49,6 +49,9 @@ pub struct Sheet {
     /// Where the purchase was when this opened: its tiles keep their places while one takes it in.
     pub from: String,
     pub every: bool,
+    pub note: TextEdit,
+    /// The note is being typed: the tiles step aside for the keyboard.
+    pub writing: bool,
     /// How far down a finger has it.
     pub y: Live<[f32; 2]>,
     pub closing: Option<f64>,
@@ -347,13 +350,35 @@ impl State {
     // ------------------------------------------------------------ A purchase's sheet
 
     pub fn open_sheet(&mut self, id: &str, tx: &mut Tx) {
-        let Some(from) = self.purchase(id).map(|p| p.category.clone()) else { return };
-        self.sheet = Some(Sheet { id: id.into(), from, every: false, y: Live::new([0.0; 2]), closing: None });
+        let Some(p) = self.purchase(id) else { return };
+        let (from, note) = (p.category.clone(), TextEdit::new(p.note.clone().unwrap_or_default()));
+        self.sheet = Some(Sheet { id: id.into(), from, every: false, note, writing: false, y: Live::new([0.0; 2]), closing: None });
         tx.blur();
     }
 
     pub fn close_sheet(&mut self) {
+        self.save_note();
         self.sheet = None;
+    }
+
+    /// What's typed is the purchase's note, or none if it's empty.
+    pub fn save_note(&mut self) {
+        let Some(sheet) = &self.sheet else { return };
+        let (id, note) = (sheet.id.clone(), Some(sheet.note.text.trim().to_string()).filter(|n| !n.is_empty()));
+        let Some(p) = self.purchases.items.iter_mut().find(|p| p.id == id) else { return };
+        if p.note != note {
+            p.note = note;
+            self.relist();
+        }
+    }
+
+    pub fn writing(&mut self, on: bool) {
+        if !on {
+            self.save_note();
+        }
+        if let Some(sheet) = &mut self.sheet {
+            sheet.writing = on;
+        }
     }
 
     /// The Category whose tile is taking money in just now.
@@ -424,7 +449,7 @@ impl State {
         }
         if let Some(t) = self.sheet.as_ref().and_then(|s| s.closing) {
             if now >= t {
-                self.sheet = None;
+                self.close_sheet();
                 tx.animated();
                 changed = true;
             } else {
@@ -532,5 +557,18 @@ mod tests {
         assert!(s.sheet.is_some() && s.taking().is_some());
         s.poll(&mut Tx::at(1.0 + LAND));
         assert!(s.sheet.is_none());
+    }
+
+    #[test]
+    fn a_note_is_kept_however_the_sheet_goes_and_emptying_it_removes_it() {
+        let mut s = State::demo();
+        let id = s.purchases.items[0].id.clone();
+        for (typed, kept) in [("  Gift ", Some("Gift")), ("Gift for Theo", Some("Gift for Theo")), ("  ", None)] {
+            s.open_sheet(&id, &mut Tx::at(0.5));
+            s.writing(true);
+            s.sheet.as_mut().unwrap().note = TextEdit::new(typed);
+            s.close_sheet();
+            assert_eq!(s.purchase(&id).unwrap().note.as_deref(), kept);
+        }
     }
 }

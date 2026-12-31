@@ -26,6 +26,8 @@ pub struct Frame {
     pub height: f32,
     pub top: f32,
     pub bottom: f32,
+    /// How much of the bottom the keyboard covers.
+    pub keyboard: f32,
     /// Reduce Motion is on.
     pub still: bool,
 }
@@ -48,7 +50,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(zoom);
     let [top, _, bottom, _] = cx.safe_area().map(|v| v / zoom);
     let (width, height) = cx.window_size();
-    let f = Frame { t: theme(cx.system_dark()), width, height, top, bottom, still: cx.is_reduced_motion() };
+    let f = Frame { t: theme(cx.system_dark()), width, height, top, bottom, keyboard: cx.keyboard_inset() / zoom, still: cx.is_reduced_motion() };
     let body = match s.tab {
         Tab::Overview => overview::view(s, f),
         Tab::Spending => spending::view(s, f),

@@ -23,6 +23,12 @@ fn steps() -> &'static [Step] {
             (8.0, |s, tx| s.always(tx)),
         ],
         Ok("sheet") => &[(1.0, |s, _| s.tab = Tab::Spending), (1.5, |s, tx| s.open_sheet("demo00454", tx))],
+        Ok("note") => &[
+            (1.0, |s, _| s.tab = Tab::Spending),
+            (1.5, |s, tx| s.open_sheet("demo00454", tx)),
+            (3.0, |_, tx| tx.focus("note", false)),
+            (8.0, |_, tx| tx.blur()),
+        ],
         Ok("spending") => &[(1.0, |s, _| s.tab = Tab::Spending)],
         Ok("month") => &[
             (3.0, |s, tx| s.turn_to(s.at - 1, WIDTH, false, tx)),

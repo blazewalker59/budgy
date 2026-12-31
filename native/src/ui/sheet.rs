@@ -1,6 +1,6 @@
 //! A purchase, up close: tap a Category and it's there.
 
-use rune::{Color, Drag, El, Phase, ScrollSpec, Spring, Transition, Tx, col, el, row, text};
+use rune::{Color, Drag, El, EnterKeyHint, Phase, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el, row, text, text_input};
 
 use super::theme::*;
 use super::{Frame, TOUCH, tiles};
@@ -69,12 +69,36 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
                 sheet.every = !sheet.every;
             }
         });
+    let note = text_input(&sheet.note, TextStyle::new(16.0, 500.0))
+        .key("note")
+        .label("Note")
+        .single_line()
+        .max_len(200)
+        .enter_key_hint(EnterKeyHint::Done)
+        .placeholder("Add a note", t.muted)
+        .color(t.ink)
+        .w_full()
+        .h(TOUCH)
+        .px(14.0)
+        .py(12.0)
+        .radius(14.0)
+        .fill(t.sunken)
+        .on_edit(|s: &mut State| match &mut s.sheet {
+            Some(sheet) => &mut sheet.note,
+            None => &mut s.query,
+        })
+        .on_focus_change(|s: &mut State, on, _: &mut Tx| s.writing(on))
+        .on_submit(|_: &mut State, tx: &mut Tx| tx.blur());
+    let mut inside = col().w_full().gap(18.0).px(20.0).child(head).child(note);
+    if !sheet.writing {
+        inside = inside.child(grid).child(more);
+    }
     // As tall as it needs to be, up to most of the screen; past that it scrolls.
     let body = col()
         .key("sheet-scroll")
         .w_full()
         .max_h(f.height * 0.66)
-        .child(col().w_full().gap(18.0).px(20.0).child(head).child(grid).child(more))
+        .child(inside)
         .scroll(ScrollSpec::default());
     let panel = col()
         .key("sheet")
@@ -82,8 +106,8 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .raise()
         .role("dialog")
         .label(p.store.clone())
-        .modal(true, |s: &mut State| s.sheet = None)
-        .pb(f.bottom + 12.0)
+        .modal(true, |s: &mut State| s.close_sheet())
+        .pb(if f.keyboard > f.bottom { f.keyboard + 20.0 } else { f.bottom + 12.0 })
         .corners([28.0, 28.0, 0.0, 0.0])
         .fill(t.surface)
         .child(grab)

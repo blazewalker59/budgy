@@ -4,7 +4,7 @@ use rune::{Drag, El, Phase, ScrollSpec, Transition, Tx, col, el, icon, row, text
 
 use super::theme::*;
 use super::{Frame, TOUCH, figure, icons, tiles};
-use crate::model::{CategoryRow, Overview, Purchase, day, dollars, month_name};
+use crate::model::{CategoryRow, Overview, Purchase, day, dollars, month_title};
 use crate::state::{State, TURN};
 
 const EDGE: f32 = 20.0;
@@ -14,7 +14,7 @@ pub fn view(s: &State, f: Frame) -> El {
     // At rest only the month in view is built; its neighbours come while a finger or a slide needs them.
     let mut strip = col().key("months").w_full();
     let shown: Vec<usize> = if s.turning() {
-        let near = s.at.saturating_sub(1)..=(s.at + 1).min(s.months.len() - 1);
+        let near = s.at.saturating_sub(1)..=(s.at + 1).min(s.months.len().saturating_sub(1));
         let mut v: Vec<usize> = near.collect();
         if !v.contains(&s.pager.from) {
             v.push(s.pager.from);
@@ -61,7 +61,7 @@ pub fn view(s: &State, f: Frame) -> El {
 /// The month, and whose spending it is.
 fn header(s: &State, f: Frame) -> El {
     let t = f.t;
-    let Some(o) = s.month(s.at) else { return el() };
+    let name = s.months.get(s.at).map_or(String::new(), |m| month_title(m, &s.today));
     let (width, still) = (f.width, f.still);
     let arrow = |key: &'static str, name: &'static str, glyph: &'static rune::Icon, to: Option<usize>| {
         let on = to.is_some();
@@ -84,17 +84,32 @@ fn header(s: &State, f: Frame) -> El {
     let title = row()
         .center_y()
         .child(arrow("earlier", "Earlier month", &icons::LEFT, before).ml(-12.0))
-        .child(text(month_name(&o.month)).key("month-name").role("heading").font(HEAD).color(t.ink))
+        .child(text(name).key("month-name").role("heading").font(HEAD).color(t.ink))
         .child(arrow("later", "Later month", &icons::RIGHT, after));
+    // When it isn't the newest it says so, here, where a glance at the figures passes.
+    let words = if !s.is_live() {
+        Some("Demo".to_string())
+    } else if s.live.offline {
+        Some(match s.live.saves.len() {
+            0 => super::door::offline(s.live.at),
+            n => format!("Offline, {n} to save"),
+        })
+    } else {
+        None
+    };
     let restart = row()
-        .key("restart")
+        .key("account")
         .role("button")
-        .label("Restart demo")
+        .label(words.clone().map_or("Account".into(), |w| format!("Account. {w}")))
         .focusable(true)
         .h(TOUCH)
+        .min_w(TOUCH)
+        .justify_end()
+        .gap(8.0)
         .center_y()
-        .child(text("Restart demo").font(SMALL).color(t.accent))
-        .on_press(|s: &mut State, tx: &mut Tx| s.start_over(tx));
+        .children(words.map(|w| text(w).font(SMALL).color(if s.live.offline { t.muted } else { t.accent })))
+        .child(icon(&icons::PERSON, 22.0).color(t.accent))
+        .on_press(|s: &mut State| s.account = true);
     let head = col().key("header").w_full().pt(f.top).px(EDGE);
     if f.narrow() {
         return head.child(title).child(restart);
@@ -105,7 +120,8 @@ fn header(s: &State, f: Frame) -> El {
 fn month(s: &State, o: &Overview, f: Frame) -> El {
     let current = o.month == o.today.get(..7).unwrap_or("");
     let mut c = col().px(EDGE).pt(12.0).pb(f.end()).gap(36.0).child(headline(o, f));
-    if current {
+    // Signed in, once there's nothing left it goes with the last one's Undo.
+    if current && s.loaded && (!s.to_categorize.is_empty() || s.filed.is_some() || !s.is_live()) {
         c = c.child(categorize(s, f));
     }
     c = c.child(categories(o, f));
@@ -177,7 +193,9 @@ fn categorize(s: &State, f: Frame) -> El {
         up = up.child(purchase(s, p, f));
     }
     card = card.child(up);
-    card.child(if s.to_categorize.is_empty() {
+    let actions = if s.to_categorize.is_empty() && s.is_live() {
+        el()
+    } else if s.to_categorize.is_empty() {
         // The purchase's own room is empty now.
         quiet("start-over", "Start over").mt(-16.0).on_press(|s: &mut State, tx: &mut Tx| s.start_over(tx))
     } else {
@@ -186,8 +204,8 @@ fn categorize(s: &State, f: Frame) -> El {
             .justify_between()
             .child(quiet("all-categories", if s.every { "Fewer" } else { "More" }).on_press(|s: &mut State| s.every = !s.every))
             .child(quiet("not-now", "Not now").on_press(|s: &mut State| s.skip_top()))
-    })
-    .children(s.categorized_here().map(|d| {
+    };
+    card.child(actions).children(s.categorized_here().map(|d| {
         // Under everything else, so nothing a finger is on its way to moves.
         super::always(d, t.accent, t.muted).pt(6.0).border_sides([1.0, 0.0, 0.0, 0.0], t.border)
     }))

@@ -88,6 +88,9 @@ pub fn open(url: &str, way: Way, done: impl Fn(Closed) + 'static) -> Result<(), 
     let session = session.ok_or("no sign-in sheet")?;
     let started: Bool = unsafe {
         let _: () = msg_send![&*session, setPresentationContextProvider: &*anchor];
+        // Without the browser's cookies iOS asks nothing first, so a recording can go through it by itself.
+        #[cfg(feature = "tour")]
+        let _: () = msg_send![&*session, setPrefersEphemeralWebBrowserSession: Bool::YES];
         msg_send![&*session, start]
     };
     if !started.as_bool() {

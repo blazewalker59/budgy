@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 
-use rune::{Haptic, ImpactStrength, Live, Spring, TextEdit, Tx};
+use rune::{Haptic, ImpactStrength, Spring, TextEdit, Tx};
 
 use crate::demo;
+use crate::live::{Auth, Live, Save};
 use crate::model::{Choice, Overview, Purchase, Purchases, Sort};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,6 +41,8 @@ pub struct Filed {
     was: Vec<Was>,
     /// From Overview's card, which offers Undo itself.
     on_card: bool,
+    /// Where its Store always went before, if anywhere.
+    rule: Option<String>,
     /// Asked for apart: everything from the Store goes there, from now on.
     pub always: bool,
     /// The server's own totals are in. Until then the ones on screen aren't given as saved.
@@ -49,7 +52,7 @@ pub struct Filed {
 
 /// How the months lie side by side while one is being turned to.
 pub struct Pager {
-    pub x: Live<[f32; 2]>,
+    pub x: rune::Live<[f32; 2]>,
     /// The month the row is laid out from; it differs from the one chosen until the slide ends.
     pub from: usize,
     pub grab: f32,
@@ -68,7 +71,7 @@ pub struct Sheet {
     /// The note is being typed: the tiles step aside for the keyboard.
     pub writing: bool,
     /// How far down a finger has it.
-    pub y: Live<[f32; 2]>,
+    pub y: rune::Live<[f32; 2]>,
     pub closing: Option<f64>,
 }
 
@@ -110,6 +113,15 @@ pub enum Line {
 }
 
 pub struct State {
+    pub live: Live,
+    /// The Household's day.
+    pub today: String,
+    /// The purchases are here, not only the totals.
+    pub loaded: bool,
+    /// What the Household's reads were at when each month was read.
+    pub tags: HashMap<String, String>,
+    /// Who's signed in, or the way to: the sheet is open.
+    pub account: bool,
     pub tab: Tab,
     pub views: HashMap<String, Overview>,
     pub months: Vec<String>,
@@ -147,22 +159,24 @@ const LAND: f64 = 0.75;
 const UNDO_FOR: f64 = 7.0;
 
 impl State {
-    pub fn demo() -> State {
-        let all: Vec<Overview> = serde_json::from_str(include_str!("demo/overview.json")).expect("the demo's months");
-        let months: Vec<String> = all.iter().map(|o| o.month.clone()).collect();
-        let at = months.len() - 1;
-        let mut s = State {
+    pub fn empty() -> State {
+        State {
+            live: Live::default(),
+            today: String::new(),
+            loaded: false,
+            tags: HashMap::new(),
+            account: false,
             tab: Tab::Overview,
-            at,
-            pager: Pager { x: Live::new([0.0; 2]), from: at, grab: 0.0, held: false, until: None, thrown: (0.0, 0.0, 0.0) },
-            months,
-            views: all.into_iter().map(|o| (o.month.clone(), o)).collect(),
+            at: 0,
+            pager: Pager { x: rune::Live::new([0.0; 2]), from: 0, grab: 0.0, held: false, until: None, thrown: (0.0, 0.0, 0.0) },
+            months: vec![],
+            views: HashMap::new(),
             to_categorize: vec![],
-            choices: serde_json::from_str::<Sort>(include_str!("demo/sort.json")).expect("the demo's Categories").categories,
+            choices: vec![],
             filed: None,
             landing: None,
             every: false,
-            purchases: serde_json::from_str(include_str!("demo/purchases.json")).expect("the demo's purchases"),
+            purchases: Purchases { today: String::new(), count: 0, total: 0, items: vec![], next: None },
             query: TextEdit::new(""),
             only: None,
             order: Order::Newest,
@@ -170,7 +184,25 @@ impl State {
             lines: vec![],
             lines_rev: 0,
             sheet: None,
+        }
+    }
+
+    pub fn demo() -> State {
+        let all: Vec<Overview> = serde_json::from_str(include_str!("demo/overview.json")).expect("the demo's months");
+        let months: Vec<String> = all.iter().map(|o| o.month.clone()).collect();
+        let at = months.len() - 1;
+        let purchases: Purchases = serde_json::from_str(include_str!("demo/purchases.json")).expect("the demo's purchases");
+        let mut s = State {
+            at,
+            months,
+            today: purchases.today.clone(),
+            views: all.into_iter().map(|o| (o.month.clone(), o)).collect(),
+            choices: serde_json::from_str::<Sort>(include_str!("demo/sort.json")).expect("the demo's Categories").categories,
+            purchases,
+            loaded: true,
+            ..State::empty()
         };
+        s.pager.from = at;
         s.requeue();
         s.relist();
         s
@@ -181,6 +213,7 @@ impl State {
         // The list's changes still count up, or it would take the old rows for these.
         let rev = self.lines_rev + 1;
         *self = State { tab: self.tab, lines_rev: rev, ..State::demo() };
+        self.relist();
         tx.haptic(Haptic::Selection);
         tx.scroll_to_y("overview-scroll", 0.0);
     }
@@ -191,7 +224,11 @@ impl State {
 
     /// This month's: whose Targets a tile shows.
     pub fn this_month(&self) -> Option<&Overview> {
-        self.views.get(self.purchases.today.get(..7)?)
+        self.views.get(self.today.get(..7)?)
+    }
+
+    pub fn on_this_month(&self) -> bool {
+        self.months.get(self.at).map(String::as_str) == self.today.get(..7)
     }
 
     pub fn purchase(&self, id: &str) -> Option<&Purchase> {
@@ -234,7 +271,7 @@ impl State {
         tx.wake_at(now + SETTLED);
     }
 
-    fn rest(&mut self) {
+    pub(crate) fn rest(&mut self) {
         (self.pager.from, self.pager.until, self.pager.grab) = (self.at, None, 0.0);
         self.pager.x.snap([0.0; 2]);
     }
@@ -296,7 +333,7 @@ impl State {
             return;
         }
         if p.category == category {
-            return self.close_sheet();
+            return self.close_sheet(tx);
         }
         if let Some(sheet) = &mut self.sheet {
             sheet.closing = Some(tx.clock() + LAND);
@@ -317,6 +354,8 @@ impl State {
                 self.put(&w.id, &w.category, &filed.category, None);
             }
             filed.was.extend(more);
+            self.set_rule(&filed.store, Some(&filed.category));
+            self.save(Save::Always { store: filed.store.clone(), category: filed.category.clone(), was: filed.rule.clone() }, tx);
             (filed.always, filed.at) = (true, tx.clock());
             self.requeue();
             self.relist();
@@ -338,6 +377,7 @@ impl State {
             category: category.into(),
             amount: p.amount,
             was: vec![Was::of(p)],
+            rule: p.rule.clone(),
             on_card,
             always: false,
             confirmed: false,
@@ -347,16 +387,30 @@ impl State {
         self.requeue();
         self.relist();
         tx.haptic(Haptic::Impact(ImpactStrength::Light));
-        tx.wake_at(tx.clock() + DEMO_ANSWER);
+        if self.is_live() {
+            tx.wake_at(tx.clock() + UNDO_FOR);
+            self.save(Save::Move { id: p.id.clone(), store: p.store.clone(), to: Some(category.into()), was: p.moved.clone() }, tx);
+        } else {
+            tx.wake_at(tx.clock() + DEMO_ANSWER);
+        }
     }
 
     pub fn undo(&mut self, tx: &mut Tx) {
         self.answered();
         let Some(filed) = self.filed.take() else { return };
+        let first = filed.was.first().map(|w| w.moved.clone());
         for w in filed.was {
             self.put(&w.id, &filed.category, &w.category, w.moved);
         }
         self.landing = None;
+        if filed.always {
+            self.set_rule(&filed.store, filed.rule.as_deref());
+            let save = self.unalways(&filed.store, &filed.category);
+            self.save(save, tx);
+        }
+        if let Some(to) = first {
+            self.save(Save::Move { id: filed.id, store: filed.store, to, was: Some(filed.category) }, tx);
+        }
         self.requeue();
         self.relist();
         tx.haptic(Haptic::Selection);
@@ -366,11 +420,20 @@ impl State {
     fn put(&mut self, id: &str, from: &str, to: &str, moved: Option<String>) {
         let Some(p) = self.purchases.items.iter_mut().find(|p| p.id == id) else { return };
         (p.category, p.moved) = (to.into(), moved);
-        demo::moved(&mut self.views, p, from, to);
+        // Signed in, the totals are the server's to say.
+        if self.live.auth != Auth::In {
+            demo::moved(&mut self.views, p, from, to);
+        }
+    }
+
+    fn set_rule(&mut self, store: &str, category: Option<&str>) {
+        for p in self.purchases.items.iter_mut().filter(|p| p.store.eq_ignore_ascii_case(store)) {
+            p.rule = category.map(Into::into);
+        }
     }
 
     /// What's still to categorize, however it changed. One that comes back is next.
-    fn requeue(&mut self) {
+    pub(crate) fn requeue(&mut self) {
         let landing = self.landing.and_then(|_| self.to_categorize.first().cloned());
         let open: Vec<&String> = self.purchases.items.iter().filter(|p| p.category == demo::UNSORTED).map(|p| &p.id).collect();
         self.to_categorize.retain(|id| landing.as_ref() == Some(id) || open.contains(&id));
@@ -380,6 +443,9 @@ impl State {
 
     /// The demo's server answers with its totals.
     fn answered(&mut self) -> bool {
+        if self.is_live() {
+            return false;
+        }
         let Some(filed) = self.filed.as_mut().filter(|f| !f.confirmed) else { return false };
         filed.confirmed = true;
         let filed = filed.clone();
@@ -408,29 +474,31 @@ impl State {
     pub fn open_sheet(&mut self, id: &str, tx: &mut Tx) {
         let Some(p) = self.purchase(id) else { return };
         let (from, note) = (p.category.clone(), TextEdit::new(p.note.clone().unwrap_or_default()));
-        self.sheet = Some(Sheet { id: id.into(), from, every: false, note, writing: false, y: Live::new([0.0; 2]), closing: None });
+        self.sheet = Some(Sheet { id: id.into(), from, every: false, note, writing: false, y: rune::Live::new([0.0; 2]), closing: None });
         tx.blur();
     }
 
-    pub fn close_sheet(&mut self) {
-        self.save_note();
+    pub fn close_sheet(&mut self, tx: &mut Tx) {
+        self.save_note(tx);
         self.sheet = None;
     }
 
     /// What's typed is the purchase's note, or none if it's empty.
-    pub fn save_note(&mut self) {
+    pub fn save_note(&mut self, tx: &mut Tx) {
         let Some(sheet) = &self.sheet else { return };
         let (id, note) = (sheet.id.clone(), Some(sheet.note.text.trim().to_string()).filter(|n| !n.is_empty()));
         let Some(p) = self.purchases.items.iter_mut().find(|p| p.id == id) else { return };
         if p.note != note {
+            let save = Save::Note { id, store: p.store.clone(), to: note.clone(), was: p.note.take() };
             p.note = note;
             self.relist();
+            self.save(save, tx);
         }
     }
 
-    pub fn writing(&mut self, on: bool) {
+    pub fn writing(&mut self, on: bool, tx: &mut Tx) {
         if !on {
-            self.save_note();
+            self.save_note(tx);
         }
         if let Some(sheet) = &mut self.sheet {
             sheet.writing = on;
@@ -445,7 +513,7 @@ impl State {
 
     /// The purchase just categorized, when the card is there to offer Undo, not the bar over it.
     pub fn categorized_here(&self) -> Option<&Filed> {
-        let card = self.tab == Tab::Overview && self.at + 1 == self.months.len();
+        let card = self.tab == Tab::Overview && self.on_this_month();
         self.filed.as_ref().filter(|d| card && d.on_card)
     }
 
@@ -505,6 +573,7 @@ impl State {
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
         let now = tx.clock();
         let mut changed = false;
+        self.live_poll(tx);
         if let Some(t) = self.pager.until {
             if now >= t {
                 self.rest();
@@ -524,7 +593,7 @@ impl State {
         }
         if let Some(t) = self.sheet.as_ref().and_then(|s| s.closing) {
             if now >= t {
-                self.close_sheet();
+                self.close_sheet(tx);
                 tx.animated();
                 changed = true;
             } else {
@@ -532,11 +601,12 @@ impl State {
             }
         }
         if let Some((at, confirmed)) = self.filed.as_ref().map(|f| (f.at, f.confirmed)) {
-            let next = at + if confirmed { UNDO_FOR } else { DEMO_ANSWER };
+            let done = confirmed || self.is_live();
+            let next = at + if done { UNDO_FOR } else { DEMO_ANSWER };
             if now < next {
                 tx.wake_at(next);
             } else {
-                if confirmed {
+                if done {
                     self.filed = None;
                 } else {
                     self.answered();
@@ -699,9 +769,9 @@ mod tests {
         let id = s.purchases.items[0].id.clone();
         for (typed, kept) in [("  Gift ", Some("Gift")), ("Gift for Theo", Some("Gift for Theo")), ("  ", None)] {
             s.open_sheet(&id, &mut Tx::at(0.5));
-            s.writing(true);
+            s.writing(true, &mut Tx::at(0.6));
             s.sheet.as_mut().unwrap().note = TextEdit::new(typed);
-            s.close_sheet();
+            s.close_sheet(&mut Tx::at(0.7));
             assert_eq!(s.purchase(&id).unwrap().note.as_deref(), kept);
         }
     }

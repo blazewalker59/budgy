@@ -92,7 +92,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
             Some(sheet) => &mut sheet.note,
             None => &mut s.query,
         })
-        .on_focus_change(|s: &mut State, on, _: &mut Tx| s.writing(on))
+        .on_focus_change(|s: &mut State, on, tx: &mut Tx| s.writing(on, tx))
         .on_submit(|_: &mut State, tx: &mut Tx| tx.blur());
     let mut inside = col().w_full().gap(18.0).px(20.0).child(head).child(note);
     if !sheet.writing {
@@ -111,7 +111,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .raise()
         .role("dialog")
         .label(p.store.clone())
-        .modal(true, |s: &mut State| s.close_sheet())
+        .modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_sheet(tx))
         .pb(if f.keyboard > f.bottom { f.keyboard + 20.0 } else { f.bottom + 12.0 })
         .corners([28.0, 28.0, 0.0, 0.0])
         .fill(t.surface)
@@ -129,7 +129,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
                 }
                 Phase::Up => {
                     if !d.cancelled() && (d.dy > 120.0 || (d.dy > 12.0 && d.velocity()[1] > 500.0)) {
-                        s.close_sheet();
+                        s.close_sheet(tx);
                     } else {
                         sheet.y.set([0.0; 2]);
                     }
@@ -147,7 +147,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .raise()
         .a11y_hidden()
         .fill(Color::BLACK.alpha(if t.dark { 0.55 } else { 0.32 }))
-        .on_press(|s: &mut State| s.close_sheet())
+        .on_press(|s: &mut State, tx: &mut Tx| s.close_sheet(tx))
         .focusable(false);
     Some([scrim, panel])
 }

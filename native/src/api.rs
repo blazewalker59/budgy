@@ -160,7 +160,8 @@ fn answer(sent: Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, E
         (401, "signed_out") | (403, "not_allowed") => Error::SignedOut(said),
         (403, "no_household") => Error::NoHousehold,
         (409, "changed") => Error::Changed(error["now"].as_str().map(Into::into)),
-        (_, "") => Error::Offline,
+        // No fault of the change: it's tried again.
+        (429 | 500.., _) | (_, "") => Error::Offline,
         _ => Error::Refused(said),
     })
 }

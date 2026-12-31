@@ -1,5 +1,6 @@
 //! What's on screen.
 
+pub mod door;
 pub mod icons;
 pub mod overview;
 pub mod sheet;
@@ -56,11 +57,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let [top, _, bottom, _] = cx.safe_area().map(|v| v / zoom);
     let (width, height) = cx.window_size();
     let f = Frame { t: theme(cx.system_dark()), width, height, top, bottom, keyboard: cx.keyboard_inset() / zoom, still: cx.is_reduced_motion() };
+    if let Some(door) = door::view(s, f) {
+        return col().key("root").w_full().h_full().fill(f.t.background).child(door);
+    }
     let body = match s.tab {
         Tab::Overview => overview::view(s, f),
         Tab::Spending => spending::view(s, f),
     };
-    col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(undo(s, f)).children(sheet::view(s, f))
+    col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(asked(s, f).or_else(|| undo(s, f))).children(sheet::view(s, f)).children(door::account(s, f))
 }
 
 /// The Store Rule there is to make of what was just done. Never made by itself, and it says what it does.
@@ -78,6 +82,46 @@ pub fn always(d: &Filed, ink: Color, done: Color) -> El {
         .press_scale(0.98)
         .child(text(words).font(SMALL).color(ink).wrap().w(0.0).grow(1.0).min_w(0.0))
         .on_press(|s: &mut State, tx: &mut Tx| s.always(tx))
+}
+
+/// What a save came back with: someone else's change, for the person to choose between, or the server's words.
+fn asked(s: &State, f: Frame) -> Option<El> {
+    let t = f.t;
+    let key = |key: &'static str, name: String| {
+        row()
+            .key(key)
+            .role("button")
+            .label(name.clone())
+            .focusable(true)
+            .h(TOUCH)
+            .center_y()
+            .shrink()
+            .min_w(0.0)
+            .child(text(name).font(BODY_BOLD).color(t.background).truncate())
+    };
+    let (words, keys) = if let Some(c) = &s.live.conflict {
+        let keep = key("keep", c.keep.clone()).on_press(|s: &mut State| s.live.conflict = None);
+        let mine = key("use-mine", c.instead.clone()).on_press(|s: &mut State, tx: &mut Tx| s.use_mine(tx));
+        (c.title.clone(), row().w_full().justify_between().gap(16.0).child(keep).child(mine))
+    } else {
+        let words = s.live.notice.clone()?;
+        (words, row().w_full().justify_end().child(key("notice-ok", "OK".into()).on_press(|s: &mut State| s.live.notice = None)))
+    };
+    let bar = col()
+        .key("asked")
+        .role("alert")
+        .w_full()
+        .px(18.0)
+        .pt(14.0)
+        .pb(4.0)
+        .gap(2.0)
+        .radius(24.0)
+        .fill(t.ink)
+        .child(text(words).font(BODY).color(t.background).wrap())
+        .child(keys)
+        .transition(Transition::offset(0.0, 160.0))
+        .motion(Spring::new(0.34, 0.0));
+    Some(el().key("asked-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar))
 }
 
 /// What was just done, with Undo and, apart, "Always" for its Store.

@@ -238,6 +238,11 @@ pub fn month_name(date: &str) -> &'static str {
     date.get(5..7).and_then(|m| m.parse::<usize>().ok()).and_then(|m| MONTHS.get(m.wrapping_sub(1))).copied().unwrap_or("")
 }
 
+/// "December", or "December 2025" once that's another year.
+pub fn month_title(month: &str, today: &str) -> String {
+    if month.get(..4) == today.get(..4) { month_name(month).into() } else { format!("{} {}", month_name(month), month.get(..4).unwrap_or("")) }
+}
+
 /// "Dec 18" of `2026-12-18`.
 pub fn day(date: &str) -> String {
     let n = date.get(8..10).and_then(|d| d.parse::<u32>().ok()).unwrap_or(0);

@@ -30,6 +30,7 @@ fn steps() -> &'static [Step] {
             (8.0, |_, tx| tx.blur()),
         ],
         Ok("spending") => &[(1.0, |s, _| s.tab = Tab::Spending)],
+        Ok("sign-in") => &[(2.0, |s, _| s.sign_in())],
         Ok("order") => &[
             (2.0, |s, _| s.tab = Tab::Spending),
             (3.5, |s, _| s.ordering = true),

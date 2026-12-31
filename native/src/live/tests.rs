@@ -1,0 +1,235 @@
+use super::*;
+use crate::model::Purchase;
+use crate::state::State;
+
+/// Signed in, with the demo's budget as the Household's.
+fn signed_in() -> (State, Budget) {
+    let d = State::demo();
+    let sort: Sort = serde_json::from_str(include_str!("../demo/sort.json")).unwrap();
+    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort, purchases: d.purchases.clone() };
+    let mut s = State::empty();
+    s.open(Client::new("http://127.0.0.1:9", "bgp_x"), 1, store::Copy::default(), &mut Tx::at(0.0));
+    assert!(matches!(s.live.asked.pop(), Some(Job::Budget { .. })));
+    (s, b)
+}
+
+fn copy(b: &Budget) -> Budget {
+    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone() }
+}
+
+fn ready() -> (State, Budget) {
+    let (mut s, b) = signed_in();
+    let epoch = s.live.epoch;
+    s.hear(Answer::Budget(epoch, Ok(Some(Box::new(copy(&b))))), &mut Tx::at(0.5));
+    s.live.asked.clear();
+    (s, b)
+}
+
+fn sending(s: &mut State) -> Save {
+    let at = s.live.asked.iter().position(|j| matches!(j, Job::Save(_))).expect("a change on its way");
+    match s.live.asked.remove(at) {
+        Job::Save(save) => save,
+        _ => unreachable!(),
+    }
+}
+
+fn answer(b: &Budget, row: Purchase, undo: Option<AlwaysWas>) -> Box<Changed> {
+    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: vec![row], undo, tag: "t2".into() })
+}
+
+#[test]
+fn a_tap_shows_at_once_and_its_totals_only_when_the_server_says() {
+    let (mut s, mut b) = ready();
+    let p = s.purchase(&s.to_categorize[0]).unwrap().clone();
+    let before = s.this_month().unwrap().clone();
+    s.categorize_top("Kids", &mut Tx::at(1.0));
+    assert_eq!(s.purchase(&p.id).unwrap().category, "Kids");
+    s.poll(&mut Tx::at(1.6));
+    assert_eq!(*s.this_month().unwrap(), before);
+    assert!(!s.filed.as_ref().unwrap().confirmed);
+    let save = sending(&mut s);
+    assert_eq!(save, Save::Move { id: p.id.clone(), store: p.store.clone(), to: Some("Kids".into()), was: None });
+    b.overviews[0].everyday.spent += 7;
+    let row = Purchase { category: "Kids".into(), moved: Some("Kids".into()), ..p };
+    s.hear(Answer::Saved(save, Ok(answer(&b, row, None))), &mut Tx::at(1.7));
+    assert_eq!(s.this_month().unwrap().everyday.spent, before.everyday.spent + 7);
+    assert!(s.filed.as_ref().unwrap().confirmed && s.live.saves.is_empty());
+}
+
+#[test]
+fn offline_the_change_stays_on_screen_and_in_line_and_goes_when_it_can() {
+    let (mut s, _) = ready();
+    let id = s.to_categorize[0].clone();
+    s.categorize_top("Kids", &mut Tx::at(1.0));
+    for i in 0..3 {
+        let save = sending(&mut s);
+        s.hear(Answer::Saved(save, Err(Error::Offline)), &mut Tx::at(2.0 + f64::from(i) * 40.0));
+        assert!(s.live.offline && s.live.asked.is_empty(), "it waits before trying again");
+        assert_eq!((s.live.saves.len(), s.purchase(&id).unwrap().category.as_str()), (1, "Kids"));
+        s.poll(&mut Tx::at(2.0 + f64::from(i + 1) * 40.0 - 1.0));
+    }
+}
+
+#[test]
+fn a_budget_read_before_a_tap_never_takes_it_back() {
+    let (mut s, b) = ready();
+    let epoch = s.live.epoch;
+    s.live.reading = true;
+    let id = s.to_categorize[0].clone();
+    s.categorize_top("Kids", &mut Tx::at(1.0));
+    s.hear(Answer::Budget(epoch, Ok(Some(Box::new(copy(&b))))), &mut Tx::at(1.1));
+    assert_eq!(s.purchase(&id).unwrap().category, "Kids");
+}
+
+#[test]
+fn someone_elses_change_is_shown_and_the_person_chooses() {
+    let (mut s, _) = ready();
+    let p = s.purchase(&s.to_categorize[0]).unwrap().clone();
+    s.categorize_top("Kids", &mut Tx::at(1.0));
+    let save = sending(&mut s);
+    s.hear(Answer::Saved(save, Err(Error::Changed(Some("Household".into())))), &mut Tx::at(1.2));
+    assert_eq!(s.purchase(&p.id).unwrap().category, "Household");
+    let c = s.live.conflict.clone().unwrap();
+    assert_eq!((c.keep.as_str(), c.instead.as_str()), ("Keep Household", "Use Kids"));
+    // The rest is read again whatever they choose; here, theirs.
+    assert!(matches!(s.live.asked.pop(), Some(Job::Budget { tag, .. }) if tag.is_empty()));
+    s.use_mine(&mut Tx::at(2.0));
+    assert_eq!(s.purchase(&p.id).unwrap().category, "Kids");
+    assert_eq!(sending(&mut s), Save::Move { id: p.id, store: p.store, to: Some("Kids".into()), was: Some("Household".into()) });
+}
+
+#[test]
+fn undoing_always_before_it_answers_sends_back_exactly_what_it_took() {
+    let (mut s, b) = ready();
+    let items = s.purchases.items.clone();
+    let p = s.purchase(&s.to_categorize[0]).unwrap().clone();
+    s.categorize_top("Kids", &mut Tx::at(1.0));
+    s.always(&mut Tx::at(1.1));
+    s.undo(&mut Tx::at(1.2));
+    assert_eq!(s.purchases.items, items);
+    let taken = AlwaysWas { was: None, cleared: vec![p.id.clone()] };
+    let mut sent = vec![];
+    for i in 0..4 {
+        let save = sending(&mut s);
+        let undo = matches!(save, Save::Always { .. }).then(|| taken.clone());
+        sent.push(save.clone());
+        s.hear(Answer::Saved(save, Ok(answer(&b, p.clone(), undo))), &mut Tx::at(2.0 + f64::from(i)));
+    }
+    assert!(matches!(&sent[2], Save::Unalways { undo: Some(u), .. } if *u == taken));
+    assert!(matches!(&sent[3], Save::Move { to: None, was: Some(w), .. } if w == "Kids"));
+    assert!(s.live.saves.is_empty());
+    assert_eq!(s.purchases.items, items);
+}
+
+#[test]
+fn changes_left_in_line_are_there_when_the_app_opens_again() {
+    let (mut s, b) = ready();
+    let id = s.to_categorize[0].clone();
+    s.categorize_top("Kids", &mut Tx::at(1.0));
+    let kept = store::Copy {
+        views: store::Views { tag: "t1".into(), at: 5, months: s.months.clone(), overviews: s.views.clone(), ..Default::default() },
+        purchases: Some(b.purchases.clone()),
+        saves: s.live.saves.clone().into(),
+    };
+    let mut s = State::empty();
+    s.open(Client::new("http://127.0.0.1:9", "bgp_x"), 2, kept, &mut Tx::at(0.0));
+    assert_eq!(s.purchase(&id).unwrap().category, "Kids");
+    assert!(!s.to_categorize.contains(&id) && s.this_month().is_some());
+    assert!(matches!(sending(&mut s), Save::Move { .. }));
+}
+
+#[test]
+fn signed_out_by_the_server_nothing_of_the_budget_is_left() {
+    let (mut s, _) = ready();
+    s.hear(Answer::Budget(0, Err(Error::SignedOut("Sign in to Budgy.".into()))), &mut Tx::at(1.0));
+    assert_eq!(s.live.auth, Auth::Out(Some("Sign in to Budgy.".into())));
+    assert!(s.purchases.items.is_empty() && s.views.is_empty() && s.live.saves.is_empty());
+}
+
+#[test]
+fn an_answer_to_an_earlier_sheet_is_nobodys() {
+    let mut s = State::empty();
+    s.live.auth = Auth::Out(None);
+    s.sign_in();
+    let id = s.live.attempt.as_ref().unwrap().id;
+    assert!(s.closed(id + 1, Closed::Cancelled).is_none() && s.live.auth == Auth::Waiting);
+    // iOS wouldn't confirm the link: once more, by the app's scheme.
+    assert!(s.closed(id, Closed::NoLink).is_none() && s.live.auth == Auth::Waiting);
+    let id = s.live.attempt.as_ref().unwrap().id;
+    s.closed(id, Closed::Cancelled);
+    assert_eq!(s.live.auth, Auth::Out(None));
+}
+
+/// Two Members' phones on the real server, on a throwaway database: BUDGY_TEST_URL and their tokens.
+#[test]
+#[ignore = "needs a local server"]
+fn two_phones_keep_one_budget() {
+    let get = |k: &str| std::env::var(k).unwrap();
+    let url = get("BUDGY_TEST_URL");
+    let clients = [Client::new(&url, &get("BUDGY_TEST_A")), Client::new(&url, &get("BUDGY_TEST_B"))];
+    let mut now = 0.0;
+    // Everything asked is answered, then a check later, until both are quiet.
+    let settle = |phones: &mut [State; 2], now: &mut f64| {
+        for _ in 0..6 {
+            *now += CHECK + 1.0;
+            for (s, c) in phones.iter_mut().zip(&clients) {
+                s.poll(&mut Tx::at(*now));
+                while !s.live.asked.is_empty() {
+                    let (job, epoch) = (s.live.asked.remove(0), s.live.epoch);
+                    s.hear(job.run(c, epoch), &mut Tx::at(*now));
+                }
+            }
+        }
+    };
+    let mut phones = clients.clone().map(|c| {
+        let mut s = State::empty();
+        s.open(c, 1, store::Copy::default(), &mut Tx::at(0.0));
+        s
+    });
+    settle(&mut phones, &mut now);
+    let start = phones[0].purchases.items.clone();
+    assert!(!start.is_empty() && !phones[0].live.offline);
+    let agree = |p: &[State; 2]| {
+        assert_eq!(p[0].purchases, p[1].purchases);
+        assert_eq!(p[0].this_month(), p[1].this_month());
+        assert_eq!(p[0].to_categorize.len(), p[1].to_categorize.len());
+    };
+    agree(&phones);
+
+    // One categorizes; the other sees it, and its totals.
+    let p = start.iter().find(|p| p.moved.is_none() && p.category != "Kids" && p.category != "Pets").unwrap().clone();
+    phones[0].move_one(&p.id, "Kids", &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert_eq!(phones[1].purchase(&p.id).unwrap().category, "Kids");
+    agree(&phones);
+
+    // Both at once: the first to arrive stays, and the second is asked.
+    phones[0].move_one(&p.id, "Groceries", &mut Tx::at(now));
+    phones[1].move_one(&p.id, "Pets", &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    let c = phones[1].live.conflict.clone().unwrap();
+    assert_eq!((c.keep.as_str(), c.instead.as_str()), ("Keep Groceries", "Use Pets"));
+    agree(&phones);
+    phones[1].use_mine(&mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert_eq!(phones[0].purchase(&p.id).unwrap().category, "Pets");
+    agree(&phones);
+
+    // Back as it was, then "Always" and its Undo leave no trace.
+    phones[0].move_one(&p.id, "Kids", &mut Tx::at(now));
+    phones[0].always(&mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert!(phones[1].purchases.items.iter().filter(|x| x.store == p.store && x.moved.is_none()).all(|x| x.category == "Kids"));
+    agree(&phones);
+    let session = phones[0].live.session;
+    let last = Save::Move { id: p.id.clone(), store: p.store.clone(), to: None, was: None };
+    let undo = phones[0].unalways(&p.store, "Kids");
+    phones[0].save(undo, &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    let moved = phones[0].purchase(&p.id).unwrap().moved.clone();
+    let Save::Move { id, store, to, .. } = last else { unreachable!() };
+    phones[0].save(Save::Move { id, store, to, was: moved }, &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert_eq!((phones[1].purchases.items.clone(), session), (start, 1));
+    agree(&phones);
+}

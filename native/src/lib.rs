@@ -5,8 +5,10 @@ pub mod api;
 pub mod auth_sheet;
 pub mod connect;
 pub mod demo;
+pub mod live;
 pub mod model;
 pub mod state;
+mod store;
 #[cfg(feature = "tour")]
 mod tour;
 pub mod ui;
@@ -27,15 +29,32 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     s.poll(tx) || toured
 }
 
+/// The demo without a window (screenshots) and in recordings; the person's own budget in the app.
+fn first() -> State {
+    let touring = cfg!(feature = "tour") && std::env::var("BUDGY_TOUR").is_ok_and(|t| !t.is_empty() && t != "sign-in") && std::env::var("BUDGY_TOKEN").is_err();
+    let door = rune::is_headless() && std::env::var("BUDGY_DOOR").is_ok();
+    if door {
+        let mut s = State::empty();
+        s.live.auth = live::Auth::Out(None);
+        s
+    } else if rune::is_headless() || touring {
+        State::demo()
+    } else {
+        State::boot()
+    }
+}
+
 pub fn build() -> App<State> {
     App::new(AppSpec {
         poll: Some(poll),
         fonts: ui::theme::FONTS,
         families: ("Figtree", "ui-monospace"),
-        ..AppSpec::new("Budgy", (390.0, 844.0), State::demo, ui::view)
+        ..AppSpec::new("Budgy", (390.0, 844.0), first, ui::view)
     })
 }
 
 pub fn run() {
-    build().run();
+    let app = build();
+    live::install(app.handle());
+    app.run();
 }

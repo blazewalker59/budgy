@@ -26,7 +26,11 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .center()
         .child(el().size(40.0, 5.0).radius(2.5).fill(t.border))
         .a11y_hidden();
+    // Focus starts here: left to itself it goes to the note, which brings the keyboard and hides the Categories.
     let head = row()
+        .key("sheet-head")
+        .focusable(true)
+        .autofocus()
         .w_full()
         .gap(12.0)
         .child(
@@ -41,7 +45,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .child(if sheet.closing.is_some() {
             text(dollars(p.amount, true)).font(HEAD).color(t.ink).opacity(0.0).a11y_hidden()
         } else {
-            text(dollars(p.amount, true)).font(HEAD).color(t.ink).matched(format!("money-{}", p.store))
+            text(dollars(p.amount, true)).font(HEAD).color(t.ink).matched(format!("money-{}", p.id))
         });
     let now = (p.category != UNSORTED).then_some(p.category.as_str());
     // Where it is, then where it could go.
@@ -55,6 +59,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         let id = id.clone();
         move |s: &mut State, tx: &mut Tx| s.move_one(&id, &name, tx)
     });
+    let ask = if p.category == UNSORTED { "Choose a Category" } else { "Category" };
     let more = row()
         .key("sheet-more")
         .role("button")
@@ -91,7 +96,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .on_submit(|_: &mut State, tx: &mut Tx| tx.blur());
     let mut inside = col().w_full().gap(18.0).px(20.0).child(head).child(note);
     if !sheet.writing {
-        inside = inside.child(grid).child(more);
+        inside = inside.child(col().w_full().gap(10.0).child(text(ask).font(SMALL).color(t.muted)).child(grid)).child(more);
     }
     // As tall as it needs to be, up to most of the screen; past that it scrolls.
     let body = col()

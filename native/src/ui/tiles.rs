@@ -1,16 +1,16 @@
-//! The Categories a purchase can go to, each with its month's budget: a tap puts it there, and the tile that was
-//! tapped takes it in.
+//! The Categories a purchase can go to, each a button: a tap puts it there. Only the one tapped shows its budget,
+//! as it takes the money in; before that it would read as a summary, not a choice.
 
-use rune::{Color, El, Tx, col, el, row, text};
+use rune::{Color, El, Tx, col, el, icon, row, text};
 
 use super::theme::*;
-use super::{Frame, figure};
+use super::{Frame, figure, icons};
 use crate::model::dollars;
 use crate::state::State;
 
 /// Every Category, the suggested first.
 pub fn all(s: &State, suggested: &[String]) -> Vec<String> {
-    let rest = s.sort.categories.iter().map(|c| c.name.clone()).filter(|n| !suggested.contains(n));
+    let rest = s.choices.iter().map(|c| c.name.clone()).filter(|n| !suggested.contains(n));
     suggested.iter().cloned().chain(rest).collect()
 }
 
@@ -29,7 +29,7 @@ pub fn grid<F: Fn(&mut State, &mut Tx) + 'static>(
     press: impl Fn(String) -> F,
 ) -> El {
     // One across, when two would cut the names short.
-    let across = if f.width < 300.0 { 1 } else { 2 };
+    let across = if f.narrow() { 1 } else { 2 };
     let mut g = col().w_full().gap(8.0);
     for pair in names.chunks(across) {
         let mut r = row().w_full().gap(8.0);
@@ -46,45 +46,48 @@ pub fn grid<F: Fn(&mut State, &mut Tx) + 'static>(
 
 fn tile(s: &State, name: &str, now: bool, f: Frame) -> El {
     let t = f.t;
-    let o = s.this_month();
-    let r = o.and_then(|o| o.categories.iter().chain(&o.housing).find(|r| r.name == name));
-    let (spent, target) = r.map_or((0, None), |r| (r.spent, r.target.filter(|x| *x > 0)));
     let taking = s.taking().filter(|d| d.category == name);
-    let over = target.is_some_and(|x| spent > x);
     let lit = taking.is_some() || now;
-    let said = match target {
-        Some(x) if over => format!("{} over", dollars(spent - x, false)),
-        Some(x) => format!("{} left", dollars(x - spent, false)),
-        None => format!("{} spent", dollars(spent, false)),
-    };
-    let ink = if over { t.over } else { t.muted };
-    let mut foot = row().w_full().h(20.0).center_y().child(figure(format!("tile-{name}"), said.clone(), SMALL, ink, f));
-    if let Some(d) = taking.filter(|d| !d.confirmed) {
-        // Its money on the way in. The tile's own figure waits for the server's.
-        foot = row().w_full().h(20.0).center_y().child(
-            text(format!("+{}", dollars(d.amount, true))).font(SMALL).color(t.accent).matched(format!("money-{}", d.store)),
-        );
+    let ink = if lit { t.on_accent } else { t.accent };
+    let mut title = row().key("name").max_w_full().min_w(0.0).gap(6.0).center_y();
+    if lit {
+        title = title.child(icon(&icons::CHECK, 16.0).color(ink));
     }
-    col()
+    let title = title.child(text(name.to_string()).font(TILE).color(ink).truncate().shrink().min_w(0.0));
+    let mut c = col()
         .key(format!("to-{name}"))
         .role("button")
         .label(name.to_string())
-        .a11y_value(said)
         .checked(now)
         .focusable(true)
         .w(0.0)
         .grow(1.0)
         .min_w(0.0)
-        .px(14.0)
-        .py(12.0)
-        .gap(6.0)
+        .h(68.0)
+        .px(12.0)
+        .gap(5.0)
+        .center()
         .radius(16.0)
-        .fill(if lit { t.accent_soft } else { t.background })
+        .fill(if lit { t.accent } else { t.accent_soft })
         .press_scale(0.96)
-        .child(text(name.to_string()).font(TILE).color(t.ink).truncate())
-        .child(foot)
-        .child(match target {
-            Some(x) => bar(spent, x, if over { t.over } else { t.accent }, 5.0, t.border),
-            None => el().w_full().h(5.0),
-        })
+        .child(title);
+    if let Some(d) = taking {
+        let r = s.this_month().and_then(|o| o.categories.iter().chain(&o.housing).find(|r| r.name == name));
+        let (spent, target) = r.map_or((0, None), |r| (r.spent, r.target.filter(|x| *x > 0)));
+        let said = match target {
+            Some(x) if spent > x => format!("{} over", dollars(spent - x, false)),
+            Some(x) => format!("{} left", dollars(x - spent, false)),
+            None => format!("{} spent", dollars(spent, false)),
+        };
+        // Its money on the way in, until the server's own figure is here.
+        c = c.child(if d.confirmed {
+            figure(format!("tile-{name}"), said, SMALL, ink, f)
+        } else {
+            text(format!("+{}", dollars(d.amount, true))).font(SMALL).color(ink).matched(format!("money-{}", d.id))
+        });
+        if let Some(x) = target {
+            c = c.child(bar(spent, x, ink, 5.0, ink.alpha(0.3)));
+        }
+    }
+    c
 }

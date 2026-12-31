@@ -1,10 +1,10 @@
-//! Overview: how the month is going, the next Store to sort, where the money went, and what's coming.
+//! Overview: how the month is going, the next purchase to categorize, where the money went, and what's coming.
 
 use rune::{Drag, El, Phase, ScrollSpec, Transition, Tx, col, el, icon, row, text};
 
 use super::theme::*;
 use super::{Frame, TOUCH, figure, icons, tiles};
-use crate::model::{CategoryRow, Overview, day, dollars, month_name};
+use crate::model::{CategoryRow, Overview, Purchase, day, dollars, month_name};
 use crate::state::{State, TURN};
 
 const EDGE: f32 = 20.0;
@@ -86,14 +86,27 @@ fn header(s: &State, f: Frame) -> El {
         .child(arrow("earlier", "Earlier month", &icons::LEFT, before).ml(-12.0))
         .child(text(month_name(&o.month)).key("month-name").role("heading").font(HEAD).color(t.ink))
         .child(arrow("later", "Later month", &icons::RIGHT, after));
-    col().key("header").w_full().pt(f.top).px(EDGE).min_h(f.top + 52.0).child(row().w_full().justify_between().center_y().child(title).child(text("Demo").font(SMALL).color(t.muted)))
+    let restart = row()
+        .key("restart")
+        .role("button")
+        .label("Restart demo")
+        .focusable(true)
+        .h(TOUCH)
+        .center_y()
+        .child(text("Restart demo").font(SMALL).color(t.accent))
+        .on_press(|s: &mut State, tx: &mut Tx| s.start_over(tx));
+    let head = col().key("header").w_full().pt(f.top).px(EDGE);
+    if f.narrow() {
+        return head.child(title).child(restart);
+    }
+    head.min_h(f.top + 52.0).child(row().w_full().justify_between().center_y().child(title).child(restart))
 }
 
 fn month(s: &State, o: &Overview, f: Frame) -> El {
     let current = o.month == o.today.get(..7).unwrap_or("");
     let mut c = col().px(EDGE).pt(12.0).pb(f.end()).gap(36.0).child(headline(o, f));
     if current {
-        c = c.children(sort_card(s, f));
+        c = c.child(categorize(s, f));
     }
     c = c.child(categories(o, f));
     if !o.coming_up.is_empty() {
@@ -129,19 +142,64 @@ fn headline(o: &Overview, f: Frame) -> El {
     c
 }
 
-/// One Store at a time: tap where it goes, and see that Category's budget take it in.
-fn sort_card(s: &State, f: Frame) -> Option<El> {
+/// The purchases no Category has yet, one at a time: tap one and it's there, that Category's budget taking it in.
+fn categorize(s: &State, f: Frame) -> El {
     let t = f.t;
-    let top = s.sort.stores.first()?;
-    let landing = s.landing.is_some();
-    let left = s.sort.stores.len() - usize::from(landing);
-    let about = match top.purchases {
-        1 => day(&top.last),
-        n => format!("{n} purchases"),
+    let quiet = |key: &'static str, name: &'static str| {
+        row().key(key).role("button").label(name).focusable(true).h(TOUCH).center_y().child(text(name).font(BODY_BOLD).color(t.accent))
     };
-    let money = text(dollars(top.spent, true)).font(HEAD).color(t.ink);
-    // Once it's sorted the money is in the tile, not here.
-    let money = if landing { money.opacity(0.0).a11y_hidden() } else { money.matched(format!("money-{}", top.store)) };
+    let left = s.to_categorize.len() - usize::from(s.landing.is_some());
+    // Room for Undo beside it, however large the text.
+    let heading = if f.narrow() { TILE } else { HEAD };
+    let mut title = row().w_full().h(28.0).center_y().justify_between().child(if left > 0 {
+        figure("to-categorize", format!("{left} to categorize"), heading, t.ink, f).role("heading")
+    } else {
+        row()
+            .key("all-done")
+            .gap(8.0)
+            .center_y()
+            .child(icon(&icons::CHECK, 20.0).color(t.accent))
+            .child(text("All categorized").role("heading").font(heading).color(t.ink))
+    });
+    if let Some(d) = s.categorized_here() {
+        let undo = quiet("card-undo", "Undo").description(format!("{}, in {}", d.store, d.category));
+        // Taller to a finger than it looks.
+        title = title.child(undo.my(-8.0).on_press(|s: &mut State, tx: &mut Tx| s.undo(tx)));
+    }
+    let mut card = col().key("categorize").w_full().px(16.0).pt(18.0).pb(8.0).gap(16.0).radius(24.0).fill(t.surface).child(title);
+    let mut up = col()
+        .key("up")
+        .w_full()
+        // The one that's done goes out as the next comes in, side by side.
+        .child_exit(Transition::offset(2.0 * EDGE - f.width, 0.0))
+        .child_exit_motion(TURN);
+    if let Some(p) = s.to_categorize.first().and_then(|id| s.purchase(id)) {
+        up = up.child(purchase(s, p, f));
+    }
+    card = card.child(up);
+    card.child(if s.to_categorize.is_empty() {
+        // The purchase's own room is empty now.
+        quiet("start-over", "Start over").mt(-16.0).on_press(|s: &mut State, tx: &mut Tx| s.start_over(tx))
+    } else {
+        row()
+            .w_full()
+            .justify_between()
+            .child(quiet("all-categories", if s.every { "Fewer" } else { "More" }).on_press(|s: &mut State| s.every = !s.every))
+            .child(quiet("not-now", "Not now").on_press(|s: &mut State| s.skip_top()))
+    })
+    .children(s.categorized_here().map(|d| {
+        // Under everything else, so nothing a finger is on its way to moves.
+        super::always(d, t.accent, t.muted).pt(6.0).border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+    }))
+    .clip_rounded(24.0)
+}
+
+fn purchase(s: &State, p: &Purchase, f: Frame) -> El {
+    let t = f.t;
+    let landing = s.taking().filter(|_| s.landing.is_some());
+    let money = text(dollars(p.amount, true)).font(BODY_BOLD).color(t.ink);
+    // Once it has a Category the money is in the tile, not here.
+    let money = if landing.is_some() { money.opacity(0.0).a11y_hidden() } else { money.matched(format!("money-{}", p.id)) };
     let who = row()
         .w_full()
         .gap(12.0)
@@ -151,89 +209,31 @@ fn sort_card(s: &State, f: Frame) -> Option<El> {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text(top.store.clone()).font(HEAD).color(t.ink).wrap())
-                .child(text(about).font(SMALL).color(t.muted)),
+                .child(text(p.store.clone()).font(BODY_BOLD).color(t.ink).wrap())
+                .child(text(day(&p.date)).font(SMALL).color(t.muted)),
         )
         .child(money);
     let every: Vec<String>;
     let names = if s.every {
-        every = tiles::all(s, &top.suggest);
+        every = tiles::all(s, &p.suggest);
         &every
     } else {
-        &top.suggest
+        &p.suggest
     };
-    let grid = tiles::grid(s, names, None, f, |name| move |s: &mut State, tx: &mut Tx| s.sort_top(&name, tx));
-    let one = col()
-        .key(format!("store-{}", top.store))
+    let (ask, ink) = match landing {
+        Some(d) => (format!("In {}", d.category), t.accent),
+        None => ("Choose a Category".to_string(), t.muted),
+    };
+    let ask = text(ask).key("ask").role("status").font(SMALL).color(ink).truncate();
+    let grid = tiles::grid(s, names, None, f, |name| move |s: &mut State, tx: &mut Tx| s.categorize_top(&name, tx));
+    col()
+        .key(format!("purchase-{}", p.id))
         .w_full()
-        .gap(18.0)
+        .gap(16.0)
         .child(who)
-        .child(grid)
+        .child(col().w_full().gap(10.0).child(ask).child(grid))
         .transition(Transition::offset(f.width - 2.0 * EDGE, 0.0))
-        .transition_motion(TURN, TURN);
-    let quiet = |key: &'static str, name: &'static str| {
-        row().key(key).role("button").label(name).focusable(true).h(TOUCH).center_y().child(text(name).font(BODY_BOLD).color(t.accent))
-    };
-    let actions = row()
-        .w_full()
-        .justify_between()
-        .child(quiet("all-categories", if s.every { "Fewer" } else { "More" }).on_press(|s: &mut State| s.every = !s.every))
-        .child(quiet("not-now", "Not now").on_press(|s: &mut State| s.skip_top()));
-    Some(
-        col()
-            .key("sort")
-            .w_full()
-            .px(16.0)
-            .pt(18.0)
-            .pb(8.0)
-            .gap(14.0)
-            .radius(24.0)
-            .fill(t.surface)
-            .child(
-                row()
-                    .w_full()
-                    .h(22.0)
-                    .center_y()
-                    .justify_between()
-                    .child(match s.sorted_here() {
-                        Some(d) => row()
-                            .key("sorted")
-                            .role("status")
-                            .label(format!("{} is always in {}", d.store, d.category))
-                            .gap(10.0)
-                            .center_y()
-                            .child(text(format!("Always in {}", d.category)).font(SMALL).color(t.muted).truncate())
-                            .child(
-                                // Taller to a finger than it looks.
-                                row()
-                                    .key("sorted-undo")
-                                    .role("button")
-                                    .label("Undo")
-                                    .focusable(true)
-                                    .h(TOUCH)
-                                    .my(-11.0)
-                                    .px(6.0)
-                                    .center_y()
-                                    .child(text("Undo").font(SMALL).color(t.accent))
-                                    .on_press(|s: &mut State, tx: &mut Tx| s.undo(tx)),
-                            )
-                            .transition(Transition::offset(0.0, 0.0)),
-                        None => text("Where does this go?").key("sort-ask").role("heading").font(SMALL).color(t.muted),
-                    })
-                    .child(figure("sort-left", format!("{left} to sort"), SMALL, t.muted, f)),
-            )
-            // The one that's done goes out as the next comes in, side by side.
-            .child(
-                col()
-                    .key("stores")
-                    .w_full()
-                    .child(one)
-                    .child_exit(Transition::offset(2.0 * EDGE - f.width, 0.0))
-                    .child_exit_motion(TURN),
-            )
-            .child(actions)
-            .clip_rounded(24.0),
-    )
+        .transition_motion(TURN, TURN)
 }
 
 fn categories(o: &Overview, f: Frame) -> El {

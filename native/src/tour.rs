@@ -11,25 +11,42 @@ type Step = (f64, fn(&mut State, &mut Tx));
 
 fn steps() -> &'static [Step] {
     match std::env::var("BUDGY_TOUR").as_deref() {
-        Ok("sort") => &[
-            (3.0, |s, tx| s.sort_top("Shopping", tx)),
-            (5.0, |s, tx| s.sort_top("Household", tx)),
+        Ok("categorize") => &[
+            (3.0, |s, tx| s.categorize_top("Shopping", tx)),
+            (5.0, |s, tx| s.categorize_top("Household", tx)),
             (7.0, |s, tx| s.undo(tx)),
         ],
         Ok("move") => &[
             (3.0, |s, _| s.tab = Tab::Spending),
-            (4.2, |s, tx| s.open_sheet("demo00454", tx)),
-            (6.0, |s, tx| s.move_one("demo00454", "Household", tx)),
+            (4.2, |s, tx| s.open_sheet("demo00473", tx)),
+            (6.0, |s, tx| s.move_one("demo00473", "Household", tx)),
             (8.0, |s, tx| s.always(tx)),
         ],
-        Ok("sheet") => &[(1.0, |s, _| s.tab = Tab::Spending), (1.5, |s, tx| s.open_sheet("demo00454", tx))],
+        Ok("sheet") => &[(1.0, |s, _| s.tab = Tab::Spending), (1.5, |s, tx| s.open_sheet("demo00473", tx))],
         Ok("note") => &[
             (1.0, |s, _| s.tab = Tab::Spending),
-            (1.5, |s, tx| s.open_sheet("demo00454", tx)),
+            (1.5, |s, tx| s.open_sheet("demo00473", tx)),
             (3.0, |_, tx| tx.focus("note", false)),
             (8.0, |_, tx| tx.blur()),
         ],
         Ok("spending") => &[(1.0, |s, _| s.tab = Tab::Spending)],
+        Ok("order") => &[
+            (2.0, |s, _| s.tab = Tab::Spending),
+            (3.5, |s, _| s.ordering = true),
+            (4.5, |s, tx| s.order_by(crate::state::Order::Largest, tx)),
+            (6.5, |s, tx| s.order_by(crate::state::Order::Store, tx)),
+        ],
+        Ok("all") => &[
+            (2.0, |s, tx| s.categorize_top("Shopping", tx)),
+            (2.2, |s, tx| s.categorize_top("Household", tx)),
+            (2.4, |s, tx| s.categorize_top("Kids", tx)),
+            (2.6, |s, tx| s.categorize_top("Kids", tx)),
+            (2.8, |s, tx| s.categorize_top("Kids", tx)),
+            (3.0, |s, tx| s.categorize_top("Kids", tx)),
+            (3.2, |s, tx| s.categorize_top("Kids", tx)),
+            (3.4, |s, tx| s.categorize_top("Kids", tx)),
+            (7.0, |s, tx| s.start_over(tx)),
+        ],
         Ok("month") => &[
             (3.0, |s, tx| s.turn_to(s.at - 1, WIDTH, false, tx)),
             (4.2, |s, tx| s.turn_to(s.at - 1, WIDTH, false, tx)),

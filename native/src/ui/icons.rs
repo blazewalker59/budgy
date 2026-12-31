@@ -25,3 +25,5 @@ line!(RIGHT, "b-right", r#"<path d="M9 6l6 6-6 6"/>"#);
 line!(DOWN, "b-down", r#"<path d="M6 9l6 6 6-6"/>"#);
 line!(SEARCH, "b-search", r#"<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>"#);
 line!(CROSS, "b-cross", r#"<path d="M7 7l10 10M17 7L7 17"/>"#);
+line!(CHECK, "b-check", r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#);
+line!(ORDER, "b-order", r#"<path d="M7 5v14M3.5 15.5L7 19l3.5-3.5M17 19V5M13.5 8.5L17 5l3.5 3.5"/>"#);

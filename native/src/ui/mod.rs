@@ -7,11 +7,11 @@ pub mod spending;
 pub mod theme;
 pub mod tiles;
 
-use rune::{Cx, El, Spring, Transition, Tx, col, el, icon, row, text};
+use rune::{Color, Cx, El, Spring, Transition, Tx, col, el, icon, row, text};
 
 use rune_kit_core::{Kit, RollingText};
 
-use crate::state::{State, Tab};
+use crate::state::{Filed, State, Tab};
 use theme::*;
 
 /// The smallest thing a finger is asked to hit.
@@ -33,6 +33,11 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// A small phone with large text: what sits side by side elsewhere doesn't fit.
+    pub fn narrow(&self) -> bool {
+        self.width < 300.0
+    }
+
     /// Room at a list's end, so its last row clears the tabs.
     pub fn end(&self) -> f32 {
         self.bottom + BAR_H + 32.0
@@ -58,24 +63,46 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(undo(s, f)).children(sheet::view(s, f))
 }
 
-/// What was just done: Undo, and for one purchase, "Always" for its Store.
+/// The Store Rule there is to make of what was just done. Never made by itself, and it says what it does.
+pub fn always(d: &Filed, ink: Color, done: Color) -> El {
+    let r = row().key("always").w_full().min_h(TOUCH).center_y().gap(8.0);
+    if d.always {
+        return r.role("status").child(icon(&icons::CHECK, 16.0).color(done)).child(
+            text(format!("{} always goes in {}", d.store, d.category)).font(SMALL).color(done).wrap().w(0.0).grow(1.0).min_w(0.0),
+        );
+    }
+    let words = format!("Always put {} in {}", d.store, d.category);
+    r.role("button")
+        .label(words.clone())
+        .focusable(true)
+        .press_scale(0.98)
+        .child(text(words).font(SMALL).color(ink).wrap().w(0.0).grow(1.0).min_w(0.0))
+        .on_press(|s: &mut State, tx: &mut Tx| s.always(tx))
+}
+
+/// What was just done, with Undo and, apart, "Always" for its Store.
 fn undo(s: &State, f: Frame) -> Option<El> {
     let t = f.t;
-    let d = s.filed.as_ref().filter(|_| s.sorted_here().is_none())?;
-    let key = |key: &'static str, name: &'static str| {
-        row().key(key).role("button").label(name).focusable(true).h(TOUCH).px(12.0).center().child(text(name).font(BODY_BOLD).color(t.background))
-    };
-    let mut bar = row().key("undo-bar").role("status").label(format!("{} is in {}", d.store, d.category)).w_full().pl(18.0).pr(8.0).min_h(54.0).gap(4.0).center_y().radius(27.0).fill(t.ink);
-    let said = if d.always { format!("Always in {}", d.category) } else { format!("In {}", d.category) };
-    bar = bar.child(text(said).font(BODY).color(t.background).truncate().w(0.0).grow(1.0).min_w(0.0));
-    if !d.always {
-        bar = bar.child(key("always", "Always").description(format!("Everything from {}, from now on", d.store)).on_press(
-            |s: &mut State, tx: &mut Tx| s.always(tx),
-        ));
-    }
-    bar = bar
-        .child(key("undo", "Undo").on_press(|s: &mut State, tx: &mut Tx| s.undo(tx)))
-        .transition(Transition::offset(0.0, 90.0))
+    let d = s.filed.as_ref().filter(|_| s.categorized_here().is_none())?;
+    let undo = row().key("undo").role("button").label("Undo").focusable(true).h(TOUCH).px(12.0).center().child(text("Undo").font(BODY_BOLD).color(t.background));
+    let said = row()
+        .w_full()
+        .center_y()
+        .child(text(format!("In {}", d.category)).font(BODY_BOLD).color(t.background).truncate().w(0.0).grow(1.0).min_w(0.0))
+        .child(undo.on_press(|s: &mut State, tx: &mut Tx| s.undo(tx)));
+    let bar = col()
+        .key("undo-bar")
+        .role("status")
+        .label(format!("{} is in {}", d.store, d.category))
+        .w_full()
+        .pl(18.0)
+        .pr(8.0)
+        .py(5.0)
+        .radius(24.0)
+        .fill(t.ink)
+        .child(said)
+        .child(always(d, t.background, t.background.alpha(0.75)).border_sides([1.0, 0.0, 0.0, 0.0], t.background.alpha(0.2)))
+        .transition(Transition::offset(0.0, 130.0))
         .motion(Spring::new(0.34, 0.0));
     Some(el().key("undo-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar))
 }

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use rune::{Haptic, ImpactStrength, Live, Spring, TextEdit, Tx};
 
 use crate::demo;
-use crate::model::{Overview, Purchase, Purchases, Sort, Unsorted};
+use crate::model::{Choice, Overview, Purchase, Purchases, Sort};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -14,18 +14,33 @@ pub enum Tab {
     Spending,
 }
 
-/// Purchases just put in a Category: what Undo returns, and whether the totals have answered yet.
+/// A purchase as it was, for Undo.
+#[derive(Clone, Debug)]
+struct Was {
+    id: String,
+    category: String,
+    moved: Option<String>,
+}
+
+impl Was {
+    fn of(p: &Purchase) -> Was {
+        Was { id: p.id.clone(), category: p.category.clone(), moved: p.moved.clone() }
+    }
+}
+
+/// The purchase just given a Category: what Undo returns, and whether the totals have answered yet.
 #[derive(Clone, Debug)]
 pub struct Filed {
+    pub id: String,
     pub store: String,
     pub category: String,
-    /// What was put there, in cents, as its tile takes it in.
+    /// In cents, as its tile takes it in.
     pub amount: i64,
-    /// Each purchase, and where it was.
-    was: Vec<(String, String)>,
-    /// The pile's own entry, when it came from there.
-    pile: Option<Unsorted>,
-    /// Everything from the Store goes there, from now on.
+    /// It, and with "Always" the rest of its Store's.
+    was: Vec<Was>,
+    /// From Overview's card, which offers Undo itself.
+    on_card: bool,
+    /// Asked for apart: everything from the Store goes there, from now on.
     pub always: bool,
     /// The server's own totals are in. Until then the ones on screen aren't given as saved.
     pub confirmed: bool,
@@ -57,6 +72,36 @@ pub struct Sheet {
     pub closing: Option<f64>,
 }
 
+/// How Spending is ordered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Order {
+    #[default]
+    Newest,
+    Oldest,
+    Largest,
+    Smallest,
+    Store,
+}
+
+impl Order {
+    pub const ALL: [Order; 5] = [Order::Newest, Order::Oldest, Order::Largest, Order::Smallest, Order::Store];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Order::Newest => "Newest",
+            Order::Oldest => "Oldest",
+            Order::Largest => "Largest",
+            Order::Smallest => "Smallest",
+            Order::Store => "Store",
+        }
+    }
+
+    /// Purchases of a day stand together, under it.
+    pub fn by_day(self) -> bool {
+        matches!(self, Order::Newest | Order::Oldest)
+    }
+}
+
 /// A line of Spending: a day, or one of its purchases.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
@@ -69,14 +114,20 @@ pub struct State {
     pub views: HashMap<String, Overview>,
     pub months: Vec<String>,
     pub at: usize,
-    pub sort: Sort,
+    /// The purchases still Uncategorized, newest first but for those put off.
+    pub to_categorize: Vec<String>,
+    /// Every Category there is to choose.
+    pub choices: Vec<Choice>,
     pub filed: Option<Filed>,
-    /// The Store just sorted is still showing where it landed, until then.
+    /// The purchase just categorized is still showing where it landed, until then.
     pub landing: Option<f64>,
     pub every: bool,
     pub purchases: Purchases,
     pub query: TextEdit,
     pub only: Option<String>,
+    pub order: Order,
+    /// The list of orders is open.
+    pub ordering: bool,
     pub lines: Vec<Line>,
     /// Counts the changes to `lines`.
     pub lines_rev: u64,
@@ -90,7 +141,7 @@ pub const TURN: Spring = Spring::new(0.36, 0.0);
 const SETTLED: f64 = 0.5;
 /// How long the demo's server takes to answer.
 const DEMO_ANSWER: f64 = 0.3;
-/// How long a tile shows what it took before the next Store comes.
+/// How long a tile shows what it took before the next purchase comes.
 const LAND: f64 = 0.75;
 /// How long Undo is offered.
 const UNDO_FOR: f64 = 7.0;
@@ -106,19 +157,32 @@ impl State {
             pager: Pager { x: Live::new([0.0; 2]), from: at, grab: 0.0, held: false, until: None, thrown: (0.0, 0.0, 0.0) },
             months,
             views: all.into_iter().map(|o| (o.month.clone(), o)).collect(),
-            sort: serde_json::from_str(include_str!("demo/sort.json")).expect("the demo's Stores to sort"),
+            to_categorize: vec![],
+            choices: serde_json::from_str::<Sort>(include_str!("demo/sort.json")).expect("the demo's Categories").categories,
             filed: None,
             landing: None,
             every: false,
             purchases: serde_json::from_str(include_str!("demo/purchases.json")).expect("the demo's purchases"),
             query: TextEdit::new(""),
             only: None,
+            order: Order::Newest,
+            ordering: false,
             lines: vec![],
             lines_rev: 0,
             sheet: None,
         };
+        s.requeue();
         s.relist();
         s
+    }
+
+    /// The demo as it first was.
+    pub fn start_over(&mut self, tx: &mut Tx) {
+        // The list's changes still count up, or it would take the old rows for these.
+        let rev = self.lines_rev + 1;
+        *self = State { tab: self.tab, lines_rev: rev, ..State::demo() };
+        tx.haptic(Haptic::Selection);
+        tx.scroll_to_y("overview-scroll", 0.0);
     }
 
     pub fn month(&self, i: usize) -> Option<&Overview> {
@@ -127,7 +191,7 @@ impl State {
 
     /// This month's: whose Targets a tile shows.
     pub fn this_month(&self) -> Option<&Overview> {
-        self.views.get(self.sort.today.get(..7)?)
+        self.views.get(self.purchases.today.get(..7)?)
     }
 
     pub fn purchase(&self, id: &str) -> Option<&Purchase> {
@@ -214,28 +278,14 @@ impl State {
 
     // ------------------------------------------------------------ Categories
 
-    /// The Store on top of the pile goes to `category`, with all its purchases and any to come.
-    pub fn sort_top(&mut self, category: &str, tx: &mut Tx) {
+    /// The purchase on the card goes to `category`, and only it.
+    pub fn categorize_top(&mut self, category: &str, tx: &mut Tx) {
         // The one still landing is done: this tap is for the next.
         self.landed();
-        let Some(top) = self.sort.stores.first().cloned() else { return };
-        let ids = |p: &&Purchase| p.store.eq_ignore_ascii_case(&top.store) && p.category == demo::UNSORTED;
-        let was = self.purchases.items.iter().filter(ids).map(|p| (p.id.clone(), p.category.clone())).collect();
+        let Some(p) = self.to_categorize.first().and_then(|id| self.purchase(id)).cloned() else { return };
         self.landing = Some(tx.clock() + LAND);
         tx.wake_at(tx.clock() + LAND);
-        self.file(
-            Filed {
-                store: top.store.clone(),
-                category: category.into(),
-                amount: top.spent,
-                was,
-                pile: Some(top),
-                always: true,
-                confirmed: false,
-                at: tx.clock(),
-            },
-            tx,
-        );
+        self.file(&p, category, true, tx);
     }
 
     /// One purchase goes to `category`, and only it.
@@ -252,47 +302,49 @@ impl State {
             sheet.closing = Some(tx.clock() + LAND);
             tx.wake_at(tx.clock() + LAND);
         }
-        let filed = Filed {
-            store: p.store,
+        self.file(&p, category, false, tx);
+    }
+
+    /// "Always", asked for by itself: the rest of that Store's follow the purchase just categorized, and any to come.
+    pub fn always(&mut self, tx: &mut Tx) {
+        self.answered();
+        let Some(mut filed) = self.filed.take() else { return };
+        if !filed.always {
+            // Moves of their own stay as the exceptions they are.
+            let rest = |p: &&Purchase| p.store.eq_ignore_ascii_case(&filed.store) && p.moved.is_none() && p.category != filed.category;
+            let more: Vec<Was> = self.purchases.items.iter().filter(rest).map(Was::of).collect();
+            for w in &more {
+                self.put(&w.id, &w.category, &filed.category, None);
+            }
+            filed.was.extend(more);
+            (filed.always, filed.at) = (true, tx.clock());
+            self.requeue();
+            self.relist();
+            tx.haptic(Haptic::Notify(rune::HapticOutcome::Success));
+            tx.wake_at(tx.clock() + UNDO_FOR);
+        }
+        self.filed = Some(filed);
+    }
+
+    fn file(&mut self, p: &Purchase, category: &str, on_card: bool, tx: &mut Tx) {
+        self.answered();
+        // The list says so at once; the totals wait for the server's.
+        if let Some(x) = self.purchases.items.iter_mut().find(|x| x.id == p.id) {
+            (x.category, x.moved) = (category.into(), Some(category.into()));
+        }
+        self.filed = Some(Filed {
+            id: p.id.clone(),
+            store: p.store.clone(),
             category: category.into(),
             amount: p.amount,
-            was: vec![(p.id, p.category)],
-            pile: None,
+            was: vec![Was::of(p)],
+            on_card,
             always: false,
             confirmed: false,
             at: tx.clock(),
-        };
-        self.file(filed, tx);
-    }
-
-    /// "Always": the rest of that Store's follow the purchase just Moved.
-    pub fn always(&mut self, tx: &mut Tx) {
-        self.answered();
-        let Some(mut filed) = self.filed.take().filter(|f| !f.always) else { return };
-        // Moves of their own stay as the exceptions they are.
-        let rest = |p: &&Purchase| p.store.eq_ignore_ascii_case(&filed.store) && p.moved.is_none() && p.category != filed.category;
-        let more: Vec<(String, String)> = self.purchases.items.iter().filter(rest).map(|p| (p.id.clone(), p.category.clone())).collect();
-        self.carry(&more, &filed.category.clone());
-        filed.was.extend(more);
-        if let Some(i) = self.sort.stores.iter().position(|u| u.store.eq_ignore_ascii_case(&filed.store)) {
-            filed.pile = Some(self.sort.stores.remove(i));
-        }
-        (filed.always, filed.at) = (true, tx.clock());
-        self.filed = Some(filed);
-        tx.haptic(Haptic::Notify(rune::HapticOutcome::Success));
-        tx.wake_at(tx.clock() + UNDO_FOR);
-    }
-
-    fn file(&mut self, filed: Filed, tx: &mut Tx) {
-        self.answered();
-        // The list says so at once; the totals wait for the server's.
-        for (id, _) in &filed.was {
-            if let Some(p) = self.purchases.items.iter_mut().find(|p| p.id == *id) {
-                p.category = filed.category.clone();
-            }
-        }
-        self.filed = Some(filed);
+        });
         self.every = false;
+        self.requeue();
         self.relist();
         tx.haptic(Haptic::Impact(ImpactStrength::Light));
         tx.wake_at(tx.clock() + DEMO_ANSWER);
@@ -301,49 +353,53 @@ impl State {
     pub fn undo(&mut self, tx: &mut Tx) {
         self.answered();
         let Some(filed) = self.filed.take() else { return };
-        for (id, category) in &filed.was {
-            self.carry(&[(id.clone(), filed.category.clone())], category);
+        for w in filed.was {
+            self.put(&w.id, &filed.category, &w.category, w.moved);
         }
-        let still_there = self.landing.take().is_some();
-        if let Some(pile) = filed.pile.filter(|_| !still_there) {
-            self.sort.stores.insert(0, pile);
-        }
+        self.landing = None;
+        self.requeue();
         self.relist();
         tx.haptic(Haptic::Selection);
     }
 
-    /// Purchases, and the money they are, from where each is to `to`.
-    fn carry(&mut self, ids: &[(String, String)], to: &str) {
-        for (id, from) in ids {
-            let Some(p) = self.purchases.items.iter_mut().find(|p| p.id == *id) else { continue };
-            p.category = to.into();
-            demo::moved(&mut self.views, p, from, to);
-        }
-        self.relist();
+    /// A purchase, and the money it is, from one Category to another.
+    fn put(&mut self, id: &str, from: &str, to: &str, moved: Option<String>) {
+        let Some(p) = self.purchases.items.iter_mut().find(|p| p.id == id) else { return };
+        (p.category, p.moved) = (to.into(), moved);
+        demo::moved(&mut self.views, p, from, to);
+    }
+
+    /// What's still to categorize, however it changed. One that comes back is next.
+    fn requeue(&mut self) {
+        let landing = self.landing.and_then(|_| self.to_categorize.first().cloned());
+        let open: Vec<&String> = self.purchases.items.iter().filter(|p| p.category == demo::UNSORTED).map(|p| &p.id).collect();
+        self.to_categorize.retain(|id| landing.as_ref() == Some(id) || open.contains(&id));
+        let back: Vec<String> = open.into_iter().filter(|id| !self.to_categorize.contains(id)).cloned().collect();
+        self.to_categorize.splice(0..0, back);
     }
 
     /// The demo's server answers with its totals.
     fn answered(&mut self) -> bool {
         let Some(filed) = self.filed.as_mut().filter(|f| !f.confirmed) else { return false };
         filed.confirmed = true;
-        let (was, to) = (filed.was.clone(), filed.category.clone());
-        self.carry(&was, &to);
+        let filed = filed.clone();
+        for w in &filed.was {
+            self.put(&w.id, &w.category, &filed.category, Some(filed.category.clone()));
+        }
         true
     }
 
     fn landed(&mut self) -> bool {
         let up = self.landing.take().is_some();
-        if up && !self.sort.stores.is_empty() {
-            self.sort.stores.remove(0);
-        }
+        self.requeue();
         up
     }
 
     pub fn skip_top(&mut self) {
         self.landed();
         self.every = false;
-        if self.sort.stores.len() > 1 {
-            self.sort.stores.rotate_left(1);
+        if self.to_categorize.len() > 1 {
+            self.to_categorize.rotate_left(1);
         }
     }
 
@@ -387,10 +443,10 @@ impl State {
         self.filed.as_ref().filter(|_| seen)
     }
 
-    /// A Store just sorted, when the sorting card is there to say so and offer Undo, not the bar over it.
-    pub fn sorted_here(&self) -> Option<&Filed> {
-        let card = self.tab == Tab::Overview && self.at + 1 == self.months.len() && !self.sort.stores.is_empty();
-        self.filed.as_ref().filter(|d| card && d.always && d.pile.is_some())
+    /// The purchase just categorized, when the card is there to offer Undo, not the bar over it.
+    pub fn categorized_here(&self) -> Option<&Filed> {
+        let card = self.tab == Tab::Overview && self.at + 1 == self.months.len();
+        self.filed.as_ref().filter(|d| card && d.on_card)
     }
 
     // ------------------------------------------------------------ Spending
@@ -403,7 +459,17 @@ impl State {
         tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
     }
 
-    /// What the search and the filter leave, by day.
+    pub fn order_by(&mut self, order: Order, tx: &mut Tx) {
+        self.ordering = false;
+        if self.order != order {
+            self.order = order;
+            self.relist();
+            tx.haptic(Haptic::Selection);
+            tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
+        }
+    }
+
+    /// What the search and the filter leave, in the order chosen.
     pub fn relist(&mut self) {
         let q = self.query.text.trim().to_lowercase();
         let has = |p: &Purchase| {
@@ -412,12 +478,21 @@ impl State {
         };
         self.lines.clear();
         self.lines_rev += 1;
+        let items = &self.purchases.items;
+        let mut found: Vec<usize> =
+            (0..items.len()).filter(|i| self.only.as_ref().is_none_or(|c| *c == items[*i].category) && has(&items[*i])).collect();
+        // They come newest first, and stay so where the order says nothing. Money back is as large as it is.
+        match self.order {
+            Order::Newest => {}
+            Order::Oldest => found.reverse(),
+            Order::Largest => found.sort_by_key(|i| std::cmp::Reverse(items[*i].amount.abs())),
+            Order::Smallest => found.sort_by_key(|i| items[*i].amount.abs()),
+            Order::Store => found.sort_by_cached_key(|i| items[*i].store.to_lowercase()),
+        }
         let mut day = "";
-        for (i, p) in self.purchases.items.iter().enumerate() {
-            if self.only.as_ref().is_some_and(|c| *c != p.category) || !has(p) {
-                continue;
-            }
-            if p.date != day {
+        for i in found {
+            let p = &items[i];
+            if self.order.by_day() && p.date != day {
                 day = &p.date;
                 self.lines.push(Line::Day(p.date.clone()));
             }
@@ -484,31 +559,43 @@ mod tests {
     }
 
     #[test]
-    fn a_store_leaves_the_pile_and_its_category_takes_it_in() {
+    fn a_tap_categorizes_that_purchase_and_no_other() {
         let mut s = State::demo();
-        let (pile, before) = (s.sort.stores.len(), spent(&s, "Shopping"));
-        let top = s.sort.stores[0].clone();
-        s.sort_top("Shopping", &mut Tx::at(1.0));
-        assert_eq!(spent(&s, "Shopping"), before, "no total is given before the server's");
+        // Two from Daily Loaf Bakery are waiting; one is put off to reach the other's turn.
+        s.skip_top();
+        let p = s.purchase(&s.to_categorize[0]).unwrap().clone();
+        assert_eq!(p.store, "Daily Loaf Bakery");
+        let (count, before) = (s.to_categorize.len(), spent(&s, "Kids"));
+        s.categorize_top("Kids", &mut Tx::at(1.0));
+        assert_eq!(spent(&s, "Kids"), before, "no total is given before the server's");
         s.poll(&mut Tx::at(1.0 + DEMO_ANSWER));
-        assert_eq!(spent(&s, "Shopping"), before + top.spent);
+        assert_eq!(spent(&s, "Kids"), before + p.amount);
         s.poll(&mut Tx::at(1.0 + LAND));
-        assert_eq!(s.sort.stores.len(), pile - 1);
-        assert!(s.sorted_here().is_some());
+        assert_eq!(s.to_categorize.len(), count - 1);
+        let others = |s: &State| s.purchases.items.iter().filter(|x| x.store == p.store && x.id != p.id).cloned().collect::<Vec<_>>();
+        assert_eq!(others(&s), others(&State::demo()));
+        assert!(!s.categorized_here().unwrap().always);
         s.tab = Tab::Spending;
-        assert!(s.sorted_here().is_none(), "the bar offers Undo where the card isn't");
+        assert!(s.categorized_here().is_none(), "the bar offers Undo where the card isn't");
+        // Asked for by itself, "Always" takes the other one too.
+        s.always(&mut Tx::at(3.0));
+        assert_eq!(s.to_categorize.len(), count - 2);
+        assert!(others(&s).iter().all(|x| x.category == "Kids"));
     }
 
     #[test]
     fn undo_puts_everything_back_whenever_its_tapped() {
-        for after in [0.0, DEMO_ANSWER, LAND, 3.0] {
+        for (after, always) in [(0.0, false), (DEMO_ANSWER, false), (LAND, false), (3.0, false), (0.1, true), (3.0, true)] {
             let mut s = State::demo();
-            let (sort, views, items) = (s.sort.clone(), s.views.clone(), s.purchases.items.clone());
-            s.sort_top("Household", &mut Tx::at(1.0));
+            let (before, views, items) = (s.to_categorize.clone(), s.views.clone(), s.purchases.items.clone());
+            s.categorize_top("Household", &mut Tx::at(1.0));
             s.poll(&mut Tx::at(1.0 + after));
             s.poll(&mut Tx::at(1.0 + after));
+            if always {
+                s.always(&mut Tx::at(1.0 + after));
+            }
             s.undo(&mut Tx::at(1.0 + after));
-            assert_eq!(s.sort, sort, "{after}");
+            assert_eq!(s.to_categorize, before, "{after}");
             assert_eq!(s.purchases.items, items, "{after}");
             for (m, o) in &views {
                 assert_eq!(s.views[m].everyday, o.everyday);
@@ -521,15 +608,62 @@ mod tests {
     }
 
     #[test]
-    fn quick_taps_each_file_the_store_shown() {
+    fn one_categorized_in_spending_leaves_the_card() {
         let mut s = State::demo();
-        let first: Vec<String> = s.sort.stores.iter().take(3).map(|u| u.store.clone()).collect();
-        for (i, store) in first.iter().enumerate() {
-            s.sort_top("Kids", &mut Tx::at(1.0 + i as f64 * 0.1));
-            assert_eq!(s.filed.as_ref().unwrap().store, *store);
+        let id = s.to_categorize[2].clone();
+        s.move_one(&id, "Kids", &mut Tx::at(1.0));
+        assert!(!s.to_categorize.contains(&id));
+        assert!(s.categorized_here().is_none());
+    }
+
+    #[test]
+    fn spending_keeps_its_order_through_a_filter_and_a_search() {
+        let mut s = State::demo();
+        let shown = |s: &State| -> Vec<Purchase> {
+            s.lines.iter().filter_map(|l| if let Line::Purchase(i) = l { Some(s.purchases.items[*i].clone()) } else { None }).collect()
+        };
+        let all = shown(&s).len();
+        s.order_by(Order::Largest, &mut Tx::at(1.0));
+        assert_eq!((shown(&s).len(), s.lines.len()), (all, all), "no days between them");
+        s.show_only("Groceries", &mut Tx::at(1.0));
+        s.query = TextEdit::new("a");
+        s.relist();
+        let found = shown(&s);
+        assert!(found.len() > 2 && found.iter().all(|p| p.category == "Groceries"));
+        assert!(found.windows(2).all(|w| w[0].amount.abs() >= w[1].amount.abs()));
+        s.order_by(Order::Oldest, &mut Tx::at(1.0));
+        assert!(shown(&s).windows(2).all(|w| w[0].date <= w[1].date) && matches!(s.lines[0], Line::Day(_)));
+        s.order_by(Order::Store, &mut Tx::at(1.0));
+        assert!(shown(&s).windows(2).all(|w| (w[0].store.to_lowercase(), &w[1].date) <= (w[1].store.to_lowercase(), &w[0].date)));
+    }
+
+    #[test]
+    fn the_last_one_can_be_undone_and_the_demo_started_over() {
+        let mut s = State::demo();
+        let (before, items) = (s.to_categorize.clone(), s.purchases.items.clone());
+        for i in 0..before.len() {
+            s.categorize_top("Kids", &mut Tx::at(1.0 + i as f64));
         }
         s.poll(&mut Tx::at(9.0));
-        assert!(s.purchases.items.iter().filter(|p| first.contains(&p.store)).all(|p| p.category == "Kids"));
+        assert!(s.to_categorize.is_empty() && s.categorized_here().is_some());
+        s.undo(&mut Tx::at(9.1));
+        assert_eq!(s.to_categorize.len(), 1);
+        let rev = s.lines_rev;
+        s.start_over(&mut Tx::at(10.0));
+        assert_eq!((s.to_categorize, s.purchases.items), (before, items));
+        assert!(s.lines_rev > rev);
+    }
+
+    #[test]
+    fn quick_taps_each_categorize_the_purchase_shown() {
+        let mut s = State::demo();
+        let first: Vec<String> = s.to_categorize[..3].to_vec();
+        for (i, id) in first.iter().enumerate() {
+            s.categorize_top("Kids", &mut Tx::at(1.0 + i as f64 * 0.1));
+            assert_eq!(s.filed.as_ref().unwrap().id, *id);
+        }
+        s.poll(&mut Tx::at(9.0));
+        assert!(first.iter().all(|id| s.purchase(id).unwrap().category == "Kids"));
     }
 
     #[test]

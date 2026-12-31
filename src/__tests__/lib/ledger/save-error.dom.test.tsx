@@ -151,4 +151,36 @@ describe('failed Ledger saves', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
+
+  it('says what the Member saw, and lets their own next edit follow on', async () => {
+    const answers: Array<() => void> = []
+    mocks.getLedger.mockResolvedValue(ledger('Groceries'))
+    mocks.moveTxn.mockImplementation(
+      () => new Promise<void>((done) => answers.push(done)),
+    )
+    const client = new QueryClient()
+    client.setQueryData(SESSION_KEY, session)
+    client.setQueryData([...LEDGER_KEY, 'm', 'h'], ledger('Groceries'))
+    render(
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>,
+    )
+    const save = screen.getByRole('button', { name: 'Save' })
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.moveTxn).toHaveBeenCalledTimes(1))
+    expect(mocks.moveTxn).toHaveBeenLastCalledWith({
+      data: { id: 't1', category: 'Food', was: 'Groceries' },
+    })
+    // A second before the first is answered: on screen at once, sent after.
+    fireEvent.click(save)
+    await Promise.resolve()
+    expect(mocks.moveTxn).toHaveBeenCalledTimes(1)
+    answers[0]!()
+    await waitFor(() => expect(mocks.moveTxn).toHaveBeenCalledTimes(2))
+    expect(mocks.moveTxn).toHaveBeenLastCalledWith({
+      data: { id: 't1', category: 'Food', was: 'Food' },
+    })
+    answers[1]!()
+  })
 })

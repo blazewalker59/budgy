@@ -1,0 +1,323 @@
+/**
+ * `/api/v1`: what the iPhone app reads and changes (docs/adr/0017).
+ *
+ * Reads answer with finished views, worked out by the model code the web's
+ * screens use. Changes go through the same functions as the web's, say what
+ * the person saw (`was`), and answer with the Household's new totals.
+ *
+ * Every read has an ETag made of the Household's change number and its day,
+ * so a phone that has the newest gets an empty 304.
+ */
+
+import { eq } from 'drizzle-orm'
+import { z } from 'zod'
+import { deviceBearer, findDevice, revokeDevice } from './devices'
+import { overviewView, purchaseRow, purchasesView, sortView } from './views'
+import type { Device } from './devices'
+import type { CloudflareEnv, Database } from '@/lib/db'
+import type { HouseholdDatabase } from '@/lib/households/scope'
+import type { Household } from '@/lib/households/service'
+import type { Book } from '@/lib/model/book'
+import { dbFromD1 } from '@/lib/db'
+import { householdRevs } from '@/lib/db/schema'
+import { ChangedError, errorCode, isUserError } from '@/lib/errors'
+import { canSignIn, canUseHousehold } from '@/lib/households/admission'
+import {
+  findMemberHousehold,
+  requireHousehold,
+} from '@/lib/households/membership'
+import {
+  loadLedger,
+  moveTransaction,
+  noteTransaction,
+} from '@/lib/ledger/queries'
+import { restoreMoves, saveStoreRule } from '@/lib/ledger/storeRules'
+import { buildBook } from '@/lib/model/book'
+import { today } from '@/lib/model/dates'
+import { ANY_SOURCE, everyTxn } from '@/lib/model/ledger'
+import { suggester } from '@/lib/model/suggest'
+import { readLens } from '@/lib/model/lens'
+import { overRateLimit } from '@/lib/rateLimit'
+import { BodyTooLarge, readLimited } from '@/lib/updates/http'
+
+export const API_PREFIX = '/api/v1/'
+/** Changes when a view's shape does, so no phone keeps an old one. */
+const VIEWS = 1
+const MAX_BODY_BYTES = 256 * 1024
+
+class Refusal extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly extra: Record<string, unknown> = {},
+  ) {
+    super(message)
+  }
+}
+
+export async function serveApiV1(
+  request: Request,
+  env: CloudflareEnv,
+): Promise<Response> {
+  try {
+    return await answer(request, env)
+  } catch (error) {
+    if (error instanceof Refusal)
+      return json(error.status, {
+        error: { code: error.code, message: error.message, ...error.extra },
+      })
+    if (error instanceof ChangedError)
+      return json(409, {
+        error: { code: 'changed', message: error.message, now: error.now },
+      })
+    if (isUserError(error))
+      return json(400, { error: { code: 'refused', message: error.message } })
+    // The kind only: a query failure's message repeats its bound values.
+    console.error('api v1 failed:', errorCode(error))
+    return json(500, {
+      error: { code: 'internal', message: 'Something went wrong. Try again.' },
+    })
+  }
+}
+
+function json(status: number, data: unknown, etag?: string): Response {
+  return Response.json(data, {
+    status,
+    headers: {
+      'cache-control': 'private, no-store',
+      ...(etag ? { etag } : {}),
+      ...(status === 401 ? { 'www-authenticate': 'Bearer realm="budgy"' } : {}),
+    },
+  })
+}
+
+interface Caller {
+  device: Device
+  household: Household | null
+}
+
+/** The same checks a browser's session gets (src/lib/auth/session.ts). */
+async function signedInPhone(
+  db: Database,
+  env: CloudflareEnv,
+  token: string | null,
+): Promise<Caller> {
+  const device = token ? await findDevice(db, token) : null
+  if (!device) throw new Refusal(401, 'signed_out', 'Sign in to Budgy.')
+  const { memberEmail } = device
+  const household = await findMemberHousehold(db, device.memberId)
+  if (
+    !(await canSignIn(db, memberEmail, env.ALLOWED_EMAILS)) ||
+    (household &&
+      !(await canUseHousehold(
+        db,
+        memberEmail,
+        household.id,
+        env.ALLOWED_EMAILS,
+      )))
+  )
+    throw new Refusal(403, 'not_allowed', 'This account can’t use Budgy.')
+  return { device, household }
+}
+
+async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
+  const url = new URL(request.url)
+  const origin = request.headers.get('origin')
+  if (origin && origin !== url.origin)
+    throw new Refusal(403, 'forbidden', 'Not from here.')
+  const token = deviceBearer(request)
+  if (await overRateLimit(env.PHONE_RATE_LIMITER, request, token))
+    throw new Refusal(429, 'busy', 'Too many requests. Try again in a minute.')
+  const db = dbFromD1(env.DB)
+  const { device, household } = await signedInPhone(db, env, token)
+
+  const route = `${request.method} ${url.pathname.slice(API_PREFIX.length)}`
+  if (route === 'GET me')
+    return json(200, {
+      name: device.memberName,
+      email: device.memberEmail,
+      household: household && { id: household.id, name: household.name },
+    })
+  if (route === 'DELETE me/device') {
+    await revokeDevice(db, device.memberId, device.id)
+    return json(200, {})
+  }
+  if (!household)
+    throw new Refusal(403, 'no_household', 'You’re not in a Household yet.')
+  const scope = await requireHousehold(db, device.memberId, household.id)
+
+  const read = READS[route]
+  if (read) {
+    const day = today(household.timeZone)
+    // Before the Ledger is read: a change in between is asked for again.
+    const etag = await currentTag(scope, day)
+    if (request.headers.get('if-none-match') === etag)
+      return new Response(null, {
+        status: 304,
+        headers: { etag, 'cache-control': 'private, no-store' },
+      })
+    const load = async () => buildBook(await loadLedger(scope), day)
+    return json(200, await read(load, url.searchParams, household), etag)
+  }
+
+  const change = CHANGES[route]
+  if (!change) throw new Refusal(404, 'not_found', 'There’s nothing here.')
+  const { extra, about } = await change(scope, await body(request))
+  const day = today(household.timeZone)
+  const etag = await currentTag(scope, day)
+  const book = buildBook(await loadLedger(scope), day)
+  return json(
+    200,
+    { ...after(book, household, about), ...extra, tag: etag },
+    etag,
+  )
+}
+
+async function currentTag(scope: HouseholdDatabase, day: string) {
+  const row = await scope
+    .select({ rev: householdRevs.rev })
+    .from(householdRevs)
+    .where(eq(householdRevs.householdId, scope.householdId))
+    .get()
+  return `"${VIEWS}.${row?.rev ?? 0}.${day}"`
+}
+
+// ─── Reads ───────────────────────────────────────────────────────────────
+
+type Read = (
+  book: () => Promise<Book>,
+  query: URLSearchParams,
+  household: Household,
+) => Promise<unknown>
+
+const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+
+const READS: Partial<Record<string, Read>> = {
+  /** Is there anything new? An open phone asks every few seconds. */
+  'GET changes': () => Promise.resolve({}),
+
+  'GET overview': async (book, query, { owners }) => {
+    const month = query.get('month') ?? undefined
+    if (month !== undefined) check(MONTH, month)
+    return overviewView(await book(), { month, owners })
+  },
+
+  'GET sort': async (book) => sortView(await book()),
+
+  /** `lens` is a Lens as JSON; `after` the last purchase the phone has. */
+  'GET purchases': async (book, query) => {
+    let lens: unknown = {}
+    try {
+      lens = JSON.parse(query.get('lens') ?? '{}')
+    } catch {
+      throw new Refusal(400, 'bad_request', 'That filter can’t be read.')
+    }
+    return purchasesView(await book(), {
+      lens: readLens(check(z.record(z.string(), z.unknown()), lens)),
+      after: query.get('after') ?? undefined,
+      limit: check(
+        z.coerce.number().int().min(1).max(1000),
+        query.get('limit') ?? 200,
+      ),
+    })
+  },
+}
+
+// ─── Changes ─────────────────────────────────────────────────────────────
+
+/** Which purchases to send back as they are now. */
+type About = { id: string } | { store: string }
+type Change = (
+  scope: HouseholdDatabase,
+  sent: unknown,
+) => Promise<{ about: About; extra?: Record<string, unknown> }>
+
+const ID = z.string().min(1).max(16)
+const NAME = z.string().trim().min(1).max(60)
+const STORE = z.string().min(1).max(80)
+
+const moveInput = z.object({
+  id: ID,
+  category: NAME.nullable(),
+  was: NAME.nullable(),
+})
+const noteInput = z.object({
+  id: ID,
+  note: z.string().trim().max(200).nullable(),
+  was: z.string().nullable(),
+})
+const alwaysInput = z.object({
+  store: STORE,
+  category: NAME.nullable(),
+  was: NAME.nullable(),
+  /** Undoing one: the Moves it cleared, and where they were. */
+  restore: z.object({ ids: z.array(ID).max(5000), category: NAME }).optional(),
+})
+
+const CHANGES: Partial<Record<string, Change>> = {
+  'POST purchases/move': async (scope, sent) => {
+    const { id, category, was } = check(moveInput, sent)
+    await moveTransaction(scope, id, category, was)
+    return { about: { id } }
+  },
+
+  'POST purchases/note': async (scope, sent) => {
+    const { id, note, was } = check(noteInput, sent)
+    await noteTransaction(scope, id, note, was)
+    return { about: { id } }
+  },
+
+  /** Everything from a Store goes to a Category: a store-wide Store Rule. */
+  'POST stores/always': async (scope, sent) => {
+    const { store, category, was, restore } = check(alwaysInput, sent)
+    const undo = await saveStoreRule(
+      scope,
+      { sourceCategory: ANY_SOURCE, store, category },
+      was,
+    )
+    if (restore) await restoreMoves(scope, restore.ids, restore.category)
+    return { about: { store }, extra: { undo } }
+  },
+}
+
+/** What a change alters on screen: the totals, what's to sort, the rows. */
+function after(book: Book, { owners }: Household, about: About) {
+  const suggest = suggester(book.ix, book.today)
+  const store = 'store' in about ? about.store.toLowerCase() : null
+  const rows = everyTxn(book.ix).filter((t) =>
+    'id' in about ? t.id === about.id : t.store.toLowerCase() === store,
+  )
+  const now = book.today.slice(0, 7)
+  // This month's, and for one purchase the month it's in.
+  const months = new Set(
+    'id' in about ? [now, ...rows.map((t) => t.month)] : [now],
+  )
+  return {
+    overviews: [...months].map((month) =>
+      overviewView(book, { month, owners }),
+    ),
+    sort: sortView(book),
+    purchases: rows.map((t) => purchaseRow(book, t, suggest)),
+  }
+}
+
+function check<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value)
+  if (!parsed.success)
+    throw new Refusal(400, 'bad_request', 'That can’t be read.')
+  return parsed.data
+}
+
+async function body(request: Request): Promise<unknown> {
+  const type = request.headers.get('content-type')?.split(';')[0]?.trim()
+  if (type?.toLowerCase() !== 'application/json')
+    throw new Refusal(415, 'bad_request', 'Send application/json')
+  try {
+    return JSON.parse(await readLimited(request.body, MAX_BODY_BYTES))
+  } catch (error) {
+    if (error instanceof BodyTooLarge)
+      throw new Refusal(413, 'bad_request', 'That’s too large.')
+    throw new Refusal(400, 'bad_request', 'That can’t be read.')
+  }
+}

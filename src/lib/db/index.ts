@@ -40,6 +40,10 @@ export interface CloudflareEnv {
   SYNC_QUEUE?: Queue<SyncMessage>
   MCP_RATE_LIMITER?: RateLimit
   UPLOAD_RATE_LIMITER?: RateLimit
+  /** The iPhone app's API and sign-in (docs/adr/0017). */
+  PHONE_RATE_LIMITER?: RateLimit
+  /** `<Team ID>.<bundle id>` of the iPhone app, comma-separated. */
+  IOS_APP_IDS?: string
 }
 
 export type Database = DrizzleD1Database<typeof schema>

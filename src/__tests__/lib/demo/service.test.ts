@@ -26,7 +26,8 @@ const REAL = { id: 'real', email: 'rae@example.com', emailVerified: true }
 function seed(sqlite: DatabaseSync, householdId: string) {
   for (const table of DEMO_HOUSEHOLD_TABLES) {
     const name = getTableConfig(table).name
-    if (name === 'household_members') continue
+    // Made with the Household.
+    if (name === 'household_members' || name === 'household_revs') continue
     const columns = (
       sqlite.prepare(`pragma table_info(\`${name}\`)`).all() as Array<{
         name: string

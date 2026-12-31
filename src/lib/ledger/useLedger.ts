@@ -5,6 +5,7 @@
  * edits arrive on focus and every minute.
  */
 
+import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   addLabel,
@@ -133,19 +134,29 @@ function withCategory(l: Ledger, name: string | null | undefined): Ledger {
   return { ...l, categories: [...l.categories, newCategory(name)] }
 }
 
-function useEdit<TVars>(
-  send: (vars: TVars) => Promise<unknown>,
+/**
+ * `send` also gets the Ledger as it was when the Member made the edit, to say
+ * what they saw: the server doesn't save over someone else's newer change.
+ * Edits that say so take turns, so your own second one isn't taken for that.
+ */
+function useEdit<TVars extends object>(
+  send: (vars: TVars, saw: Ledger | undefined) => Promise<unknown>,
   patch: (ledger: Ledger, vars: TVars) => Ledger,
+  { inTurn = false } = {},
 ) {
   const queryClient = useQueryClient()
   const queryKey = useLedgerKey()
+  const saw = useRef(new WeakMap<object, Ledger>())
   return useMutation({
-    mutationFn: send,
+    ...(inTurn ? { scope: { id: 'ledger-edits' } } : {}),
+    mutationFn: (vars: TVars) => send(vars, saw.current.get(vars)),
     onMutate: async (vars: TVars) => {
       await queryClient.cancelQueries({ queryKey })
       const previous = queryClient.getQueryData<Ledger>(queryKey)
-      if (previous)
+      if (previous) {
+        saw.current.set(vars, previous)
         queryClient.setQueryData<Ledger>(queryKey, patch(previous, vars))
+      }
       return { previous, queryKey }
     },
     onError: (error, _vars, context) => {
@@ -169,7 +180,10 @@ function useEdit<TVars>(
 
 export function useMoveTxn() {
   return useEdit(
-    (v: { id: string; category: string | null }) => moveTxn({ data: v }),
+    (v: { id: string; category: string | null }, saw) =>
+      moveTxn({
+        data: { ...v, was: saw?.txns.find((t) => t.id === v.id)?.category },
+      }),
     (l, v) =>
       withCategory(
         {
@@ -180,18 +194,23 @@ export function useMoveTxn() {
         },
         v.category,
       ),
+    { inTurn: true },
   )
 }
 
 export function useNoteTxn() {
   return useEdit(
-    (v: { id: string; note: string | null }) => noteTxn({ data: v }),
+    (v: { id: string; note: string | null }, saw) =>
+      noteTxn({
+        data: { ...v, was: saw?.txns.find((t) => t.id === v.id)?.note },
+      }),
     (l, v) => ({
       ...l,
       txns: l.txns.map((t) =>
         t.id === v.id ? { ...t, note: v.note?.trim() || null } : t,
       ),
     }),
+    { inTurn: true },
   )
 }
 
@@ -223,7 +242,13 @@ export function useSetStoreRule() {
         v.sourceCategory === ANY_SOURCE &&
         next.category !== null &&
         t.category === next.category &&
-        t.store.toLowerCase() === v.store.toLowerCase()
+        t.store.toLowerCase() === v.store.toLowerCase() &&
+        // Unless a rule for its own import Category would take it back.
+        !l.rules.some(
+          (r) =>
+            r.sourceCategory === t.sourceCategory &&
+            r.store.toLowerCase() === t.store.toLowerCase(),
+        )
       return withCategory(
         {
           ...l,
@@ -240,8 +265,22 @@ export function useSetStoreRule() {
 
 export function useSetTarget() {
   return useEdit(
-    (v: { category: string; startsMonth: string; amount: number | null }) =>
-      setTarget({ data: v }),
+    (
+      v: { category: string; startsMonth: string; amount: number | null },
+      saw,
+    ) =>
+      setTarget({
+        data: {
+          ...v,
+          was:
+            saw &&
+            (saw.targets.find(
+              (t) =>
+                t.category === v.category && t.startsMonth === v.startsMonth,
+            )?.amount ??
+              null),
+        },
+      }),
     (l, v) => {
       const rest = l.targets.filter(
         (t) => !(t.category === v.category && t.startsMonth === v.startsMonth),
@@ -263,6 +302,7 @@ export function useSetTarget() {
             v.category,
           )
     },
+    { inTurn: true },
   )
 }
 
@@ -519,7 +559,13 @@ export function useDeleteBalance() {
 
 export function useSavePlan() {
   return useEdit(
-    (v: Plan) => savePlan({ data: v }),
+    (v: Plan, saw) =>
+      savePlan({
+        data: {
+          ...v,
+          was: saw && (saw.plans.find((p) => p.id === v.id) ?? null),
+        },
+      }),
     (l, v) =>
       withCategory(
         {
@@ -530,6 +576,7 @@ export function useSavePlan() {
         },
         v.category,
       ),
+    { inTurn: true },
   )
 }
 

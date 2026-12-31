@@ -24,9 +24,15 @@ const mocks = vi.hoisted(() => ({
   transfer: vi.fn(),
   details: vi.fn(),
   saveSettings: vi.fn(),
+  phones: vi.fn(),
+  signOutPhone: vi.fn(),
   session: null as SessionState | null,
 }))
 // Server functions and Better Auth's client are HTTP calls: the only stubs.
+vi.mock('@/lib/api/server', () => ({
+  getPhones: mocks.phones,
+  signOutPhone: mocks.signOutPhone,
+}))
 vi.mock('@/lib/households/server', () => ({
   startHousehold: mocks.start,
   getHouseholdInvite: mocks.preview,

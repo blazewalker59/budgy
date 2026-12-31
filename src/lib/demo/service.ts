@@ -38,6 +38,7 @@ import {
   demoSessions,
   householdInvites,
   householdMembers,
+  householdRevs,
   households,
   imports,
   moneyIn,
@@ -89,6 +90,7 @@ export const DEMO_HOUSEHOLD_TABLES: ReadonlyArray<
   bankAccounts,
   bankConnections,
   moneyIn,
+  householdRevs,
 ]
 
 export interface Persona {

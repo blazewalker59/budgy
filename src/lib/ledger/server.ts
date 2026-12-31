@@ -5,11 +5,10 @@
  */
 
 import { createServerFn } from '@tanstack/react-start'
-import { and, eq, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   dismissSuggestion,
-  ensureCategory,
   loadLedger,
   moveTransaction,
   noteTransaction,
@@ -19,7 +18,9 @@ import { RULES_KEY, loadImportRules } from './importer'
 import { keepBoth, mergeDuplicate } from './duplicates'
 import { deleteCategory, hideCategory, renameCategory } from './categories'
 import { fileBankCategory, listBankCategories } from './bankCategories'
-import { saveTargets } from './targets'
+import { savePlannedExpense } from './plans'
+import { saveStoreRule } from './storeRules'
+import { saveTarget, saveTargets } from './targets'
 import {
   MAX_LABELLED,
   createLabel,
@@ -50,20 +51,16 @@ import type {
 import type { SessionState } from '@/lib/auth/session'
 import type { ImportRules } from '@/lib/import/rules'
 import { savedLensInput } from '@/lib/model/lens'
-import { ANY_SOURCE } from '@/lib/model/ledger'
 import { suggestionKey } from '@/lib/model/rules'
 import { accountInput, balanceInput } from '@/lib/model/accounts'
 import { displayNameInput, labelInput, labelName } from '@/lib/model/labels'
 import { sessionState, withMember } from '@/lib/auth/session'
 import {
-  budgetTargets,
   categories,
   paySchedules,
   plannedExpenses,
   savedLenses,
   settings,
-  storeRules,
-  transactions,
 } from '@/lib/db/schema'
 import { CADENCES, TAGS } from '@/lib/model/types'
 import { SETUP_STEPS } from '@/lib/model/setup'
@@ -95,24 +92,34 @@ const CENTS = z.number().int().min(0).max(100_000_000)
 
 /** Move one Transaction to a Category (null: back to its Store's). */
 export const moveTxn = createServerFn({ method: 'POST' })
-  .validator((data: { id: string; category: string | null }) =>
-    z.object({ id: z.string().max(16), category: NAME.nullable() }).parse(data),
+  .validator(
+    (data: { id: string; category: string | null; was?: string | null }) =>
+      z
+        .object({
+          id: z.string().max(16),
+          category: NAME.nullable(),
+          was: z.string().max(60).nullable().optional(),
+        })
+        .parse(data),
   )
   .handler(({ data }) =>
-    withMember(({ db }) => moveTransaction(db, data.id, data.category)),
+    withMember(({ db }) =>
+      moveTransaction(db, data.id, data.category, data.was),
+    ),
   )
 
 export const noteTxn = createServerFn({ method: 'POST' })
-  .validator((data: { id: string; note: string | null }) =>
+  .validator((data: { id: string; note: string | null; was?: string | null }) =>
     z
       .object({
         id: z.string().max(16),
         note: z.string().trim().max(200).nullable(),
+        was: z.string().nullable().optional(),
       })
       .parse(data),
   )
   .handler(({ data }) =>
-    withMember(({ db }) => noteTransaction(db, data.id, data.note)),
+    withMember(({ db }) => noteTransaction(db, data.id, data.note, data.was)),
   )
 
 /**
@@ -138,91 +145,29 @@ export const setStoreRule = createServerFn({ method: 'POST' })
   )
   .handler(({ data }) =>
     withMember(async ({ db }) => {
-      const key = and(
-        eq(storeRules.sourceCategory, data.sourceCategory),
-        inHousehold(db, storeRules),
-        eq(storeRules.store, data.store),
-      )
-      const current = await db.select().from(storeRules).where(key).get()
-      const next = {
-        sourceCategory: data.sourceCategory,
-        store: data.store,
-        category:
-          data.category === undefined
-            ? (current?.category ?? null)
-            : data.category,
-        tag: data.tag === undefined ? (current?.tag ?? null) : data.tag,
-      }
-      if (next.category === data.sourceCategory) next.category = null
-      if (next.category) await ensureCategory(db, next.category)
-      if (!next.category && !next.tag) {
-        await db.delete(storeRules).where(key)
-        return
-      }
-      await db
-        .insert(storeRules)
-        .values(householdRow(db, next))
-        .onConflictDoUpdate({
-          target: [
-            storeRules.householdId,
-            storeRules.sourceCategory,
-            storeRules.store,
-          ],
-          set: { category: next.category, tag: next.tag },
-        })
-      // A store-wide rule makes Moves of that Store to the same place
-      // redundant; Moves elsewhere stay as the exceptions they are.
-      if (data.sourceCategory === ANY_SOURCE && next.category)
-        await db
-          .update(transactions)
-          .set({ category: null })
-          .where(
-            and(
-              sql`lower(${transactions.store}) = lower(${data.store})`,
-              inHousehold(db, transactions),
-              eq(transactions.category, next.category),
-            ),
-          )
+      await saveStoreRule(db, data)
     }),
   )
 
 /** Set a Category's Target from a month on; null removes that month's row. */
 export const setTarget = createServerFn({ method: 'POST' })
   .validator(
-    (data: { category: string; startsMonth: string; amount: number | null }) =>
+    (data: {
+      category: string
+      startsMonth: string
+      amount: number | null
+      was?: number | null
+    }) =>
       z
         .object({
           category: NAME,
           startsMonth: MONTH,
           amount: CENTS.nullable(),
+          was: z.number().int().nullable().optional(),
         })
         .parse(data),
   )
-  .handler(({ data }) =>
-    withMember(async ({ db }) => {
-      const key = and(
-        eq(budgetTargets.category, data.category),
-        inHousehold(db, budgetTargets),
-        eq(budgetTargets.startsMonth, data.startsMonth),
-      )
-      if (data.amount === null) {
-        await db.delete(budgetTargets).where(key)
-        return
-      }
-      await ensureCategory(db, data.category)
-      await db
-        .insert(budgetTargets)
-        .values(householdRow(db, { ...data, amount: data.amount }))
-        .onConflictDoUpdate({
-          target: [
-            budgetTargets.householdId,
-            budgetTargets.category,
-            budgetTargets.startsMonth,
-          ],
-          set: { amount: data.amount },
-        })
-    }),
-  )
+  .handler(({ data }) => withMember(({ db }) => saveTarget(db, data, data.was)))
 
 /** Skip a setup step, mark one done, or put the checklist away. */
 export const setSetup = createServerFn({ method: 'POST' })
@@ -460,19 +405,11 @@ const planInput = z.object({
 })
 
 export const savePlan = createServerFn({ method: 'POST' })
-  .validator((data: Plan) => planInput.parse(data))
-  .handler(({ data }) =>
-    withMember(async ({ db }) => {
-      await ensureCategory(db, data.category)
-      const { id, ...rest } = data
-      await db
-        .insert(plannedExpenses)
-        .values(householdRow(db, data))
-        .onConflictDoUpdate({
-          target: [plannedExpenses.householdId, plannedExpenses.id],
-          set: rest,
-        })
-    }),
+  .validator((data: Plan & { was?: Plan | null }) =>
+    planInput.extend({ was: planInput.nullable().optional() }).parse(data),
+  )
+  .handler(({ data: { was, ...plan } }) =>
+    withMember(({ db }) => savePlannedExpense(db, plan, was)),
   )
 
 export const deletePlan = createServerFn({ method: 'POST' })

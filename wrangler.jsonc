@@ -42,6 +42,12 @@
       "namespace_id": "4102",
       "simple": { "limit": 10, "period": 60 },
     },
+    // The iPhone app: an open one asks for changes every 5 seconds.
+    {
+      "name": "PHONE_RATE_LIMITER",
+      "namespace_id": "4103",
+      "simple": { "limit": 300, "period": 60 },
+    },
   ],
   // SimpleFIN sync (docs/adr/0012): the cron queues one message per bank
   // connection; this Worker consumes them one at a time. A message that keeps
@@ -79,6 +85,8 @@
       // Requests on any other host (www, workers.dev) redirect here.
       "vars": {
         "CANONICAL_HOST": "budgy.bid",
+        // The iPhone app sign-in may return to (src/lib/native/appleAppSite.ts).
+        "IOS_APP_IDS": "V9VDN6JF7R.bid.budgy.phone",
       },
       // Queue a sync of each linked SimpleFIN connection four times a day
       // (docs/adr/0012), off the hour as SimpleFIN asks.
@@ -123,6 +131,11 @@
           "name": "UPLOAD_RATE_LIMITER",
           "namespace_id": "4102",
           "simple": { "limit": 10, "period": 60 },
+        },
+        {
+          "name": "PHONE_RATE_LIMITER",
+          "namespace_id": "4103",
+          "simple": { "limit": 300, "period": 60 },
         },
       ],
     },

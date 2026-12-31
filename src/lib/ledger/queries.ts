@@ -5,6 +5,8 @@
 
 import { and, eq, sql } from 'drizzle-orm'
 import { loadSetup } from './setup'
+import type { SQL } from 'drizzle-orm'
+import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
 import type { HouseholdDatabase as Database } from '@/lib/households/scope'
 import type { Ledger } from '@/lib/model/types'
 import { householdRow, inHousehold } from '@/lib/households/scope'
@@ -22,6 +24,7 @@ import {
   storeRules,
   transactions,
 } from '@/lib/db/schema'
+import { ChangedError, UserError } from '@/lib/errors'
 import { newCategory } from '@/lib/model/defaults'
 import { TRANSFER } from '@/lib/model/ledger'
 import { readLens } from '@/lib/model/lens'
@@ -278,26 +281,83 @@ export async function ensureCategory(
     .onConflictDoNothing()
 }
 
-/** Move one Transaction to a Category (null: back to its Store's). */
+/**
+ * Move one Transaction to a Category (null: back to its Store's). With `was`
+ * (the Move this person saw), it's saved only if that's still what is there.
+ */
 export async function moveTransaction(
   db: Database,
   id: string,
   category: string | null,
+  was?: string | null,
 ): Promise<void> {
   if (category) await ensureCategory(db, category)
-  await db
+  const saved = await db
     .update(transactions)
     .set({ category })
-    .where(inHousehold(db, transactions, eq(transactions.id, id)))
+    .where(
+      inHousehold(
+        db,
+        transactions,
+        and(eq(transactions.id, id), still(transactions.category, was)),
+      ),
+    )
+    .returning({ id: transactions.id })
+  if (saved.length || was === undefined) return
+  const now = (await transactionNow(db, id)).category
+  if (now !== category)
+    throw new ChangedError(
+      now
+        ? `Someone else just moved this to ${now}. Your change wasn’t saved.`
+        : 'Someone else just undid this purchase’s move. Your change wasn’t saved.',
+      now,
+    )
 }
 
+/** Note one Transaction; `was` as in `moveTransaction`. */
 export async function noteTransaction(
   db: Database,
   id: string,
   note: string | null,
+  was?: string | null,
 ): Promise<void> {
-  await db
+  const next = note?.trim() || null
+  const saved = await db
     .update(transactions)
-    .set({ note: note?.trim() || null })
+    .set({ note: next })
+    .where(
+      inHousehold(
+        db,
+        transactions,
+        and(eq(transactions.id, id), still(transactions.note, was)),
+      ),
+    )
+    .returning({ id: transactions.id })
+  if (saved.length || was === undefined) return
+  const now = (await transactionNow(db, id)).note
+  if (now !== next)
+    throw new ChangedError(
+      now
+        ? `Someone else just changed this note to “${now}”. Yours wasn’t saved.`
+        : 'Someone else just removed this note. Yours wasn’t saved.',
+      now,
+    )
+}
+
+/** Only while the column still holds `was`; anything goes without one. */
+export function still(
+  column: SQLiteColumn,
+  was: string | number | null | undefined,
+): SQL | undefined {
+  return was === undefined ? undefined : sql`${column} is ${was}`
+}
+
+async function transactionNow(db: Database, id: string) {
+  const row = await db
+    .select({ category: transactions.category, note: transactions.note })
+    .from(transactions)
     .where(inHousehold(db, transactions, eq(transactions.id, id)))
+    .get()
+  if (!row) throw new UserError('That purchase isn’t here any more.')
+  return row
 }

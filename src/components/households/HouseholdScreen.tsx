@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Phones } from './Phones'
 import { HouseholdSettings } from './HouseholdSettings'
 import { HOUSEHOLD_KEY, useHousehold } from '@/lib/households/useHousehold'
 import {
@@ -197,6 +198,7 @@ export function HouseholdScreen() {
           {manage.error.message}
         </p>
       )}
+      {memberId && <Phones memberId={memberId} />}
     </div>
   )
 }

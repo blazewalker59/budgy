@@ -20,6 +20,12 @@ import { newNonce, withSecurityHeaders } from '@/lib/securityHeaders'
 import { serverRequestContext } from '@/lib/db'
 import { MCP_PATH, serveMcp } from '@/lib/agents/endpoint'
 import { serveUpload } from '@/lib/updates/uploadEndpoint'
+import { API_PREFIX, serveApiV1 } from '@/lib/api/v1'
+import { CONNECT_PATH, serveNativeConnect } from '@/lib/native/connect'
+import {
+  APPLE_APP_SITE_PATH,
+  serveAppleAppSite,
+} from '@/lib/native/appleAppSite'
 import { consumeSyncBatch, enqueueSyncs } from '@/lib/updates/syncQueue'
 import { bankKeys } from '@/lib/updates/crypto'
 import { UPLOAD_PATH } from '@/lib/updates/exports'
@@ -57,6 +63,16 @@ async function route(
   // Agents sign in with an API token, not a session (docs/adr/0004).
   if (url.pathname === MCP_PATH) return serveMcp(request, env)
   if (url.pathname === UPLOAD_PATH) return serveUpload(request, env)
+
+  // The iPhone app: its API, its sign-in, and Apple's proof that it's ours
+  // (docs/adr/0017).
+  if (url.pathname.startsWith(API_PREFIX)) return serveApiV1(request, env)
+  if (
+    url.pathname === CONNECT_PATH ||
+    url.pathname.startsWith(`${CONNECT_PATH}/`)
+  )
+    return serveNativeConnect(request, env)
+  if (url.pathname === APPLE_APP_SITE_PATH) return serveAppleAppSite(env)
 
   if (url.pathname.startsWith('/api/auth')) {
     return getAuth(env).handler(request)

@@ -30,7 +30,8 @@
       </array>
     </dict>
   </dict>
-  <key>UILaunchScreen</key><dict/>
+  <!-- The first screen's own background (src/ui/theme.rs), so opening doesn't flash. -->
+  <key>UILaunchScreen</key><dict><key>UIColorName</key><string>LaunchBackground</string></dict>
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string><string>metal</string></array>
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
   <key>CADisableMinimumFrameDurationOnPhone</key><true/>

@@ -18,6 +18,7 @@ import {
   categoryOf,
   everyTxn,
   indexLedger,
+  isHousing,
   ownerOf,
   ruleFor,
   ruleKey,
@@ -263,6 +264,11 @@ export function spendingView(
   const inPeriod = new Set(months)
   const found = ix.ledger.txns.filter((t) => matchLens(ix, t, lens, plannedIds))
   const txns = found.filter((t) => inPeriod.has(t.month))
+  // What of each Account's everyday spending the Lens finds.
+  const parts = new Map<string, number>()
+  for (const t of txns)
+    if (!plannedIds.has(t.id) && !isHousing(ix, categoryOf(ix, t)))
+      parts.set(t.account, (parts.get(t.account) ?? 0) + t.amount)
   return {
     today,
     period,
@@ -277,7 +283,10 @@ export function spendingView(
     /** How many it finds at other times, when it finds none here. */
     elsewhere: txns.length || lens.from || !selecting ? 0 : found.length,
     categories: b.categories,
-    sources: b.sources,
+    sources: b.sources.map((a) => ({
+      ...a,
+      part: Math.round((parts.get(a.account) ?? 0) / (months.length || 1)),
+    })),
     stores: storesOf(txns)
       .slice(0, 12)
       .map(({ store, amount, ids }) => ({

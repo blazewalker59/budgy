@@ -5,7 +5,12 @@
  * Money is cents. Pure.
  */
 import type { Book } from '@/lib/model/book'
-import { billGroups, billMonths, billWhen } from '@/lib/model/billGroups'
+import {
+  billGroups,
+  billMonths,
+  billWhen,
+  isPast,
+} from '@/lib/model/billGroups'
 import { categoryUseCount } from '@/lib/model/categories'
 import { coverageGaps } from '@/lib/model/coverage'
 import { addDays, monthRange, shiftMonth } from '@/lib/model/dates'
@@ -144,7 +149,11 @@ export function planView(book: Book, person: string | null = null) {
       /** "21st", "Feb 5 · Aug 5". */
       when: billWhen(l.plan, today),
       /** Past due with no payment: why, as far as can be told. */
-      unpaid: l.next ? unpaid(book, l.plan, l.next, claimed) : null,
+      unpaid: l.next
+        ? unpaid(book, l.plan, l.next, claimed)
+        : l.plan.active && isPast(l.plan, today) && !l.lastPaid
+          ? unpaid(book, l.plan, l.plan.anchor, claimed)
+          : null,
       /** Each month's share, when it's kept out of Targets. */
       monthly: monthlySetAside(l.plan),
       inTarget: !setAside(l.plan),
@@ -162,7 +171,7 @@ export function planView(book: Book, person: string | null = null) {
         })),
     })),
     /** Bills by how often they're paid, as the web groups them. */
-    byCadence: billGroups(ledger.plans),
+    byCadence: billGroups(book),
     /** Every due date of the next 12 months, paid ones too. */
     byMonth: billMonths(book),
     forecast: forecast(ix, thisMonth, 12, book.occurrences).map((m) => ({

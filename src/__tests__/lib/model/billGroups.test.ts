@@ -3,6 +3,7 @@ import { ledger, plan, txn } from '@test/factories'
 import type { Cadence, Plan } from '@/lib/model/types'
 import { billGroups, billMonths, billWhen } from '@/lib/model/billGroups'
 import { buildBook } from '@/lib/model/book'
+import { dueKey, unpaidNow } from '@/lib/model/unpaid'
 
 const TODAY = '2026-12-18'
 let n = 0
@@ -27,7 +28,8 @@ describe('billGroups', () => {
       bill('monthly', '2026-11-01', { id: 'paused', active: false }),
       bill('semiannual', '2026-08-05', { id: 'car' }),
     ]
-    expect(billGroups(plans)).toEqual({
+    expect(billGroups(buildBook(ledger({ plans }), TODAY))).toEqual({
+      done: [],
       monthly: 24_000 + 2000 + 2000,
       yearly: 24_000 * 12 + 24_000 + 24_000,
       groups: [
@@ -60,9 +62,52 @@ describe('billWhen', () => {
     ['semiannual', '2026-08-05', 'Feb 5 · Aug 5'],
     ['annual', '2026-02-05', 'Feb 5'],
     ['once', '2027-03-09', 'Mar 9'],
-    ['once', '2028-03-09', 'Mar 9, 2028'],
+    ['once', '2028-03-09', 'Mar 9 ’28'],
+    ['once', '2025-11-27', 'Nov 27 ’25'],
+    ['once', '2026-11-27', 'Nov 27'],
   ])('%s from %s is %s', (cadence, anchor, said) => {
     expect(billWhen(bill(cadence, anchor), TODAY)).toBe(said)
+  })
+})
+
+describe('a one-off gone by', () => {
+  const tires = bill('once', '2026-10-27', { id: 'tires', store: 'Tread' })
+  const old = txn({ date: '2026-10-01', store: 'Market', amount: 100 })
+  const since = txn({ date: '2026-12-10', store: 'Market', amount: 100 })
+  const paid = txn({
+    date: '2026-10-28',
+    store: 'Tread',
+    amount: 12_000,
+    sourceCategory: tires.category,
+  })
+  const book = (p: Plan, txns = [old, since]) =>
+    buildBook(ledger({ txns, plans: [p] }), TODAY)
+
+  it('stays, still asking, until it is paid or said to be done', () => {
+    const open = book(tires)
+    expect(billGroups(open).groups[0]!.plans).toEqual(['tires'])
+    expect(
+      unpaidNow(open).get(dueKey({ plan: tires, due: tires.anchor })),
+    ).toEqual({ why: 'late' })
+    expect(billMonths(open)[0]).toMatchObject({
+      month: '2026-10',
+      bills: [{ plan: 'tires', paid: null }],
+    })
+  })
+
+  it('then is done, in no group and no total', () => {
+    for (const b of [
+      book(tires, [old, paid, since]),
+      book({ ...tires, active: false }),
+    ]) {
+      expect(billGroups(b)).toEqual({
+        monthly: 0,
+        yearly: 0,
+        groups: [],
+        done: ['tires'],
+      })
+      expect(billMonths(b)[0]!.month).toBe('2026-12')
+    }
   })
 })
 

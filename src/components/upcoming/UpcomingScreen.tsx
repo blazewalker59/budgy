@@ -20,9 +20,10 @@ import {
   billGroups,
   billMonths,
   billWhen,
+  isPast,
 } from '@/lib/model/billGroups'
 import { suggestPlans } from '@/lib/model/detect'
-import { planLines } from '@/lib/model/plans'
+import { matchWindowDays, planLines } from '@/lib/model/plans'
 import { dueKey, unpaidNow } from '@/lib/model/unpaid'
 import { addDays, dayLabel, monthLabel, relativeDays } from '@/lib/model/dates'
 import { dollars } from '@/lib/model/money'
@@ -70,7 +71,7 @@ export function UpcomingScreen() {
   const book = useBook()
   const { plans } = book.ix.ledger
   const thisMonth = book.today.slice(0, 7)
-  const all = useMemo(() => billGroups(plans), [plans])
+  const all = useMemo(() => billGroups(book), [book])
   const months = useMemo(() => billMonths(book), [book])
   const open = useMemo(() => unpaidNow(book), [book])
   const lines = useMemo(
@@ -163,6 +164,15 @@ export function UpcomingScreen() {
               onOpen={setViewing}
             />
           )}
+          {all.done.length > 0 && (
+            <Done
+              plans={all.done.flatMap(
+                (id) => plans.find((p) => p.id === id) ?? [],
+              )}
+              today={book.today}
+              onOpen={setViewing}
+            />
+          )}
           {!plans.length && !adding && (
             <p className="rounded-xl border border-dashed border-border px-3 py-2 text-sm text-muted">
               No planned bills yet. Tap <strong>Add</strong> or pick a
@@ -250,7 +260,7 @@ function Bills({
         <span className="font-bold">{title}</span>
         <span className="text-xs text-muted tabular-nums">{total}</span>
       </h3>
-      <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+      <ul className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
         {children}
       </ul>
     </section>
@@ -260,39 +270,38 @@ function Bills({
 /** One bill on one line: when, what, and how much. */
 function BillRow({
   when,
-  width,
   plan,
   amount,
   unpaid,
+  past,
   note,
   quiet,
   onOpen,
 }: {
   when: string
-  /** As wide as the group's dates, so names line up. */
-  width: string
   plan: Plan
   amount: number
   unpaid?: Unpaid
+  /** Too long ago for a payment to match by itself. */
+  past?: boolean
   note?: string
   /** Paid or paused. */
   quiet?: boolean
   onOpen: () => void
 }) {
   return (
-    <li>
+    <li className="col-span-3 grid grid-cols-subgrid">
       <button
         type="button"
         onClick={onOpen}
         className={cn(
-          'flex min-h-11 w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] tabular-nums hover:bg-sunken',
+          'col-span-3 grid min-h-11 grid-cols-subgrid items-center px-3 py-1.5 text-left text-[13px] tabular-nums hover:bg-sunken',
           quiet && 'text-muted',
         )}
       >
         <span
           className={cn(
-            'shrink-0 text-xs font-semibold',
-            width,
+            'text-xs font-semibold whitespace-nowrap',
             !quiet && 'text-planned',
           )}
         >
@@ -300,21 +309,13 @@ function BillRow({
         </span>
         <span className="min-w-0 flex-1 truncate">
           <span className="font-semibold">{plan.name}</span>{' '}
-          <BillMark unpaid={unpaid} />
+          <BillMark unpaid={unpaid} past={past} />
           {note && <span className="text-xs text-muted">{note}</span>}
         </span>
         <span className="shrink-0 font-semibold">{dollars(amount)}</span>
       </button>
     </li>
   )
-}
-
-const WHEN_WIDTH: Record<BillGroup['cadence'], string> = {
-  monthly: 'w-14',
-  quarterly: 'w-36',
-  semiannual: 'w-24',
-  annual: 'w-12',
-  once: 'w-12',
 }
 
 function Group({
@@ -331,13 +332,6 @@ function Group({
   onOpen: (id: string) => void
 }) {
   const { cadence, total, monthly } = group
-  // A one-off in another year says which.
-  const wide =
-    cadence === 'once' &&
-    group.plans.some((id) => {
-      const plan = lines.get(id)?.plan
-      return plan && billWhen(plan, today).includes(',')
-    })
   return (
     <Bills
       title={CADENCE_NAMES[cadence]}
@@ -355,10 +349,10 @@ function Group({
           <BillRow
             key={id}
             when={billWhen(plan, today)}
-            width={wide ? 'w-20' : WHEN_WIDTH[cadence]}
             plan={plan}
             amount={plan.amount}
-            unpaid={next ? open.get(dueKey({ plan, due: next })) : undefined}
+            unpaid={open.get(dueKey({ plan, due: next ?? plan.anchor }))}
+            past={!next && isPast(plan, today)}
             note={plan.active ? undefined : 'paused'}
             quiet={!plan.active}
             onOpen={() => onOpen(id)}
@@ -366,6 +360,46 @@ function Group({
         )
       })}
     </Bills>
+  )
+}
+
+/** One-offs over with, out of the way until asked for. */
+function Done({
+  plans,
+  today,
+  onOpen,
+}: {
+  plans: Array<Plan>
+  today: string
+  onOpen: (id: string) => void
+}) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={shown}
+        onClick={() => setShown(!shown)}
+        className="min-h-9 px-1 text-xs font-semibold text-accent"
+      >
+        {shown ? 'Hide done' : `${plans.length} done`}
+      </button>
+      {shown && (
+        <Bills title="Done" total="">
+          {plans.map((plan) => (
+            <BillRow
+              key={plan.id}
+              when={billWhen(plan, today)}
+              plan={plan}
+              amount={plan.amount}
+              note={plan.active ? 'paid' : 'done'}
+              quiet
+              onOpen={() => onOpen(plan.id)}
+            />
+          ))}
+        </Bills>
+      )}
+    </div>
   )
 }
 
@@ -400,10 +434,10 @@ function ByDate({
                 <BillRow
                   key={dueKey({ plan, due: b.due })}
                   when={dayLabel(b.due)}
-                  width="w-12"
                   plan={plan}
                   amount={b.amount}
                   unpaid={open.get(dueKey({ plan, due: b.due }))}
+                  past={b.due < addDays(today, -matchWindowDays(plan))}
                   note={
                     b.paid
                       ? 'paid'

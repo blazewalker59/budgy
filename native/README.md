@@ -7,6 +7,8 @@ API branch's `scripts/phone-demo.ts` from Budgy's own model code).
 - `cargo run -- --snap out.png --theme dark --size 320x568 --text-scale 1.4`: any screen, without a simulator. `scripts/*.json` tap through it
   (`--script`, `--strip`).
 - `scripts/check.sh`: plays every script, and fails if a tap finds nothing there.
+- `python3 scripts/spoken.py`: what VoiceOver has to go on, on every screen; `--say SCREEN` prints one as it's read. `scripts/texts.py` is the same for
+  what's drawn. `check.sh` runs both; on GitHub only the smallest phone's layouts.
 - `cargo build --profile measure`, then the same flags with `--fps 120`: how long frames take. Not `--release`: that opens a window.
 - `ios/run.sh`: the simulator. `ios/testflight.sh --check`: an archive, checked. `--upload` sends it.
 
@@ -23,7 +25,8 @@ Totals come from the server. The app never adds them up, and shows a change's to
 ## Signed in, without anyone's real budget
 
 - `src/live.rs` reads and saves; `src/store.rs` is the phone's own copy. `cargo test two_phones -- --ignored` runs two Members' phones against a
-  local Worker (`BUDGY_TEST_URL`, `BUDGY_TEST_A`, `BUDGY_TEST_B`).
+  local Worker (`BUDGY_TEST_URL`, `BUDGY_TEST_A`, `BUDGY_TEST_B`). `someone_new` starts a Household and has another join, on a database where
+  neither is in one.
 - A simulator build made with `TOUR=` set takes `BUDGY_URL` and `BUDGY_TOKEN` when launched (`SIMCTL_CHILD_…`). A shipped build takes neither.
 
 ## Changing how it looks

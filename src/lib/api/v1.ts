@@ -76,6 +76,12 @@ import {
   savePaySchedule,
 } from '@/lib/ledger/checked'
 import { deleteLabel } from '@/lib/ledger/labels'
+import { removeStarting } from '@/lib/ledger/accounts'
+import {
+  fileBankCategory,
+  listBankCategories,
+} from '@/lib/ledger/bankCategories'
+import { keepBoth, mergeDuplicate } from '@/lib/ledger/duplicates'
 import { savePlannedExpense } from '@/lib/ledger/plans'
 import { saveTarget } from '@/lib/ledger/targets'
 import { payInput } from '@/lib/model/pay'
@@ -86,6 +92,7 @@ import { labelInput, labelName } from '@/lib/model/labels'
 import { MONEY_IN_USES } from '@/lib/model/moneyIn'
 import { buildBook } from '@/lib/model/book'
 import { today } from '@/lib/model/dates'
+import { bankKey } from '@/lib/import/bankCategories'
 import { ANY_SOURCE, everyTxn } from '@/lib/model/ledger'
 import { suggestionKey } from '@/lib/model/rules'
 import { suggester } from '@/lib/model/suggest'
@@ -369,6 +376,11 @@ const READS: Partial<Record<string, Read>> = {
   'GET accounts': async (book, _, { owners }, scope) =>
     accountsView(await book(), await listMoneyIn(scope), owners),
 
+  /** What the bank calls purchases, and the Category each name means. */
+  'GET bank-categories': async (_book, _query, _household, scope) => ({
+    categories: await listBankCategories(scope),
+  }),
+
   /** `lens` is a Lens as JSON; `after` the last purchase the phone has. */
   'GET purchases': async (book, query) => {
     return purchasesView(await book(), {
@@ -469,6 +481,7 @@ const ruleInput = z.object({
   /** As for "Always". */
   restore: restoreInput.optional(),
 })
+const pairInput = z.object({ goes: ID, stays: ID })
 const dismissInput = z.object({ store: STORE, category: NAME })
 
 const CENTS = z.number().int().min(0).max(100_000_000)
@@ -730,6 +743,59 @@ const CHANGES: Partial<Record<string, Change>> = {
     await saveLensSeen(scope, id, lens, was, by)
     const { lenses } = await loadLedger(scope)
     return { about: { plan: 'some' }, extra: { lenses } }
+  },
+  /**
+   * Two copies of a purchase become one. Asked again after a lost answer,
+   * it's done already.
+   */
+  'POST duplicates/merge': async (scope, sent) => {
+    const pair = check(pairInput, sent)
+    const { txns } = await loadLedger(scope)
+    const has = (id: string) => txns.some((t) => t.id === id)
+    if (has(pair.goes) || !has(pair.stays)) await mergeDuplicate(scope, pair)
+    return { about: { accounts: 'all' } }
+  },
+  /** They only look alike: stop asking. */
+  'POST duplicates/keep': async (scope, sent) => {
+    await keepBoth(scope, check(pairInput, sent))
+    return { about: { accounts: 'some' } }
+  },
+  /** One Account's purchases from the first bulk import; `was` how many. */
+  'POST accounts/remove-starting': async (scope, sent) => {
+    const { name, was } = check(
+      z.object({ name: NAME, was: z.number().int().min(1) }),
+      sent,
+    )
+    const { txns } = await loadLedger(scope)
+    const now = txns.filter((t) => t.starting && t.account === name).length
+    if (now && now !== was)
+      throw new ChangedError(
+        'These purchases just changed. Nothing was removed.',
+        now,
+      )
+    await removeStarting(scope, name)
+    return { about: { accounts: 'all' } }
+  },
+  /** Say which Category a bank's own means, or null for none. */
+  'POST bank-categories/file': async (scope, sent) => {
+    const { name, category, was } = check(
+      z.object({ name: NAME, category: NAME.nullable(), was: NAME.nullable() }),
+      sent,
+    )
+    const key = bankKey(name)
+    const now =
+      (await listBankCategories(scope)).find((c) => bankKey(c.name) === key)
+        ?.means ?? null
+    if (now !== was && now !== category)
+      throw new ChangedError(
+        `Someone else just changed where ${name} goes. Yours wasn’t saved.`,
+        now,
+      )
+    await fileBankCategory(scope, name, category)
+    return {
+      about: { plan: 'all' },
+      extra: { bankCategories: await listBankCategories(scope) },
+    }
   },
   /** An offset is a purchase of its own, so those may differ now. */
   'POST money-in/save': async (scope, sent, by) => {

@@ -1,123 +1,169 @@
 /**
- * What's ahead, on Plan: the months Planned Expenses make heavy, then each
- * Plan once, by when it's next due (late, coming up, later, paused), each
- * opening a sheet with its payments and settings; and bills from history
- * that look like they should be planned.
+ * Bills, on Plan: what they all come to, the months that are heavy and why,
+ * then each bill under how often it's paid, or every due date by month.
+ * Tapping one opens a sheet with its payments and settings. Last, bills
+ * from history that look like they should be planned.
  */
 
-import { useMemo, useState } from 'react'
-import { ChevronRight, Plus, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Plus, Sparkles } from 'lucide-react'
 import { PlanForm } from './PlanForm'
 import { PlanSheet } from './PlanSheet'
 import type { Plan } from '@/lib/model/types'
-import type { PlanLine, PlanStatus } from '@/lib/model/plans'
+import type { PlanLine } from '@/lib/model/plans'
+import type { BillGroup, BillMonth } from '@/lib/model/billGroups'
+import type { Unpaid } from '@/lib/model/unpaid'
 import { useBook } from '@/lib/ledger/book'
 import { newPlanId } from '@/lib/ledger/useLedger'
-import { forecast } from '@/lib/model/forecast'
-import { suggestPlans } from '@/lib/model/detect'
 import {
-  COMING_UP_DAYS,
-  setAside as isSetAside,
-  monthlySetAside,
-  planLines,
-} from '@/lib/model/plans'
+  CADENCE_NAMES,
+  billGroups,
+  billMonths,
+  billWhen,
+} from '@/lib/model/billGroups'
+import { suggestPlans } from '@/lib/model/detect'
+import { planLines } from '@/lib/model/plans'
+import { dueKey, unpaidNow } from '@/lib/model/unpaid'
 import { addDays, dayLabel, monthLabel, relativeDays } from '@/lib/model/dates'
 import { dollars } from '@/lib/model/money'
 import { CADENCE_LABELS } from '@/lib/model/types'
 import { cn } from '@/lib/utils'
-import { ForecastChart } from '@/components/charts/lazy'
+import { BillMark } from '@/components/shared/BillMark'
+import { Segmented } from '@/components/shared/Layout'
+import { LegendSwatch } from '@/components/charts/ChartCard'
+import { BillsChart } from '@/components/charts/lazy'
+
+type Order = 'often' | 'date'
+const ORDERS: ReadonlyArray<{ value: Order; label: string }> = [
+  { value: 'often', label: 'How often' },
+  { value: 'date', label: 'By date' },
+]
+/** localStorage key for the order last chosen. */
+export const ORDER_KEY = 'budgy:bills-order'
+/** Months by date before "Show all". */
+const NEAR = 3
+
+function useOrder(): [Order, (o: Order) => void] {
+  const [order, setOrder] = useState<Order>('often')
+  // After mount: the server can't know this device's choice.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(ORDER_KEY) === 'date') setOrder('date')
+    } catch {
+      // No storage: the usual order.
+    }
+  }, [])
+  return [
+    order,
+    (o) => {
+      setOrder(o)
+      try {
+        localStorage.setItem(ORDER_KEY, o)
+      } catch {
+        // Private browsing: remembered for this visit only.
+      }
+    },
+  ]
+}
 
 export function UpcomingScreen() {
   const book = useBook()
-  const months = useMemo(
-    () => forecast(book.ix, book.today.slice(0, 7), 12, book.occurrences),
-    [book],
-  )
+  const { plans } = book.ix.ledger
+  const thisMonth = book.today.slice(0, 7)
+  const all = useMemo(() => billGroups(plans), [plans])
+  const months = useMemo(() => billMonths(book), [book])
+  const open = useMemo(() => unpaidNow(book), [book])
   const lines = useMemo(
-    () => planLines(book.ix.ledger.plans, book.occurrences, book.today),
-    [book],
+    () =>
+      new Map(
+        planLines(plans, book.occurrences, book.today).map((l) => [
+          l.plan.id,
+          l,
+        ]),
+      ),
+    [plans, book],
   )
   const suggestions = useMemo(() => suggestPlans(book.ix, book.today), [book])
+  const [order, setOrder] = useOrder()
   const [adding, setAdding] = useState<Plan | null>(null)
   const [viewing, setViewing] = useState<string | null>(null)
-  const viewed = book.ix.ledger.plans.find((p) => p.id === viewing)
-  const setAside = book.ix.ledger.plans
-    .filter((p) => p.active)
-    .reduce((n, p) => n + monthlySetAside(p), 0)
+  const viewed = plans.find((p) => p.id === viewing)
+  const ahead = months.filter((m) => m.month >= thisMonth)
 
   return (
     <div className="space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-extrabold tracking-tight">
-            Planned bills
-          </h2>
-          <p className="text-xs text-muted">
-            Bills you know are coming. Monthly ones count toward their
-            category’s target. Less frequent ones stay out of targets and are
-            budgeted on their due dates.
-            {setAside > 0 && (
-              <>
-                {' '}
-                Set aside{' '}
-                <strong className="text-planned">
-                  {dollars(setAside)} a month
-                </strong>
-                .
-              </>
-            )}
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h2 className="text-[13px] text-muted">
+          <span className="sr-only">Bills: </span>
+          <strong className="text-2xl font-extrabold tracking-tight text-foreground tabular-nums">
+            {dollars(all.monthly)}
+          </strong>{' '}
+          a month · {dollars(all.yearly)} a year
+        </h2>
+        <div className="flex items-center gap-2">
+          {plans.length > 0 && (
+            <Segmented
+              label="Bills order"
+              value={order}
+              options={ORDERS}
+              onChange={setOrder}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              setAdding({
+                id: newPlanId(),
+                name: '',
+                category: 'Insurance',
+                store: null,
+                amount: 0,
+                cadence: 'semiannual',
+                anchor: addDays(book.today, 30),
+                active: true,
+              })
+            }
+            className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-foreground px-3 text-xs font-semibold text-background"
+          >
+            <Plus size={15} aria-hidden /> Add
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            setAdding({
-              id: newPlanId(),
-              name: '',
-              category: 'Insurance',
-              store: null,
-              amount: 0,
-              cadence: 'semiannual',
-              anchor: addDays(book.today, 30),
-              active: true,
-            })
-          }
-          className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-foreground px-3 text-xs font-semibold text-background"
-        >
-          <Plus size={15} aria-hidden /> Add
-        </button>
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
-        <Forecast months={months} />
+        <div className="min-w-0 space-y-1.5">
+          {ahead.some((m) => m.bills.length > 0) && (
+            <Ahead months={ahead} plans={plans} />
+          )}
+          <p className="px-1 text-xs text-muted">
+            Monthly bills count toward their Category’s Target. The rest stay
+            out of Targets and are budgeted on their due dates.
+          </p>
+        </div>
 
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
           {adding && <PlanForm plan={adding} onDone={() => setAdding(null)} />}
-          {GROUPS.map((g) => {
-            const list = lines.filter((l) => l.status === g.status)
-            if (!list.length) return null
-            return (
-              <section key={g.status}>
-                <h3 className="mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">
-                  {g.title}{' '}
-                  <span className="ml-1 font-normal tracking-normal normal-case">
-                    {g.hint}
-                  </span>
-                </h3>
-                <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
-                  {list.map((l) => (
-                    <PlanRow
-                      key={l.plan.id}
-                      line={l}
-                      today={book.today}
-                      onOpen={() => setViewing(l.plan.id)}
-                    />
-                  ))}
-                </ul>
-              </section>
-            )
-          })}
-          {!lines.length && !adding && (
+          {order === 'often' ? (
+            all.groups.map((g) => (
+              <Group
+                key={g.cadence}
+                group={g}
+                lines={lines}
+                open={open}
+                today={book.today}
+                onOpen={setViewing}
+              />
+            ))
+          ) : (
+            <ByDate
+              months={months}
+              plans={plans}
+              open={open}
+              today={book.today}
+              onOpen={setViewing}
+            />
+          )}
+          {!plans.length && !adding && (
             <p className="rounded-xl border border-dashed border-border px-3 py-2 text-sm text-muted">
               No planned bills yet. Tap <strong>Add</strong> or pick a
               suggestion below.
@@ -188,105 +234,267 @@ export function UpcomingScreen() {
   )
 }
 
-const GROUPS: ReadonlyArray<{
-  status: PlanStatus
+/** A list of bills under what they share, and what they come to. */
+function Bills({
+  title,
+  total,
+  children,
+}: {
   title: string
-  hint: string
-}> = [
-  { status: 'late', title: 'Late', hint: 'due, no payment yet' },
-  { status: 'soon', title: 'Coming up', hint: `next ${COMING_UP_DAYS} days` },
-  { status: 'later', title: 'Later', hint: '' },
-  { status: 'paused', title: 'Paused', hint: 'not budgeted' },
-]
+  total: string
+  children: React.ReactNode
+}) {
+  return (
+    <section aria-label={title}>
+      <h3 className="mb-1 flex items-baseline justify-between gap-3 px-1 text-[13px]">
+        <span className="font-bold">{title}</span>
+        <span className="text-xs text-muted tabular-nums">{total}</span>
+      </h3>
+      <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+        {children}
+      </ul>
+    </section>
+  )
+}
 
-/** One Plan: what it is and costs, and when it's next due. Tap for more. */
-function PlanRow({
-  line: { plan, status, next, more, lastPaid },
-  today,
+/** One bill on one line: when, what, and how much. */
+function BillRow({
+  when,
+  width,
+  plan,
+  amount,
+  unpaid,
+  note,
+  quiet,
   onOpen,
 }: {
-  line: PlanLine
-  today: string
+  when: string
+  /** As wide as the group's dates, so names line up. */
+  width: string
+  plan: Plan
+  amount: number
+  unpaid?: Unpaid
+  note?: string
+  /** Paid or paused. */
+  quiet?: boolean
   onOpen: () => void
 }) {
-  const aside = monthlySetAside(plan)
   return (
     <li>
       <button
         type="button"
         onClick={onOpen}
         className={cn(
-          'flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-[13px] hover:bg-sunken',
-          status === 'paused' && 'opacity-60',
+          'flex min-h-11 w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] tabular-nums hover:bg-sunken',
+          quiet && 'text-muted',
         )}
       >
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-semibold">
-            {plan.name}{' '}
-            <span className="font-normal text-muted">· {plan.category}</span>
-          </span>
-          <span className="block text-xs text-muted">
-            {dollars(plan.amount)} {CADENCE_LABELS[plan.cadence].toLowerCase()}
-            {aside > 0 && (
-              <span className="text-planned"> · {dollars(aside)}/mo</span>
-            )}
-            {!isSetAside(plan) && ' · in target'}
-            {lastPaid &&
-              ` · paid ${dollars(lastPaid.amount)} ${dayLabel(lastPaid.date)}`}
-          </span>
+        <span
+          className={cn(
+            'shrink-0 text-xs font-semibold',
+            width,
+            !quiet && 'text-planned',
+          )}
+        >
+          {when}
         </span>
-        {next && (
-          <span className="shrink-0 text-right">
-            <span className="block font-semibold">{dayLabel(next)}</span>
-            <span
-              className={cn(
-                'block text-xs',
-                status === 'late'
-                  ? 'font-semibold text-over'
-                  : status === 'soon'
-                    ? 'text-planned'
-                    : 'text-muted',
-              )}
-            >
-              {relativeDays(today, next)}
-              {more > 0 && ` · +${more} more`}
-            </span>
-          </span>
-        )}
-        <ChevronRight size={14} className="shrink-0 text-muted" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">
+          <span className="font-semibold">{plan.name}</span>{' '}
+          <BillMark unpaid={unpaid} />
+          {note && <span className="text-xs text-muted">{note}</span>}
+        </span>
+        <span className="shrink-0 font-semibold">{dollars(amount)}</span>
       </button>
     </li>
   )
 }
 
-function Forecast({ months }: { months: ReturnType<typeof forecast> }) {
-  const [open, setOpen] = useState<string | null>(null)
-  const opened = months.find((m) => m.month === open)
+const WHEN_WIDTH: Record<BillGroup['cadence'], string> = {
+  monthly: 'w-14',
+  quarterly: 'w-36',
+  semiannual: 'w-24',
+  annual: 'w-12',
+  once: 'w-12',
+}
+
+function Group({
+  group,
+  lines,
+  open,
+  today,
+  onOpen,
+}: {
+  group: BillGroup
+  lines: Map<string, PlanLine>
+  open: Map<string, Unpaid>
+  today: string
+  onOpen: (id: string) => void
+}) {
+  const { cadence, total, monthly } = group
+  // A one-off in another year says which.
+  const wide =
+    cadence === 'once' &&
+    group.plans.some((id) => {
+      const plan = lines.get(id)?.plan
+      return plan && billWhen(plan, today).includes(',')
+    })
   return (
-    <section>
-      <h3 className="mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">
-        Next 12 months
-      </h3>
-      <ForecastChart months={months} onSelect={setOpen} />
-      {opened && (
-        <div className="mt-1 rounded-xl border border-border bg-surface px-3 py-2 text-[13px]">
-          <p className="font-semibold">
-            {monthLabel(opened.month, true)}: {dollars(opened.everyday)}{' '}
-            everyday + {dollars(opened.planned)} planned
-            {opened.housing ? ` (+ ${dollars(opened.housing)} housing)` : ''}
-          </p>
-          <ul className="text-xs text-muted">
-            {opened.occurrences.map((o) => (
-              <li key={`${o.plan.id}-${o.due}`}>
-                {dayLabel(o.due)} · {o.plan.name} ·{' '}
-                {dollars(o.paidBy ? o.paidBy.amount : o.plan.amount)}
-                {o.paidBy ? ' (paid)' : ''}
-              </li>
-            ))}
-            {!opened.occurrences.length && <li>No planned bills.</li>}
-          </ul>
-        </div>
+    <Bills
+      title={CADENCE_NAMES[cadence]}
+      total={
+        cadence === 'monthly' || cadence === 'once'
+          ? dollars(total)
+          : `${dollars(total)} · ${dollars(monthly)} a month`
+      }
+    >
+      {group.plans.map((id) => {
+        const line = lines.get(id)
+        if (!line) return null
+        const { plan, next } = line
+        return (
+          <BillRow
+            key={id}
+            when={billWhen(plan, today)}
+            width={wide ? 'w-20' : WHEN_WIDTH[cadence]}
+            plan={plan}
+            amount={plan.amount}
+            unpaid={next ? open.get(dueKey({ plan, due: next })) : undefined}
+            note={plan.active ? undefined : 'paused'}
+            quiet={!plan.active}
+            onOpen={() => onOpen(id)}
+          />
+        )
+      })}
+    </Bills>
+  )
+}
+
+function ByDate({
+  months,
+  plans,
+  open,
+  today,
+  onOpen,
+}: {
+  months: Array<BillMonth>
+  plans: Array<Plan>
+  open: Map<string, Unpaid>
+  today: string
+  onOpen: (id: string) => void
+}) {
+  const [all, setAll] = useState(false)
+  return (
+    <>
+      {(all ? months : months.slice(0, NEAR))
+        .filter((m) => m.bills.length > 0)
+        .map((m) => (
+          <Bills
+            key={m.month}
+            title={monthLabel(m.month, true)}
+            total={dollars(m.monthly + m.rest)}
+          >
+            {m.bills.map((b) => {
+              const plan = plans.find((p) => p.id === b.plan)
+              if (!plan) return null
+              return (
+                <BillRow
+                  key={dueKey({ plan, due: b.due })}
+                  when={dayLabel(b.due)}
+                  width="w-12"
+                  plan={plan}
+                  amount={b.amount}
+                  unpaid={open.get(dueKey({ plan, due: b.due }))}
+                  note={
+                    b.paid
+                      ? 'paid'
+                      : b.due >= today
+                        ? relativeDays(today, b.due)
+                        : open.has(dueKey({ plan, due: b.due }))
+                          ? undefined
+                          : 'no payment found'
+                  }
+                  quiet={b.paid !== null}
+                  onOpen={() => onOpen(plan.id)}
+                />
+              )
+            })}
+          </Bills>
+        ))}
+      {months.length > NEAR && (
+        <button
+          type="button"
+          onClick={() => setAll(!all)}
+          className="min-h-9 px-1 text-xs font-semibold text-accent"
+        >
+          {all ? 'Show fewer months' : 'Show the whole year'}
+        </button>
       )}
-    </section>
+    </>
+  )
+}
+
+/** The year's chart, over it what the picked month has in it. */
+function Ahead({
+  months,
+  plans,
+}: {
+  months: Array<BillMonth>
+  plans: Array<Plan>
+}) {
+  const [at, setAt] = useState<string | null>(null)
+  const m = months.find((x) => x.month === at) ?? months[0]
+  const rest = m.bills.flatMap((b) => {
+    const plan = plans.find((p) => p.id === b.plan)
+    return plan && plan.cadence !== 'monthly'
+      ? [{ key: b.due + plan.id, name: plan.name, amount: b.amount }]
+      : []
+  })
+  return (
+    <BillsChart
+      months={months}
+      picked={m.month}
+      onPick={setAt}
+      caption={
+        <span className="block space-y-0.5" role="status">
+          <span className="block text-[13px] text-foreground">
+            <strong>{monthLabel(m.month, true)}</strong>{' '}
+            {dollars(m.monthly + m.rest)}
+          </span>
+          <span className="flex flex-wrap gap-x-3 gap-y-0.5">
+            {m.monthly > 0 && (
+              <Part name="Monthly" amount={m.monthly} color="muted" />
+            )}
+            {rest.map((r) => (
+              <Part
+                key={r.key}
+                name={r.name}
+                amount={r.amount}
+                color="planned"
+              />
+            ))}
+          </span>
+        </span>
+      }
+    />
+  )
+}
+
+function Part({
+  name,
+  amount,
+  color,
+}: {
+  name: string
+  amount: number
+  color: 'muted' | 'planned'
+}) {
+  return (
+    <span className="flex items-center gap-1">
+      <LegendSwatch color={`var(--color-${color})`} shape="dot" />
+      {name}{' '}
+      <strong className="text-foreground tabular-nums">
+        {dollars(amount)}
+      </strong>
+    </span>
   )
 }

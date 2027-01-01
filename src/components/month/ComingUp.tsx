@@ -1,136 +1,79 @@
 /**
- * Coming up on Overview: unpaid due dates, grouped by how near they are
- * (late, this week, next week, later this month, after). The nearer a
- * group, the louder it reads; the "in N days" and amounts line up in
+ * Coming up on Overview: unpaid due dates under the months they fall in,
+ * as Plan's Bills has them by date. The "in N days" and amounts line up in
  * columns across every row.
  */
 
 import type { Occurrence } from '@/lib/model/plans'
-import type { Horizon } from '@/lib/model/dates'
-import { dayLabel, horizon, relativeDays } from '@/lib/model/dates'
+import type { Unpaid } from '@/lib/model/unpaid'
+import { dayLabel, monthLabel, relativeDays } from '@/lib/model/dates'
+import { dueKey } from '@/lib/model/unpaid'
 import { dollars } from '@/lib/model/money'
 import { cn } from '@/lib/utils'
+import { BillMark } from '@/components/shared/BillMark'
 import { Section } from '@/components/shared/Layout'
-
-const GROUPS: ReadonlyArray<{
-  key: Horizon
-  title: string
-  /** The group's heading. */
-  heading: string
-  /** Each row in the group. */
-  row: string
-  name: string
-  when: string
-  amount: string
-}> = [
-  {
-    key: 'late',
-    title: 'Late',
-    heading: 'text-over',
-    row: 'bg-over-soft/50',
-    name: 'font-semibold',
-    when: 'font-semibold text-over',
-    amount: 'font-bold',
-  },
-  {
-    key: 'thisWeek',
-    title: 'This week',
-    heading: 'text-planned',
-    row: 'bg-planned-soft/60',
-    name: 'font-semibold',
-    when: 'font-semibold text-planned',
-    amount: 'font-bold',
-  },
-  {
-    key: 'nextWeek',
-    title: 'Next week',
-    heading: 'text-planned',
-    row: '',
-    name: 'font-semibold',
-    when: 'font-semibold text-planned',
-    amount: 'font-bold',
-  },
-  {
-    key: 'thisMonth',
-    title: 'Later this month',
-    heading: 'text-muted',
-    row: '',
-    name: 'font-medium',
-    when: 'text-planned/75',
-    amount: 'font-semibold',
-  },
-  {
-    key: 'later',
-    title: 'After this month',
-    heading: 'text-muted',
-    row: '',
-    name: 'font-medium text-foreground/80',
-    when: 'text-muted',
-    amount: 'font-semibold text-muted',
-  },
-]
 
 export function ComingUp({
   items,
   today,
+  open,
 }: {
   items: Array<Occurrence>
   today: string
+  /** Why those gone by are unpaid (`unpaidNow`). */
+  open: Map<string, Unpaid>
 }) {
-  const groups = GROUPS.map((g) => ({
-    ...g,
-    items: items.filter((o) => horizon(today, o.due) === g.key),
-  })).filter((g) => g.items.length > 0)
+  const months = [...new Set(items.map((o) => o.due.slice(0, 7)))].sort()
   return (
     <Section title="Coming up" hint="next 60 days, unpaid">
       {/* One grid so "in N days" and the amounts line up in every row. */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 text-[13px] tabular-nums">
-        {groups.map((g, i) => (
-          <section
-            key={g.key}
-            aria-label={g.title}
-            className={cn(
-              'col-span-3 grid grid-cols-subgrid',
-              i > 0 && 'border-t border-border',
-            )}
-          >
-            <h3
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 text-[13px] tabular-nums">
+        {months.map((month, i) => {
+          const mine = items.filter((o) => o.due.startsWith(month))
+          const title = monthLabel(month, true)
+          return (
+            <section
+              key={month}
+              aria-label={title}
               className={cn(
-                'col-span-3 grid grid-cols-subgrid items-baseline bg-sunken/60 px-3 pt-2 pb-1 text-[11px] font-semibold tracking-wide uppercase',
-                g.heading,
+                'col-span-4 grid grid-cols-subgrid',
+                i > 0 && 'border-t border-border',
               )}
             >
-              <span className="col-span-2">{g.title}</span>
-              <span className="text-right">
-                {dollars(g.items.reduce((s, o) => s + o.plan.amount, 0))}
-              </span>
-            </h3>
-            <ul className="col-span-3 grid grid-cols-subgrid divide-y divide-border">
-              {g.items.map((o) => (
-                <li
-                  key={`${o.plan.id}-${o.due}`}
-                  className={cn(
-                    'col-span-3 grid grid-cols-subgrid items-center px-3 py-1.5',
-                    g.row,
-                  )}
-                >
-                  <span className="min-w-0 truncate">
-                    <span className={g.name}>{o.plan.name}</span>
-                    <span className="text-muted"> · {dayLabel(o.due)}</span>
-                  </span>
-                  <span className={cn('text-xs', g.when)}>
-                    {o.due < today
-                      ? `due ${relativeDays(today, o.due)}`
-                      : relativeDays(today, o.due)}
-                  </span>
-                  <span className={cn('text-right', g.amount)}>
-                    {dollars(o.plan.amount)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+              <h3 className="col-span-4 flex items-baseline justify-between bg-sunken/60 px-3 pt-2 pb-1 text-xs">
+                <span className="font-bold text-foreground">{title}</span>
+                <span className="text-muted">
+                  {dollars(mine.reduce((s, o) => s + o.plan.amount, 0))}
+                </span>
+              </h3>
+              <ul className="col-span-4 grid grid-cols-subgrid divide-y divide-border">
+                {mine.map((o) => (
+                  <li
+                    key={dueKey(o)}
+                    className="col-span-4 grid grid-cols-subgrid items-center px-3 py-1.5"
+                  >
+                    <span className="text-xs font-semibold text-planned">
+                      {dayLabel(o.due)}
+                    </span>
+                    <span className="truncate font-semibold">
+                      {o.plan.name}
+                    </span>
+                    <span className="text-xs text-muted">
+                      {o.due >= today ? (
+                        relativeDays(today, o.due)
+                      ) : (
+                        <BillMark unpaid={open.get(dueKey(o))} />
+                      )}
+                    </span>
+                    <span className="text-right font-semibold">
+                      {dollars(o.plan.amount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })}
       </div>
     </Section>
   )

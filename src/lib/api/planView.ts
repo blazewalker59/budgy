@@ -26,16 +26,17 @@ const SPANS = [3, 6, 12]
 /** As far back as a Category's and the pay's months go. */
 const MAX_MONTHS = 24
 
-export function planView(book: Book) {
+/** `person`: only their spending, against everyone's Targets. */
+export function planView(book: Book, person: string | null = null) {
   const { ix, today, plannedIds } = book
   const { ledger } = ix
   const thisMonth = today.slice(0, 7)
   const last = shiftMonth(thisMonth, -1)
   const first = book.months[0] ?? last
   const months = monthRange(last, MAX_MONTHS).filter((m) => m >= first)
-  const history = categoryHistory(ix, months, plannedIds)
+  const history = categoryHistory(ix, months, plannedIds, person)
   const typicals = SPANS.map((n) =>
-    categoryHistory(ix, monthRange(last, n), plannedIds),
+    categoryHistory(ix, monthRange(last, n), plannedIds, person),
   )
   const typical = (name: string, span: number) =>
     typicals[span]!.get(name)?.typical ?? 0

@@ -30,7 +30,9 @@ other unseen. Until now the last save won, silently.
   phone, an Agent, a Shortcut, a bank sync. With the Household's day it's the
   ETag of every read. An open phone asks `GET changes` every few seconds and
   reads again only when it's new. Each Ledger row written costs one more row
-  write.
+  write. The tag also holds a number (`VIEWS`) raised whenever a read is added
+  or grows: without it a phone that has the newest tag never asks for what's
+  new, and goes on without it.
 - **Phone tokens** (`device_tokens`) name a person, not a Household.
   Admission and membership are checked on each request, as for a browser.
   `/mcp` and the Shortcut upload refuse them, and `/api/v1` refuses theirs.

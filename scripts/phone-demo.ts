@@ -7,10 +7,13 @@ import { join } from 'node:path'
 import type { MoneyIn, MoneyInUse } from '@/lib/model/moneyIn'
 import type { AccountKind, Ledger, Txn } from '@/lib/model/types'
 import {
+  PERIODS,
+  categoryView,
   overviewView,
   purchasesView,
   rulesView,
   sortView,
+  spendingView,
 } from '@/lib/api/views'
 import { accountsView } from '@/lib/api/accountsView'
 import { planView } from '@/lib/api/planView'
@@ -266,3 +269,16 @@ save('sort.json', sortView(book))
 save('rules.json', rulesView(book))
 save('plan.json', planView(book))
 save('accounts.json', accountsView(book, moneyIn, owners))
+const months = monthRange('2026-12', 6)
+save('spending.json', [
+  ...PERIODS.filter((p) => p !== 'month').map((period) =>
+    spendingView(book, { lens: {}, period }),
+  ),
+  ...months.map((month) =>
+    spendingView(book, { lens: {}, period: 'month', month }),
+  ),
+])
+save(
+  'stores.json',
+  planView(book).categories.map((c) => categoryView(book, c.name)),
+)

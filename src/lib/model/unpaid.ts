@@ -106,13 +106,18 @@ export function unpaid(
 export const dueKey = (o: { plan: { id: string }; due: string }) =>
   `${o.plan.id}|${o.due}`
 
-/** Why each due date gone by is unpaid, while a payment could still match. */
+/**
+ * Why each due date gone by is unpaid, while a payment could still match; a
+ * one-off's, until it's done.
+ */
 export function unpaidNow(book: Book): Map<string, Unpaid> {
   const claimed = paidIds(book)
   const out = new Map<string, Unpaid>()
   for (const o of book.occurrences) {
-    if (o.paidBy || o.due < addDays(book.today, -matchWindowDays(o.plan)))
-      continue
+    const open =
+      o.plan.cadence === 'once' ||
+      o.due >= addDays(book.today, -matchWindowDays(o.plan))
+    if (o.paidBy || !open) continue
     const why = unpaid(book, o.plan, o.due, claimed)
     if (why) out.set(dueKey(o), why)
   }

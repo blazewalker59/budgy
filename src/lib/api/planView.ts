@@ -166,7 +166,7 @@ export function planView(book: Book, person: string | null = null) {
         })),
     })),
     /** Bills by how often they're paid, as the web groups them. */
-    byCadence: billGroups(ledger.plans),
+    byCadence: billGroups(book),
     /** Every due date of the next 12 months, paid ones too. */
     byMonth: billMonths(book),
     forecast: forecast(ix, thisMonth, 12, book.occurrences).map((m) => ({

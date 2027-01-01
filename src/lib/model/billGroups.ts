@@ -3,7 +3,7 @@
  * website and the iPhone, so both say the same. Pure.
  */
 import { matchWindowDays, monthlySetAside } from './plans'
-import { addDays, addMonths, monthRange, shiftMonth } from './dates'
+import { addDays, addMonths, monthRange, needsYear, shiftMonth } from './dates'
 import { CADENCE_MONTHS } from './types'
 import type { Book } from './book'
 import type { Cadence, Plan } from './types'
@@ -39,6 +39,8 @@ export interface BillGroups {
   monthly: number
   yearly: number
   groups: Array<BillGroup>
+  /** One-offs over with, the latest first: in no group and no total. */
+  done: Array<string>
 }
 
 const aMonth = (p: Plan) =>
@@ -56,7 +58,23 @@ function days(p: Plan): Array<string> {
   ).sort()
 }
 
-export function billGroups(plans: Array<Plan>): BillGroups {
+/** A one-off whose day has gone by: with no payment, it says so. */
+export const isPast = (p: Plan, today: string) =>
+  p.cadence === 'once' && p.anchor < today
+
+/** Paid, or a Member said it's done (it's paused). */
+function isDone(book: Book, p: Plan): boolean {
+  return (
+    isPast(p, book.today) &&
+    (!p.active || book.occurrences.some((o) => o.plan.id === p.id && o.paidBy))
+  )
+}
+
+export function billGroups(book: Book): BillGroups {
+  const over = new Set(
+    book.ix.ledger.plans.filter((p) => isDone(book, p)).map((p) => p.id),
+  )
+  const plans = book.ix.ledger.plans.filter((p) => !over.has(p.id))
   const on = plans.filter((p) => p.active)
   return {
     monthly: sum(on, aMonth),
@@ -83,6 +101,10 @@ export function billGroups(plans: Array<Plan>): BillGroups {
           .map(({ p }) => p.id),
       }
     }),
+    done: book.ix.ledger.plans
+      .filter((p) => over.has(p.id))
+      .sort((a, b) => b.anchor.localeCompare(a.anchor))
+      .map((p) => p.id),
   }
 }
 
@@ -99,9 +121,8 @@ function ordinal(n: number): string {
 export function billWhen(p: Plan, today: string): string {
   const all = days(p)
   if (p.cadence === 'once') {
-    const year = p.anchor.slice(0, 4)
-    const soon = p.anchor >= today && p.anchor < addMonths(today, 12)
-    return named(p.anchor.slice(5)) + (soon ? '' : `, ${year}`)
+    const year = needsYear(p.anchor, today) ? ` ’${p.anchor.slice(2, 4)}` : ''
+    return named(p.anchor.slice(5)) + year
   }
   if (p.cadence === 'monthly')
     return all[0] === '31' ? 'Last day' : ordinal(Number(all[0]))
@@ -128,21 +149,25 @@ export interface BillMonth {
 }
 
 /**
- * Each due date from this month on, by month. Last month is there too while
- * something from it could still be paid, with only that in it.
+ * Each due date from this month on, by month. Earlier ones are there too
+ * while something in them could still be paid, or is a one-off nobody has
+ * said is done, with only those in them.
  */
 export function billMonths(book: Book, count = 12): Array<BillMonth> {
   const { today, occurrences } = book
   const first = today.slice(0, 7)
   const months = monthRange(shiftMonth(first, count - 1), count)
-  return [shiftMonth(first, -1), ...months].flatMap((month) => {
-    const mine = occurrences.filter(
-      (o) =>
-        o.due.startsWith(month) &&
-        (month >= first ||
-          (!o.paidBy && o.due >= addDays(today, -matchWindowDays(o.plan)))),
-    )
-    if (month < first && !mine.length) return []
+  const open = occurrences.filter(
+    (o) =>
+      o.due < first &&
+      !o.paidBy &&
+      (o.plan.cadence === 'once' ||
+        o.due >= addDays(today, -matchWindowDays(o.plan))),
+  )
+  const before = [...new Set(open.map((o) => o.due.slice(0, 7)))].sort()
+  return [...before, ...months].map((month) => {
+    const from = month < first ? open : occurrences
+    const mine = from.filter((o) => o.due.startsWith(month))
     const bills = mine.map((o) => ({
       plan: o.plan.id,
       name: o.plan.name,

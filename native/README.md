@@ -36,6 +36,16 @@ Totals come from the server. The app never adds them up, and shows a change's to
 - `src/ui/parts.rs` draws them: `total`, `heading`, `thing` (a row), `card`, `action`, `danger`, `main_action`, `answer`, `choose`, `fact`, `page`.
   A screen says what's there; it doesn't say how it looks.
 
+### Black, with blue on it
+
+Approved and standing. `src/ui/palette.rs` holds every colour; its tests hold most of this.
+
+- Dark is a black ground with near-black greys on it, grey lines, white words and figures. Light is white and light greys with near-black words. No navy surface, and no purple anywhere but a label someone named violet.
+- Blue is the contrast: the main button, what's chosen, what presses, focus, progress, and a chart's leading line or chosen bar. Ice, the pale one, is its only helper. Never a tint behind a row or a card, never a figure that doesn't press.
+- It stays a small share of a screen, under about 5% of it. Ordinary bars are grey (`bar`), a figure that's fine is plain (`good`).
+- Over is a warm red. Need, Nice to have, Fluff and bills keep their own colours, quieter than the blue.
+- The icon is the same: a black ground, a white ring, a blue part (`ios/icon.svg`), with a tinted one in greys. The launch screen and sign-in have the ring.
+
 ### No explaining text
 
 If a screen needs a sentence to make sense, its design is wrong: fix the label, the order or the control, not the wording.

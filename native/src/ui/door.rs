@@ -1,6 +1,6 @@
 //! The way in.
 
-use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, ScrollSpec, Shape, TextStyle, Tx, canvas, col, el, icon, row, text};
 
 use super::theme::{motion, shape, *};
 use super::{Frame, icons};
@@ -41,6 +41,26 @@ pub fn wide(key: &'static str, name: &'static str, main: bool, mark: Option<El>,
         .press_scale(motion::PRESS_ROW)
         .children(mark)
         .child(text(name).font(BODY_BOLD).color(if main { t.on_accent } else { t.accent }).wrap().shrink().min_w(0.0))
+}
+
+/// The icon's own ring: a month, and the part of it that's left.
+fn logo(f: Frame) -> El {
+    const SIZE: f32 = 64.0;
+    // As the icon is drawn: a radius of 17 and a line of 6, in a box of 40.
+    let (r, wide) = (17.0 / 40.0 * SIZE, 6.0 / 40.0 * SIZE);
+    let mut shape = Shape::new();
+    for (from, to, ink) in [(0.0, 70.0 / 17.0, f.t.ink), (78.0 / 17.0, 100.0 / 17.0, f.t.accent)] {
+        let at = |a: f32, r: f32| [SIZE / 2.0 + r * a.sin(), SIZE / 2.0 - r * a.cos()];
+        let step = |i: usize, n: usize| i as f32 / n as f32;
+        let along = |i: usize| from + (to - from) * step(i, 96);
+        // Round at both ends, in one outline.
+        let end = |a: f32, way: f32| (1..24).map(move |i| { let b = way * std::f32::consts::PI * step(i, 24); let [x, y] = at(a, r); let (out, on) = (wide / 2.0 * b.cos(), wide / 2.0 * b.sin()); [x + out * a.sin() + on * a.cos(), y - out * a.cos() + on * a.sin()] });
+        let outer = (0..=96).map(|i| at(along(i), r + wide / 2.0));
+        let inner = (0..=96).rev().map(|i| at(along(i), r - wide / 2.0));
+        let first = end(from, -1.0).collect::<Vec<_>>().into_iter().rev();
+        shape = shape.fill(outer.chain(end(to, 1.0)).chain(inner).chain(first).collect::<Vec<_>>(), ink);
+    }
+    canvas(shape).size(SIZE, SIZE).a11y_hidden()
 }
 
 /// Everything there is before a budget is on screen; None once one is.
@@ -101,6 +121,7 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
             let top = col()
                 .w_full()
                 .gap(22.0)
+                .child(logo(f))
                 .child(text("Budgy").role("heading").font(TextStyle::new(60.0, 700.0).tracking(-2.2)).color(t.ink))
                 .child(bar);
             let mut foot = col().w_full().gap(12.0);

@@ -55,6 +55,8 @@ pub struct Looks {
     /// Every Store and every month, not only the first few.
     pub stores: bool,
     pub months: bool,
+    /// Bills that are over with.
+    pub done: bool,
 }
 
 const KEPT: usize = 8;

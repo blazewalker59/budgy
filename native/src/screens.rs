@@ -60,6 +60,12 @@ pub const ALL: &[(&str, Show)] = &[
     ("new-category", |s, _| s.category_form(None)),
     ("bills", |s, _| (s.tab, s.on_bills) = (Tab::Plan, true)),
     ("bills-by-date", |s, _| (s.tab, s.on_bills, s.by_date, s.looks.months) = (Tab::Plan, true, true, true)),
+    ("bills-done", |s, _| (s.tab, s.on_bills, s.looks.done) = (Tab::Plan, true, true)),
+    ("bill-gone-by", |s, tx| {
+        s.tab = Tab::Plan;
+        let id = s.plan.as_ref().unwrap().bills.iter().find(|b| b.plan.name.starts_with("Chimney")).unwrap().plan.id.clone();
+        s.open_page(Page::Bill, &id, tx)
+    }),
     ("bill", |s, tx| {
         s.tab = Tab::Plan;
         let id = s.plan.as_ref().unwrap().bills[0].plan.id.clone();

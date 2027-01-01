@@ -619,6 +619,9 @@ pub struct BillGroups {
     pub monthly: i64,
     pub yearly: i64,
     pub groups: Vec<BillGroup>,
+    /// One-offs over with, the latest first: in no group and no total. None from a server that doesn't say.
+    #[serde(default)]
+    pub done: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1220,6 +1223,11 @@ impl BillLine {
     /// When it's paid, as its list says it.
     pub fn said(&self, today: &str) -> String {
         if self.plan.cadence == Cadence::Once { day(&self.plan.anchor, today) } else { self.when.clone() }
+    }
+
+    /// A one-off over with: its day has gone by, and it was paid or someone said it's done, which keeps it as paused.
+    pub fn done(&self, today: &str) -> bool {
+        self.plan.cadence == Cadence::Once && self.plan.anchor.as_str() < today && (!self.plan.active || self.paid.iter().any(|x| x.date.is_some()))
     }
 
     /// A one-off whose day has gone by, and whether it was paid: it isn't still to come.

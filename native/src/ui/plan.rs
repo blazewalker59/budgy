@@ -643,9 +643,12 @@ pub fn bill(s: &State, f: Frame) -> El {
     let maybe = if let Some(Unpaid::Maybe { charge }) = &b.unpaid { Some(charge) } else { None };
     let found = maybe.map(|c| {
         row().key("maybe-paid").w_full().pt(6.0).gap(8.0).items_baseline()
-            .child(text(c.store.clone()).font(BODY).color(t.ink).wrap().shrink().min_w(0.0))
-            .child(text(day(&c.date, &p.today)).font(SMALL).color(t.muted))
-            .child(el().grow(1.0))
+            // The day goes under a long name.
+            .child(
+                row().w(0.0).grow(1.0).min_w(0.0).gap(8.0).items_baseline().flex_wrap()
+                    .child(text(c.store.clone()).font(BODY).color(t.ink).wrap().shrink().min_w(0.0))
+                    .child(text(day(&c.date, &p.today)).font(SMALL).color(t.muted)),
+            )
             .child(text(dollars(c.amount, c.amount % 100 != 0)).font(BODY_BOLD).color(t.ink))
     });
     let yes = maybe.is_some().then(|| {

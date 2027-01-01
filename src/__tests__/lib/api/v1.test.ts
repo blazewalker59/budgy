@@ -243,6 +243,7 @@ describe('who gets in', () => {
       name: 'new',
       email: 'new@example.com',
       household: null,
+      joins: true,
     })
     const res = await get(token, 'overview')
     expect(res.status).toBe(403)
@@ -317,6 +318,98 @@ describe('one Household can’t reach another', () => {
     })
     expect(res.status).toBe(200)
     expect((await purchase(bob, 't1')).move).toBeNull()
+  })
+})
+
+describe('who’s in the Household', () => {
+  const phone = (memberId: string) =>
+    createDevice(db, { id: `d-${memberId}`, memberId, name: 'iPhone' })
+  const invite = async (email: string) => {
+    const res = await post(sam, 'household/invite', { email })
+    const { link, household } = (await res.json()) as {
+      link: string
+      household: HouseholdView
+    }
+    expect(link).toMatch(/^https:\/\/budgy\.test\/join\/[\w-]{43}$/)
+    return { token: link.slice(-43), household }
+  }
+
+  it('is joined once, by the person invited, and by nobody else', async () => {
+    const fresh = await phone('new')
+    const { token, household } = await invite(' New@Example.com ')
+    expect(household.invites.map((i) => i.email)).toEqual(['new@example.com'])
+    // The link isn't said again.
+    expect(await (await get(sam, 'household')).text()).not.toContain(token)
+
+    // Another person, signed in, learns nothing: not even whose it is.
+    for (const path of ['join/look', 'join']) {
+      const res = await post(bob, path, { token })
+      expect(res.status).toBe(400)
+      expect(await res.text()).not.toContain('"A"')
+    }
+    const look = await post(fresh, 'join/look', { token })
+    expect(await look.json()).toEqual({ name: 'A' })
+    expect((await get(fresh, 'overview')).status).toBe(403)
+
+    expect((await post(fresh, 'join', { token })).status).toBe(200)
+    expect(await (await get(fresh, 'overview')).text()).toContain('Corner a')
+    expect((await post(fresh, 'join', { token })).status).toBe(400)
+    const view = await read<HouseholdView>(sam, 'household')
+    expect(view.members).toHaveLength(3)
+    expect(view.invites).toEqual([])
+  })
+
+  it('isn’t joined with a link that’s old, taken back or made up', async () => {
+    const fresh = await phone('new')
+    const { token, household } = await invite('new@example.com')
+    await post(sam, 'household/uninvite', { id: household.invites[0].id })
+    expect((await post(fresh, 'join', { token })).status).toBe(400)
+    const late = await invite('new@example.com')
+    vi.setSystemTime(NOW.getTime() + 8 * 86_400_000)
+    expect((await post(fresh, 'join', { token: late.token })).status).toBe(400)
+    expect((await post(fresh, 'join', { token: 'x' })).status).toBe(400)
+    expect((await get(fresh, 'overview')).status).toBe(403)
+  })
+
+  it('leaves someone in a Household where they are', async () => {
+    const { token } = await invite('bob@example.com')
+    expect((await post(bob, 'join', { token })).status).toBe(400)
+    const { household } = await read<{ household: { id: string } }>(bob, 'me')
+    expect(household.id).toBe('b')
+  })
+
+  it('is the owner’s to change, and only their own Household’s', async () => {
+    const { household } = await invite('new@example.com')
+    const before = await read(sam, 'household')
+    const all: Array<[string, unknown]> = [
+      ['household/invite', { email: 'other@example.com' }],
+      ['household/uninvite', { id: household.invites[0].id }],
+      ['household/remove', { member: 'sam' }],
+      ['household/owner', { member: 'riley' }],
+    ]
+    for (const [path, sent] of all)
+      expect((await post(riley, path, sent)).status, path).toBe(400)
+    await post(bob, 'household/uninvite', { id: household.invites[0].id })
+    for (const path of ['household/remove', 'household/owner'])
+      expect((await post(bob, path, { member: 'riley' })).status).toBe(400)
+    expect(await read(sam, 'household')).toEqual(before)
+    // Nor is someone invited told to the others.
+    expect((await read<HouseholdView>(riley, 'household')).invites).toEqual([])
+  })
+
+  it('stops a removed person’s phone at once, and can be handed over', async () => {
+    const handed = await post(sam, 'household/owner', { member: 'riley' })
+    expect(((await handed.json()) as HouseholdView).manage).toBe(false)
+    expect((await post(sam, 'household/remove', { member: 'riley' })).status)
+      // No longer the owner.
+      .toBe(400)
+    const res = await post(riley, 'household/remove', { member: 'sam' })
+    expect(((await res.json()) as HouseholdView).members).toHaveLength(1)
+    for (const path of ['overview', 'purchases', 'household', 'changes']) {
+      const gone = await get(sam, path)
+      expect(gone.status, path).toBe(403)
+      expect(await gone.text()).not.toContain('Corner')
+    }
   })
 })
 
@@ -990,7 +1083,7 @@ describe('changes', () => {
       people: was.people,
     })
     const view = await read<HouseholdView>(riley, 'household')
-    expect(view.owner).toBe(false)
+    expect(view.manage).toBe(false)
     expect(view.members.map((m) => [m.id, m.owner, m.you]).sort()).toEqual([
       ['riley', false, true],
       ['sam', true, false],

@@ -36,7 +36,8 @@ export async function householdView(
       people: household.owners.filter((o) => o !== JOINT),
     },
     zone: zoneLabel(household.timeZone),
-    owner: household.role === 'owner',
+    /** Whether this person may say who's in it, from a phone. */
+    manage: household.role === 'owner',
     members: members.map((m) => ({
       id: m.id,
       name: m.name ?? 'Member',

@@ -70,6 +70,28 @@ describe('billWhen', () => {
   })
 })
 
+it('says a year only for a date that could be another’s', () => {
+  const at = (today: string, dates: Array<string>) =>
+    dates.map((d) => billWhen(bill('once', d), today))
+  expect(
+    at('2027-01-01', ['2026-12-30', '2026-02-01', '2026-01-31', '2025-12-30']),
+  ).toEqual(['Dec 30', 'Feb 1', 'Jan 31 ’26', 'Dec 30 ’25'])
+  expect(at('2027-01-31', ['2026-12-31', '2026-02-28'])).toEqual([
+    'Dec 31',
+    'Feb 28',
+  ])
+  expect(at('2028-02-29', ['2027-12-31', '2027-03-29', '2027-02-28'])).toEqual([
+    'Dec 31',
+    'Mar 29',
+    'Feb 28 ’27',
+  ])
+  expect(at('2026-12-31', ['2026-01-31', '2026-01-30', '2027-01-15'])).toEqual([
+    'Jan 31',
+    'Jan 30 ’26',
+    'Jan 15',
+  ])
+})
+
 describe('a one-off gone by', () => {
   const tires = bill('once', '2026-10-27', { id: 'tires', store: 'Tread' })
   const old = txn({ date: '2026-10-01', store: 'Market', amount: 100 })

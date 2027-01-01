@@ -19,7 +19,7 @@ import {
 } from '@/lib/model/plans'
 import { CADENCE_LABELS } from '@/lib/model/types'
 import { UNCATEGORIZED } from '@/lib/model/sorting'
-import { isPast } from '@/lib/model/billGroups'
+import { billWhen, isPast } from '@/lib/model/billGroups'
 import { paidIds, unpaid } from '@/lib/model/unpaid'
 import { addDays, dayLabel, relativeDays } from '@/lib/model/dates'
 import { dollars } from '@/lib/model/money'
@@ -84,7 +84,9 @@ export function PlanSheet({
                     <span className="text-muted">
                       {why ? 'Due ' : 'Next due '}
                     </span>
-                    <strong>{dayLabel(due)}</strong>{' '}
+                    <strong>
+                      {over ? billWhen(plan, book.today) : dayLabel(due)}
+                    </strong>{' '}
                     <span
                       className={cn(
                         why?.why === 'late'

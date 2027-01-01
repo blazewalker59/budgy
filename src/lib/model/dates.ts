@@ -108,8 +108,8 @@ export function dayLabel(date: string): string {
  * Whether a date could be taken for another year's: more than 11 months
  * from today. In January, December is last month.
  */
-export function needsYear(date: string, today: string): boolean {
-  return date < addMonths(today, -11) || date > addMonths(today, 11)
+export function needsYear(date: string, now: string): boolean {
+  return date < addMonths(now, -11) || date > addMonths(now, 11)
 }
 
 /** "today", "tomorrow", "in 5 days", "in 3 weeks", "4 days ago". */

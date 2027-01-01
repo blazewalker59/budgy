@@ -603,7 +603,7 @@ describe('reads', () => {
     expect({ views: views.replace(/^W\/"/, '').split('.')[0], ...shape })
       .toMatchInlineSnapshot(`
         {
-          "accounts": "accounts baseline closed groups labels moneyIn owners time today worth",
+          "accounts": "accounts baseline closed duplicates groups labels moneyIn owners parts time today worth",
           "lenses": "lenses",
           "overview": "behind bills categories comingUp due everyday flow housing month months pace pay paydays people person rings stores toSort today",
           "plan": "bills byCadence byMonth categories forecast month months pay setAside spans suggestions targets today",
@@ -1270,6 +1270,95 @@ describe('changes', () => {
     expect((await file(review, offset)).status).toBe(200)
     expect(await view()).toEqual(before.a)
     expect(await read<OverviewView>(sam, 'overview')).toEqual(spent)
+  })
+
+  it('duplicates: merged or both kept, once, and only its own', async () => {
+    for (const id of ['a', 'b']) {
+      const scope = householdDatabase(newClient(), id)
+      await scope
+        .insert(transactions)
+        .values(
+          ['d1', 'd2', 'd3', 'd4'].map((d, i) =>
+            householdRow(
+              scope,
+              buy(d, i < 2 ? 'Gym' : 'Zoo', i < 2 ? 4500 : 7000),
+            ),
+          ),
+        )
+    }
+    const view = (who = sam) => read<AccountsView>(who, 'accounts')
+    const bobs = await view(bob)
+    const pairs = (await view()).duplicates
+    expect(pairs.map((p) => [p.stays.store, p.amount, p.account])).toEqual([
+      ['Gym', 4500, 'Card'],
+      ['Zoo', 7000, 'Card'],
+    ])
+    const ids = (i: number) => ({
+      goes: pairs[i]!.goes.id,
+      stays: pairs[i]!.stays.id,
+    })
+    const res = await post(sam, 'duplicates/merge', ids(0))
+    expect(res.status).toBe(200)
+    const done = (await res.json()) as Changed & {
+      accounts: AccountsView
+      reread: boolean
+    }
+    expect(done.reread).toBe(true)
+    expect(done.accounts.duplicates).toHaveLength(1)
+    expect(await purchase(sam, ids(0).goes)).toBeUndefined()
+    // Asked again, nothing more goes.
+    expect((await post(riley, 'duplicates/merge', ids(0))).status).toBe(200)
+    expect(await purchase(sam, ids(0).stays)).toBeDefined()
+    expect((await post(sam, 'duplicates/keep', ids(1))).status).toBe(200)
+    expect((await view()).duplicates).toEqual([])
+    expect(await purchase(sam, ids(1).goes)).toBeDefined()
+    expect(
+      (await post(sam, 'duplicates/merge', { goes: 't1', stays: 't3' })).status,
+    ).toBe(400)
+    expect(await view(bob)).toEqual(bobs)
+  })
+
+  it('starting purchases: one Account’s, only as many as were seen', async () => {
+    const view = async (who = sam) => await read<AccountsView>(who, 'accounts')
+    const bobs = await view(bob)
+    const all = await read<PurchasesView>(bob, 'purchases')
+    const remove = (was: number) =>
+      post(sam, 'accounts/remove-starting', { name: 'Card', was })
+    expect((await remove(3)).status).toBe(409)
+    expect((await remove(4)).status).toBe(200)
+    expect((await remove(4)).status).toBe(200)
+    expect((await read<PurchasesView>(sam, 'purchases')).items).toEqual([])
+    expect(await view(bob)).toEqual(bobs)
+    expect(await read<PurchasesView>(bob, 'purchases')).toEqual(all)
+  })
+
+  it('bank categories: filed, and only as they were seen', async () => {
+    for (const id of ['a', 'b'])
+      await householdDatabase(newClient(), id)
+        .update(transactions)
+        .set({ bankCategory: 'Restaurants' })
+        .where(and(eq(transactions.householdId, id), eq(transactions.id, 't1')))
+    interface Names {
+      categories: Array<{
+        name: string
+        means: string | null
+        unsorted: number
+      }>
+    }
+    const names = async (who = sam) =>
+      (await read<Names>(who, 'bank-categories')).categories
+    expect(await names()).toMatchObject([
+      { name: 'Restaurants', means: null, unsorted: 1 },
+    ])
+    const file = (category: string | null, was: string | null, who = sam) =>
+      post(who, 'bank-categories/file', { name: 'Restaurants', category, was })
+    expect((await file('Eating out', null)).status).toBe(200)
+    expect((await purchase(sam, 't1')).category).toBe('Eating out')
+    expect((await file('Kids', null, riley)).status).toBe(409)
+    expect(await names(bob)).toMatchObject([{ means: null, unsorted: 1 }])
+    expect((await purchase(bob, 't1')).category).toBe('Uncategorized')
+    expect((await file(null, 'Eating out', riley)).status).toBe(200)
+    expect((await purchase(sam, 't1')).category).toBe('Uncategorized')
   })
 
   it('household: who’s in it, and its setup, only as it was seen', async () => {

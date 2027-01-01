@@ -236,6 +236,19 @@ pub fn says(p: &Purchase, q: &str) -> bool {
 }
 
 impl State {
+    /// From a purchase, all there are like it: narrowed further in Spending, or only these from anywhere else.
+    pub fn more_like(&mut self, f: Filter, tx: &mut Tx) {
+        let here = self.tab == Tab::Spending && !self.searching && !self.nav.can_pop();
+        self.close_sheet(tx);
+        if !here {
+            let mut lens = Lens::default();
+            lens.toggle(f);
+            self.find_only(lens, tx);
+        } else if !self.lens.has(&f) {
+            self.filter(f, tx);
+        }
+    }
+
     /// How many purchases it finds.
     pub fn count(&self, lens: &Lens) -> usize {
         let kinds = self.kinds();
@@ -257,6 +270,7 @@ impl State {
         self.lens = lens;
         self.relist();
         tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
+        self.look_again(tx);
     }
 
     pub fn filter(&mut self, f: Filter, tx: &mut Tx) {
@@ -267,6 +281,7 @@ impl State {
         self.relist();
         tx.haptic(Haptic::Selection);
         tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
+        self.look_again(tx);
     }
 
     pub fn lens_form(&mut self, month: bool) {
@@ -287,6 +302,7 @@ impl State {
         (self.lens.min, self.lens.max) = (min, max);
         self.relist();
         tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
+        self.look_again(tx);
     }
 
     /// What's on screen now: the filters, and the words searched for.

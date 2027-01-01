@@ -28,6 +28,7 @@ line!(CROSS, "b-cross", r#"<path d="M7 7l10 10M17 7L7 17"/>"#);
 line!(CHECK, "b-check", r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#);
 line!(ORDER, "b-order", r#"<path d="M7 5v14M3.5 15.5L7 19l3.5-3.5M17 19V5M13.5 8.5L17 5l3.5 3.5"/>"#);
 line!(FILTER, "b-filter", r#"<path d="M4 7h16M7 12h10M10 17h4"/>"#);
+line!(CHARTS, "b-charts", r#"<path d="M5 20v-7M12 20V4M19 20V9"/>"#);
 line!(PERSON, "b-person", r#"<circle cx="12" cy="8.5" r="3.75"/><path d="M4.75 20a7.25 7.25 0 0 1 14.5 0"/>"#);
 line!(UP, "b-up", r#"<path d="M6 15l6-6 6 6"/>"#);
 line!(UNDO, "b-undo", r#"<path d="M3 10h10a7 7 0 0 1 7 7v1M8 5l-5 5 5 5"/>"#);

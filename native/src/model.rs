@@ -51,6 +51,86 @@ pub struct Overview {
     pub due: Vec<MonthDue>,
 }
 
+/// What Spending's charts are over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Period {
+    #[serde(rename = "month")]
+    Month,
+    #[default]
+    #[serde(rename = "3")]
+    Three,
+    #[serde(rename = "6")]
+    Six,
+    #[serde(rename = "12")]
+    Twelve,
+}
+
+impl Period {
+    pub const ALL: [(Period, &'static str, &'static str); 4] = [(Period::Month, "Month", "month"), (Period::Three, "3 mo", "3"), (Period::Six, "6 mo", "6"), (Period::Twelve, "12 mo", "12")];
+
+    /// As the server has it.
+    pub fn id(self) -> &'static str {
+        Period::ALL[self as usize].2
+    }
+}
+
+/// Spending through a filter, a month on average, against everyone's and the Targets.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Spend {
+    pub months: Vec<String>,
+    /// Every month there is to choose.
+    pub every: Vec<String>,
+    /// A filter is on: `selected` is its part of the `total`.
+    pub selecting: bool,
+    pub totals: Shares,
+    /// Purchases in all of the period.
+    pub count: u32,
+    /// How many there are at other times, when there's none in it.
+    pub elsewhere: u32,
+    pub categories: Vec<CategoryShare>,
+    pub sources: Vec<SourceShare>,
+    /// Over all of the period, not a month.
+    pub stores: Vec<StoreCount>,
+    pub trend: Vec<MonthShare>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shares {
+    pub total: i64,
+    pub selected: i64,
+    pub target: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryShare {
+    pub name: String,
+    pub tag: Tag,
+    pub total: i64,
+    pub selected: i64,
+    pub target: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SourceShare {
+    pub account: String,
+    pub amount: i64,
+    pub selected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StoreCount {
+    pub store: String,
+    pub amount: i64,
+    pub purchases: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MonthShare {
+    pub month: String,
+    pub total: i64,
+    pub selected: i64,
+}
+
 /// Where it went, as two rings: Tags outside, their Categories inside.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Rings {

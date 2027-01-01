@@ -129,6 +129,8 @@ fn target(c: &PlanCategory, span: usize, f: Frame) -> El {
         target: c.target,
         beside: None,
         none: if c.hidden { "Hidden" } else { "–" },
+        all: None,
+        on: false,
     };
     against(&x, f).on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Category, &name, tx))
 }

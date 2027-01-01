@@ -18,6 +18,26 @@ pub fn people(lens: &crate::lens::Lens) -> HashMap<String, (crate::lens::Lens, S
     all.into_iter().filter(|o| lens.people.len() == 1 && o.person == lens.people.first().cloned()).map(|o| (o.month.clone(), (lens.clone(), String::new(), o))).collect()
 }
 
+/// Spending's charts: any period, or the last three months with one filter on.
+pub fn spend(ask: &crate::explore::Ask) -> Option<crate::model::Spend> {
+    use crate::model::{Period, Spend};
+    #[derive(serde::Deserialize)]
+    struct Only {
+        lens: crate::lens::Lens,
+        view: Spend,
+    }
+    if ask.lens == crate::lens::Lens::default() {
+        let all: Vec<Spend> = serde_json::from_str(include_str!("demo/spending.json")).expect("the demo's spending");
+        let n = [1, 3, 6, 12][ask.period as usize];
+        return all.into_iter().find(|x| x.months.len() == n && ask.month.as_ref().is_none_or(|m| x.months[0] == *m));
+    }
+    if ask.period != Period::Three {
+        return None;
+    }
+    let all: Vec<Only> = serde_json::from_str(include_str!("demo/spending-only.json")).expect("the demo's filters");
+    all.into_iter().find(|x| x.lens == ask.lens).map(|x| x.view)
+}
+
 pub const UNSORTED: &str = "Uncategorized";
 
 pub fn moved(views: &mut HashMap<String, Overview>, p: &Purchase, from: &str, to: &str) {

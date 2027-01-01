@@ -129,6 +129,16 @@ impl Client {
         }
     }
 
+    /// Spending's charts.
+    pub fn spending(&self, ask: &crate::explore::Ask) -> Result<(crate::model::Spend, String), Error> {
+        let lens = serde_json::to_string(&ask.lens).unwrap_or_default();
+        let month = ask.month.as_ref().map_or(String::new(), |m| format!("&month={}", encode(m)));
+        match self.read(&format!("spending?period={}{month}&lens={}", ask.period.id(), encode(&lens)), None)? {
+            Read::New(x, tag) => Ok((x, tag)),
+            Read::Same => Err(Error::Trouble("T".into())),
+        }
+    }
+
     pub fn sort(&self, tag: Option<&str>) -> Result<Read<Sort>, Error> {
         self.read("sort", tag)
     }

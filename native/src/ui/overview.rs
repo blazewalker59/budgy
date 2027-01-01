@@ -292,6 +292,8 @@ fn category(s: &State, o: &Overview, r: &CategoryRow, f: Frame) -> El {
         target: r.target,
         none: "–",
         beside: (r.planned_left > 0).then(|| format!("+{} due", dollars(r.planned_left, false))),
+        all: None,
+        on: false,
     };
     against(&x, f).on_press(move |s: &mut State, tx: &mut Tx| s.find_only(lens.clone(), tx))
 }

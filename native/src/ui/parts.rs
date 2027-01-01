@@ -87,6 +87,10 @@ pub struct Against<'a> {
     pub none: &'static str,
     /// Beside its name, where it fits: a bill still to come that isn't in the figure.
     pub beside: Option<String>,
+    /// With a filter on, `now` is its part of this, everyone's.
+    pub all: Option<i64>,
+    /// The filter is on it.
+    pub on: bool,
 }
 
 /// What the columns under it are, at the end of their part's own line. Large text has no columns: each row says it
@@ -102,10 +106,10 @@ pub fn column(name: &'static str, f: Frame) -> El {
 /// One line, standing on its own bar: no rule, no gap. Past its Target the bar is full, with a notch where the Target was.
 pub fn against(x: &Against, f: Frame) -> El {
     let t = f.t;
-    let over = x.target.filter(|to| x.now > *to).map(|to| x.now - to);
+    let over = x.target.filter(|to| x.now > *to && x.all.is_none()).map(|to| x.now - to);
     let now = dollars(x.now, false);
     let now_ink = if over.is_some() { t.over } else { t.muted };
-    let name = row().w(0.0).grow(1.0).min_w(0.0).gap(8.0).center_y().child(mark(x.mark, 20.0)).child(text(x.name.to_string()).font(BODY_BOLD).color(t.ink).wrap().shrink().min_w(0.0)).children(x.beside.clone().map(|b| text(b).font(FINE_BOLD).color(t.planned)));
+    let name = row().w(0.0).grow(1.0).min_w(0.0).gap(8.0).center_y().child(mark(if x.on { (&icons::CHECK, t.accent) } else { x.mark }, 20.0)).child(text(x.name.to_string()).font(BODY_BOLD).color(if x.on { t.accent } else { t.ink }).wrap().shrink().min_w(0.0)).children(x.beside.clone().map(|b| text(b).font(FINE_BOLD).color(t.planned)));
     let target = |font: rune::TextStyle| match x.target {
         Some(to) => figure(format!("{}-target", x.figures), dollars(to, false), font, t.ink, f),
         None => text(x.none).font(SMALL).color(t.muted),
@@ -115,6 +119,7 @@ pub fn against(x: &Against, f: Frame) -> El {
         (Some(to), None) => format!("{}. {} {now} of {}", x.name, x.word, dollars(to, false)),
         (None, _) => format!("{}. {} {now}. {}", x.name, x.word, if x.none == "–" { "No Target" } else { x.none }),
     };
+    let said = x.all.map_or(said.clone(), |all| format!("{said}. Everyone, {}", dollars(all, false)));
     let mut c = col().key(x.key.clone()).role("button").label(said).focusable(true).w_full().min_h(TOUCH).pt(12.0).gap(5.0).justify_end().press_scale(motion::PRESS_ROW);
     c = if f.tight() {
         // The name has a line to itself, and the figures the next, each with its word.
@@ -137,6 +142,13 @@ pub fn against(x: &Against, f: Frame) -> El {
         )
     };
     let to = x.target.filter(|to| *to > 0);
+    if let Some(all) = x.all {
+        // Its part, in front of everyone's, on the way to a mark for the Target.
+        let whole = all.max(x.now).max(to.unwrap_or(0)).max(1) as f32;
+        let part = |key: &'static str, v: i64, ink: Color| el().key(key).absolute(0.0, 0.0).h_full().w_frac((v as f32 / whole).clamp(0.0, 1.0)).fill(ink);
+        let bar = el().w_full().h(4.0).fill(t.border).a11y_hidden().child(part("all", all, t.muted.alpha(0.5))).child(part("fill", x.now, t.accent));
+        return c.child(bar.children(to.map(|to| el().key("notch").absolute_frac(to as f32 / whole, 0.0).ml(-2.0).mt(-2.0).size(2.0, 8.0).fill(t.ink))));
+    }
     let share = to.map_or(0.0, |to| (x.now as f32 / to as f32).clamp(0.0, 1.0));
     let mut bar = el().w_full().h(3.0).fill(t.border).a11y_hidden().child(el().key("fill").absolute(0.0, 0.0).h_full().w_frac(share).fill(if over.is_some() { t.over } else { t.accent }));
     if let (Some(to), Some(_)) = (to, over) {

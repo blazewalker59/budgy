@@ -42,6 +42,8 @@ impl Was {
 pub enum Page {
     Tabs,
     Rules,
+    /// Spending over time.
+    Charts,
     /// One Category, one bill, or the pay, from Plan.
     Category,
     Bill,
@@ -202,6 +204,8 @@ pub struct State {
     pub lens: Lens,
     /// Overview's own.
     pub glance: crate::glance::Glance,
+    /// Spending's charts.
+    pub explore: crate::explore::Explore,
     /// The ones kept; None from a server that doesn't say yet.
     pub lenses: Option<Vec<Saved>>,
     pub order: Order,
@@ -284,6 +288,7 @@ impl State {
             query: TextEdit::new(""),
             lens: Lens::default(),
             glance: Default::default(),
+            explore: Default::default(),
             lenses: None,
             order: Order::Newest,
             ordering: false,

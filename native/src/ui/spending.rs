@@ -146,6 +146,7 @@ fn tools(s: &State, f: Frame) -> El {
         if s.rules.is_some() {
             left = left.child(words("open-rules", "Rules", None, None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)));
         }
+        left = left.child(words("open-charts", "Charts", None, None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.open_charts(tx)));
         let order = words("order", s.order.name(), Some(&icons::ORDER), None, t.accent).label("Sort").a11y_value(s.order.name()).expanded(s.ordering).on_press(order);
         return row().w_full().gap(12.0).justify_between().child(left).child(order);
     }
@@ -160,7 +161,8 @@ fn tools(s: &State, f: Frame) -> El {
         .child(chips)
         .children((n > 0).then_some(total))
         .child(small("order", "Sort", &icons::ORDER).a11y_value(s.order.name()).expanded(s.ordering).on_press(order))
-        .children(s.rules.is_some().then(|| small("open-rules", "Rules", &icons::RULE).mr(-9.0).on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx))))
+        // Rules is there with no filter on; what these come to over time is what's asked of a filter.
+        .child(small("open-charts", "Charts", &icons::CHARTS).mr(-9.0).on_press(|s: &mut State, tx: &mut Tx| s.open_charts(tx)))
 }
 
 /// The orders to choose from, under their button.
@@ -228,20 +230,22 @@ pub fn line(s: &State, p: &Purchase, said: Said, dated: bool, sum: Option<i64>, 
         dollars(p.amount, true),
         if new { "to categorize" } else { &p.category },
         day(&p.date),
-        p.note.as_ref().map_or(String::new(), |n| format!(", {n}")),
+        p.note.as_ref().map_or(String::new(), |n| format!(", {n}")) + if p.planned { ", a planned bill" } else if p.moved.is_some() { ", moved by hand" } else { "" },
         sum.map_or(String::new(), |x| format!(". {} that day", dollars(x, true))),
     );
     let ink = if new && !said.category { t.accent } else { t.muted };
     let money = text(dollars(p.amount, true)).font(BODY).color(if p.amount < 0 { t.accent } else { t.ink });
     let glyph = (!said.category && !new).then(|| mark(glyphs::mark(s, &p.category, &t), 20.0));
     let mut r = row().role("button").label(aloud).focusable(true).w_full().h(line_h(s, p, said, f)).px(EDGE).gap(8.0).center_y().press_fill(t.sunken).on_press(move |s: &mut State, tx: &mut Tx| s.open_sheet(&id, tx));
+    // Why it's where it is: a planned bill, or put there by hand.
+    let why = if p.planned { Some((&icons::BILL, t.planned)) } else if p.moved.is_some() && !new { Some((&icons::ARROW, t.muted)) } else { None }.map(|(g, ink)| icon(g, 14.0).color(ink));
     let mut from = EDGE;
     if f.tight() {
         // Large text, or the smallest phone: the day goes with the rest, under the name.
         let when = short_day(&p.date, &s.today);
         after = [if f.narrow() { dollars(p.amount, true) } else { String::new() }, when, after, note.unwrap_or_default()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
         let names = col().w(0.0).grow(1.0).min_w(0.0).gap(2.0).child(text(name).font(BODY_BOLD).color(t.ink).truncate()).child(text(after).font(SMALL).color(ink).truncate());
-        r = r.children(glyph).child(names).children((!f.narrow()).then_some(money));
+        r = r.children(glyph).child(names).children(why).children((!f.narrow()).then_some(money));
     } else {
         let day = if dated {
             text(short_day(&p.date, &s.today)).font(SMALL_BOLD).color(t.ink)
@@ -255,7 +259,7 @@ pub fn line(s: &State, p: &Purchase, said: Said, dated: bool, sum: Option<i64>, 
         let first = row().w_full().gap(8.0).items_baseline();
         let first = if new { first.child(name.shrink().min_w(0.0)).child(after_it) } else { first.child(name.max_w_frac(if after.is_empty() { 1.0 } else { 0.74 })).child(after_it.truncate().w(0.0).grow(1.0).min_w(0.0)) };
         let names = col().w(0.0).grow(1.0).min_w(0.0).gap(1.0).child(first).children(note.map(|n| text(n).font(SMALL).color(t.muted).truncate()));
-        r = r.child(row().w(DATE - 8.0).child(day)).children(glyph).child(names).child(money);
+        r = r.child(row().w(DATE - 8.0).child(day)).children(glyph).child(names).children(why).child(money);
         if !dated {
             from += DATE;
         }

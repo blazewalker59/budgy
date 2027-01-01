@@ -1,11 +1,12 @@
 //! A purchase, up close: tap a Category and it's there.
 
-use rune::{Color, Drag, El, EnterKeyHint, Phase, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el, row, text, text_input};
+use rune::{Color, Drag, El, EnterKeyHint, Phase, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el, icon, row, text, text_input};
 
 use super::theme::{motion, shape, *};
-use super::{Frame, TOUCH, tiles};
+use super::{Frame, TOUCH, icons, tiles};
 use super::parts::boxed;
 use crate::demo::UNSORTED;
+use crate::lens::Filter;
 use crate::model::{day_title, dollars};
 use crate::state::State;
 
@@ -39,15 +40,14 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
                 .w(0.0)
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(3.0)
-                .child(text(p.store.clone()).role("heading").font(HEAD).color(t.ink).wrap())
-                .child(text(format!("{} · {}", day_title(&p.date, &s.purchases.today), p.account)).font(SMALL).color(t.muted)),
+                .child(like("sheet-store", p.store.clone(), HEAD, t.ink, Filter::Store(p.store.clone()), f))
+                .child(text(day_title(&p.date, &s.purchases.today)).font(SMALL).color(t.muted)),
         )
-        .child(if sheet.closing.is_some() {
+        .child(row().h(TOUCH).center_y().child(if sheet.closing.is_some() {
             text(dollars(p.amount, true)).font(HEAD).color(t.ink).opacity(0.0).a11y_hidden()
         } else {
             text(dollars(p.amount, true)).font(HEAD).color(t.ink).matched(format!("money-{}", p.id))
-        });
+        }));
     let now = (p.category != UNSORTED).then_some(p.category.as_str());
     // Where it is, then where it could go.
     let mut names = first(&sheet.from, &p.suggest);
@@ -86,7 +86,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
     let note = boxed(note, f);
     let mut inside = col().w_full().gap(18.0).px(20.0).child(head).child(note);
     if !sheet.writing {
-        inside = inside.child(col().w_full().gap(12.0).child(text(ask).font(SMALL_BOLD).color(t.muted)).child(grid)).child(row().w_full().mt(-10.0).child(more));
+        inside = inside.child(col().w_full().gap(12.0).child(text(ask).font(SMALL_BOLD).color(t.muted)).child(grid)).child(row().w_full().mt(-10.0).gap(16.0).justify_between().child(more).child(like("sheet-account", p.account.clone(), WORDS, t.accent, Filter::Account(p.account.clone()), f)));
     }
     // As tall as it needs to be, up to most of the screen; past that it scrolls.
     let body = col()
@@ -140,6 +140,24 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .on_press(|s: &mut State, tx: &mut Tx| s.close_sheet(tx))
         .focusable(false);
     Some([scrim, panel])
+}
+
+/// The purchase's Store or Account, and the way to all the others like it.
+fn like(key: &'static str, name: String, font: TextStyle, ink: Color, to: Filter, f: Frame) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(format!("All from {name}"))
+        .focusable(true)
+        .min_h(TOUCH)
+        .min_w(0.0)
+        .shrink()
+        .gap(5.0)
+        .center_y()
+        .press_scale(motion::PRESS_WORDS)
+        .child(text(name).font(font).color(ink).wrap().shrink().min_w(0.0))
+        .child(icon(&icons::RIGHT, 16.0).color(f.t.accent))
+        .on_press(move |s: &mut State, tx: &mut Tx| s.more_like(to.clone(), tx))
 }
 
 /// The Categories shown first: where it was when it was opened, then the suggested, each once.

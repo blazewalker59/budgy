@@ -7,10 +7,12 @@ import { writeFileSync } from 'node:fs'
 import type { MoneyIn } from '@/lib/model/moneyIn'
 import type { AccountKind, Ledger, Txn } from '@/lib/model/types'
 import {
+  PERIODS,
   overviewView,
   purchasesView,
   rulesView,
   sortView,
+  spendingView,
 } from '@/lib/api/views'
 import { accountsView } from '@/lib/api/accountsView'
 import { planView } from '@/lib/api/planView'
@@ -127,6 +129,11 @@ function household(h: Shape) {
       overviewView(book, { month, owners }),
       overviewView(book, { month, owners, lens: { people: ['Sam'] } }),
     ]),
+    spending: [
+      ...PERIODS.map((period) => spendingView(book, { lens: {}, period })),
+      spendingView(book, { lens: { flags: ['refunds'] }, period: '12' }),
+      spendingView(book, { lens: { q: 'zzz' }, period: 'month' }),
+    ],
     sort: sortView(book),
     rules: rulesView(book),
     plan: planView(book),

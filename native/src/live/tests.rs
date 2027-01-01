@@ -524,6 +524,7 @@ fn shapes_of_every_household_decode() {
         for o in h["overviews"].as_array().unwrap() {
             let _: Overview = from_value(o.clone()).unwrap_or_else(|e| panic!("{} overview {}: {e}", h["name"], o["month"]));
         }
+        let _: Vec<crate::model::Spend> = read(h, "spending");
         let (_, _, _, _): (Sort, Rules, Plan, Accounts) = (read(h, "sort"), read(h, "rules"), read(h, "plan"), read(h, "accounts"));
         let _: Purchases = read(h, "purchases");
         let _: Vec<crate::lens::Saved> = from_value(h["lenses"]["lenses"].clone()).unwrap();
@@ -626,4 +627,26 @@ fn what_is_missing_comes_when_it_can_and_what_was_there_stays() {
     assert!(s.live.asked.iter().any(|j| matches!(j, Job::Budget { tag, .. } if tag.is_empty())));
     s.hear(Answer::Budget(epoch, Ok(Some(Box::new(copy(&b))))), &mut Tx::at(3.0));
     assert!(s.live.missing.is_empty() && s.live.again.is_none());
+}
+
+#[test]
+fn the_charts_are_asked_for_once_and_their_trouble_is_theirs() {
+    let (mut s, _) = ready();
+    let whole = crate::demo::spend(&State::demo().exploring()).unwrap();
+    s.open_charts(&mut Tx::at(1.0));
+    let take = |s: &mut State| s.live.asked.iter().position(|j| matches!(j, Job::Explore(_))).map(|i| s.live.asked.remove(i));
+    let Some(Job::Explore(ask)) = take(&mut s) else { panic!("not asked") };
+    s.live_poll(&mut Tx::at(1.1));
+    assert!(take(&mut s).is_none(), "twice");
+    s.hear(Answer::Explore(ask.clone(), Err(Error::Trouble("S500".into()))), &mut Tx::at(1.2));
+    assert!(s.unexplored() == Some("SP-S500") && !s.live.offline && s.live.fails == 0);
+    assert!(take(&mut s).is_none(), "over and over");
+    s.try_again(&mut Tx::at(1.3));
+    s.live.reading = false;
+    s.live.next = 9.0;
+    s.live_poll(&mut Tx::at(1.4));
+    let Some(Job::Explore(ask)) = take(&mut s) else { panic!("not asked again") };
+    let tag = s.live.tag.clone();
+    s.hear(Answer::Explore(ask, Ok(Box::new((whole, tag)))), &mut Tx::at(1.5));
+    assert!(s.spend().unwrap().1 && s.unexplored().is_none() && take(&mut s).is_none());
 }

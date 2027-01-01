@@ -141,6 +141,8 @@ pub enum Job {
     Month(String),
     /// A month with Overview's filter on.
     Glance(Box<crate::lens::Lens>, String),
+    /// Spending's charts.
+    Explore(Box<crate::explore::Ask>),
     House(Ask),
 }
 
@@ -150,6 +152,7 @@ pub enum Answer {
     Saved(Save, Result<Box<Changed>, Error>),
     Budget(u64, Result<Option<Box<Budget>>, Error>),
     Month(String, Result<Box<(Overview, String)>, Error>),
+    Explore(Box<crate::explore::Ask>, Result<Box<(crate::model::Spend, String)>, Error>),
     Glance(Box<crate::lens::Lens>, String, Result<Box<(Overview, String)>, Error>),
     House(Ask, Result<Told, Error>),
 }
@@ -165,6 +168,8 @@ pub enum Part {
     Plan,
     Accounts,
     Filters,
+    /// Its charts.
+    Spending,
 }
 
 impl Part {
@@ -179,6 +184,7 @@ impl Part {
             Part::Plan => "PL",
             Part::Accounts => "AC",
             Part::Filters => "FI",
+            Part::Spending => "SP",
         };
         match e {
             Error::Trouble(why) => format!("{part}-{why}"),
@@ -264,6 +270,10 @@ impl Job {
             Job::Glance(lens, m) => {
                 let r = c.glance(&m, &lens).map(Box::new);
                 Answer::Glance(lens, m, r)
+            }
+            Job::Explore(ask) => {
+                let r = c.spending(&ask).map(Box::new);
+                Answer::Explore(ask, r)
             }
             Job::Month(m) => {
                 let r = match c.overview(Some(&m), None) {
@@ -546,6 +556,14 @@ impl State {
         if now < self.live.next {
             tx.wake_at(self.live.next);
             if self.live.fails == 0
+                && let Some(job) = self.next_explore(now)
+            {
+                if let Job::Explore(ask) = &job {
+                    self.explore.asked = Some((**ask).clone());
+                }
+                self.ask(job);
+            }
+            if self.live.fails == 0
                 && self.loaded
                 && let Some(job) = self.next_glance()
             {
@@ -591,6 +609,22 @@ impl State {
                         }
                         self.keep_views();
                     }
+                    Err(e) => self.failed(e, tx),
+                }
+            }
+            Answer::Explore(ask, r) => {
+                self.explore.asked = None;
+                match r {
+                    Ok(got) => {
+                        let (x, tag) = *got;
+                        if tag != self.live.tag {
+                            self.sooner(tx);
+                        }
+                        self.explored(*ask, tag, x);
+                        tx.animated();
+                    }
+                    // Only the charts: the rest of Budgy is as it was.
+                    Err(e @ Error::Trouble(_)) => self.explore.trouble = Some((Part::Spending.code(&e), tx.clock() + AGAIN)),
                     Err(e) => self.failed(e, tx),
                 }
             }
@@ -647,6 +681,7 @@ impl State {
     /// Someone's asked for it.
     pub fn try_again(&mut self, tx: &mut Tx) {
         self.soon(tx);
+        self.explore.trouble = None;
         tx.haptic(rune::Haptic::Selection);
         self.live_poll(tx);
     }

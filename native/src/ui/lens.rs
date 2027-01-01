@@ -44,6 +44,7 @@ pub fn chips(s: &State, on: Vec<Filter>, said: String, month: bool, f: Frame) ->
             s.query = TextEdit::new("");
             s.relist();
             tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
+            s.look_again(tx);
         }));
     }
     for x in on {
@@ -217,6 +218,10 @@ pub fn foot(s: &State, form: &Form, f: Frame) -> Option<El> {
     if l.month {
         let m = s.months.get(s.at).map_or(String::new(), |m| month_title(m, &s.today));
         return Some(main_action("show-lens", format!("Show {m}"), true, false, f).on_press(done));
+    }
+    // Over the charts, the filter shows there, for their own months.
+    if *s.nav.top() == crate::state::Page::Charts {
+        return Some(main_action("show-lens", "Done", true, false, f).on_press(done));
     }
     let n = s.found().0;
     let show = match n {

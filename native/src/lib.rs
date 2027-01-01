@@ -6,6 +6,7 @@ mod api;
 pub mod auth_sheet;
 pub mod connect;
 pub mod demo;
+pub mod explore;
 pub mod glance;
 mod house;
 pub mod banks;

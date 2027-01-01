@@ -258,6 +258,15 @@ save(
     overviewView(book, { month, owners }),
   ),
 )
+/** Overview with one person's filter on. */
+save(
+  'people.json',
+  ['Sam', 'Riley'].flatMap((person) =>
+    monthRange('2026-12', 6).map((month) =>
+      overviewView(book, { month, owners, lens: { people: [person] } }),
+    ),
+  ),
+)
 save(
   'purchases.json',
   purchasesView(book, {

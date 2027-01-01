@@ -9,6 +9,7 @@ pub mod icons;
 pub mod lens;
 pub mod chart;
 pub mod forms;
+pub mod glyphs;
 pub mod overview;
 pub mod parts;
 pub mod plan;
@@ -48,6 +49,11 @@ impl Frame {
     /// A small phone with large text: what sits side by side elsewhere doesn't fit.
     pub fn narrow(&self) -> bool {
         self.width < 300.0
+    }
+
+    /// Columns of figures don't fit beside a name: a row puts them under it. The smallest phone, and larger text.
+    pub fn tight(&self) -> bool {
+        self.width < 350.0
     }
 
     /// Room at a list's end, so its last row clears the tabs.
@@ -110,6 +116,7 @@ pub fn always(d: &Filed, ink: Color, done: Color) -> El {
         .label(words.clone())
         .focusable(true)
         .press_scale(motion::PRESS_ROW)
+        .child(icon(&icons::RULE, 17.0).color(ink))
         .child(text(words).font(SMALL).color(ink).wrap().w(0.0).grow(1.0).min_w(0.0))
         .on_press(|s: &mut State, tx: &mut Tx| s.always(tx))
 }
@@ -157,7 +164,7 @@ fn asked(s: &State, f: Frame) -> Option<El> {
 /// What was just changed, and Undo.
 fn done(key: &'static str, words: String, press: fn(&mut State, &mut Tx), f: Frame) -> El {
     let t = f.t;
-    let undo = row().key(key).role("button").label("Undo").focusable(true).h(TOUCH).px(12.0).center().child(text("Undo").font(BODY_BOLD).color(t.background));
+    let undo = parts::words(key, "Undo", Some(&icons::UNDO), None, t.background).px(12.0);
     let bar = row()
         .key("done-bar")
         .role("status")
@@ -228,7 +235,7 @@ fn undo(s: &State, f: Frame) -> Option<El> {
         return Some(done("undo-edit", e.words.clone(), |s: &mut State, tx: &mut Tx| s.undo_edit(tx), f));
     }
     let d = s.filed.as_ref().filter(|_| s.categorized_here().is_none())?;
-    let undo = row().key("undo").role("button").label("Undo").focusable(true).h(TOUCH).px(12.0).center().child(text("Undo").font(BODY_BOLD).color(t.background));
+    let undo = parts::words("undo", "Undo", Some(&icons::UNDO), None, t.background).px(12.0);
     let said = row()
         .w_full()
         .center_y()

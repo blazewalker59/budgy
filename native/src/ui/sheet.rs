@@ -4,6 +4,7 @@ use rune::{Color, Drag, El, EnterKeyHint, Phase, ScrollSpec, Spring, TextStyle, 
 
 use super::theme::{motion, shape, *};
 use super::{Frame, TOUCH, tiles};
+use super::parts::boxed;
 use crate::demo::UNSORTED;
 use crate::model::{day_title, dollars};
 use crate::state::State;
@@ -60,20 +61,11 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         move |s: &mut State, tx: &mut Tx| s.move_one(&id, &name, tx)
     });
     let ask = if p.category == UNSORTED { "Choose a Category" } else { "Category" };
-    let more = row()
-        .key("sheet-more")
-        .role("button")
-        .label(if sheet.every { "Fewer" } else { "More" })
-        .focusable(true)
-        .w_full()
-        .h(TOUCH)
-        .center()
-        .child(text(if sheet.every { "Fewer" } else { "More" }).font(BODY_BOLD).color(t.accent))
-        .on_press(|s: &mut State| {
-            if let Some(sheet) = &mut s.sheet {
-                sheet.every = !sheet.every;
-            }
-        });
+    let more = tiles::more("sheet-more", sheet.every, f).on_press(|s: &mut State| {
+        if let Some(sheet) = &mut s.sheet {
+            sheet.every = !sheet.every;
+        }
+    });
     let note = text_input(&sheet.note, TextStyle::new(16.0, 500.0))
         .key("note")
         .label("Note")
@@ -86,17 +78,16 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .h(TOUCH)
         .px(14.0)
         .py(12.0)
-        .radius(shape::SEARCH)
-        .fill(t.sunken)
         .on_edit(|s: &mut State| match &mut s.sheet {
             Some(sheet) => &mut sheet.note,
             None => &mut s.query,
         })
         .on_focus_change(|s: &mut State, on, tx: &mut Tx| s.writing(on, tx))
         .on_submit(|_: &mut State, tx: &mut Tx| tx.blur());
+    let note = boxed(note, f);
     let mut inside = col().w_full().gap(18.0).px(20.0).child(head).child(note);
     if !sheet.writing {
-        inside = inside.child(col().w_full().gap(10.0).child(text(ask).font(SMALL).color(t.muted)).child(grid)).child(more);
+        inside = inside.child(col().w_full().gap(12.0).child(text(ask).font(SMALL_BOLD).color(t.muted)).child(grid)).child(row().w_full().mt(-10.0).child(more));
     }
     // As tall as it needs to be, up to most of the screen; past that it scrolls.
     let body = col()

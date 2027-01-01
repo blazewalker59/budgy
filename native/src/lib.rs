@@ -70,6 +70,7 @@ pub fn build() -> App<State> {
         families: ("Figtree", "ui-monospace"),
         ..AppSpec::new("Budgy", (390.0, 844.0), first, ui::view)
     })
+    .on_open_url(|s: &mut State, url: &str, tx: &mut Tx| s.open_link(url, tx))
 }
 
 pub fn run() {

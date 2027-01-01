@@ -4,21 +4,20 @@ use std::borrow::Cow;
 
 use rune::{El, KeyboardDismissMode, ScrollSpec, TextEdit, Transition, Tx, col, el, icon, row, text, text_input};
 
-use super::parts::thing;
+use super::parts::{boxed, even_row, thing, tool, words};
 use super::theme::space::EDGE;
-use super::theme::{motion, shape, *};
-use super::{Frame, TOUCH, icons};
+use super::theme::{rule, shape, *};
+use super::{Frame, TOUCH, glyphs, icons};
 use crate::demo::UNSORTED;
 use crate::model::{Purchase, day, day_title, dollars};
 use crate::state::{Line, Order, State};
 
-const ROW: f32 = 64.0;
-const DAY: f32 = 48.0;
+const DAY: f32 = 54.0;
 /// About a screenful of lines.
 const SHORT: usize = 14;
 
 pub fn view(s: &State, f: Frame) -> El {
-    let t = f.t;
+    let (t, each) = (f.t, even_row(f));
     let list = if s.lines.is_empty() {
         col().w_full().pt(80.0).center().child(text("Nothing found").font(BODY).color(t.muted))
     } else {
@@ -33,25 +32,22 @@ pub fn view(s: &State, f: Frame) -> El {
             .growth(rune::GrowthSpec::default())
             .virtual_rows(
                 count,
-                ROW,
+                each,
                 |s: &State, i| match s.lines.get(i) {
-                    Some(Line::Day(d)) => Cow::Owned(format!("day-{d}")),
+                    Some(Line::Day(d, _)) => Cow::Owned(format!("day-{d}")),
                     Some(Line::Purchase(p)) => Cow::Owned(format!("buy-{}", s.purchases.items[*p].id)),
                     None => Cow::Borrowed(""),
                 },
                 move |s: &State, i| match s.lines.get(i) {
-                    Some(Line::Day(d)) => row()
-                        .w_full()
-                        .h(DAY)
-                        .px(EDGE)
-                        .pb(6.0)
-                        .items_end()
-                        .child(text(day_title(d, &s.purchases.today)).role("heading").font(SMALL).color(t.muted)),
-                    Some(Line::Purchase(p)) => purchase(&s.purchases.items[*p], !s.order.by_day(), f),
+                    Some(Line::Day(d, sum)) => day_line(d, *sum, s, f),
+                    Some(Line::Purchase(p)) => {
+                        let last = matches!(s.lines.get(i + 1), None | Some(Line::Day(..)));
+                        purchase(s, &s.purchases.items[*p], !s.order.by_day(), last, f)
+                    }
                     None => el(),
                 },
             )
-            .virtual_row_heights(move |s: &State, i| if matches!(s.lines.get(i), Some(Line::Day(_))) { DAY } else { ROW })
+            .virtual_row_heights(move |s: &State, i| if matches!(s.lines.get(i), Some(Line::Day(..))) { DAY } else { each })
             .virtual_rows_version(s.lines_rev)
     };
     let feed = col()
@@ -70,35 +66,19 @@ pub fn view(s: &State, f: Frame) -> El {
     if f.narrow() {
         tools = tools.flex_wrap();
     }
-    let quiet = |key: &'static str, name: &'static str| row().key(key).role("button").label(name).focusable(true).h(TOUCH).gap(6.0).center_y().press_scale(motion::PRESS_PILL);
-    let mut left = row().gap(20.0).child(quiet("filter", "Filter").child(icon(&icons::FILTER, 18.0).color(t.accent)).child(text("Filter").font(BODY_BOLD).color(t.accent)).on_press(|s: &mut State, tx: &mut Tx| {
+    let mut left = row().gap(14.0).child(tool("filter", "Filter", Some(&icons::FILTER), f).on_press(|s: &mut State, tx: &mut Tx| {
         tx.blur();
         s.lens_form();
     }));
     // Where what's categorized by itself is looked after.
     if s.rules.is_some() {
-        left = left.child(quiet("open-rules", "Rules").child(text("Rules").font(BODY_BOLD).color(t.accent)).on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)));
+        left = left.child(words("open-rules", "Rules", None, None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)));
     }
     tools = tools.child(left);
-    tools = tools.child(
-        row()
-            .key("order")
-            .role("button")
-            .label("Sort")
-            .a11y_value(s.order.name())
-            .expanded(s.ordering)
-            .focusable(true)
-            .h(TOUCH)
-            .gap(6.0)
-            .center_y()
-            .press_scale(motion::PRESS_PILL)
-            .child(icon(&icons::ORDER, 18.0).color(t.accent))
-            .child(text(s.order.name()).font(BODY_BOLD).color(t.accent))
-            .on_press(|s: &mut State, tx: &mut Tx| {
-                s.ordering = !s.ordering;
-                tx.blur();
-            }),
-    );
+    tools = tools.child(words("order", s.order.name(), Some(&icons::ORDER), None, t.accent).label("Sort").a11y_value(s.order.name()).expanded(s.ordering).on_press(|s: &mut State, tx: &mut Tx| {
+        s.ordering = !s.ordering;
+        tx.blur();
+    }));
     let head = head.child(tools);
     col().key("spending").w_full().h_full().child(head).children(super::lens::chips(s, f)).children(super::lens::found(s, f)).child(feed).children(orders(s, f))
 }
@@ -168,8 +148,6 @@ fn search(s: &State, f: Frame) -> El {
         .pl(44.0)
         .pr(TOUCH)
         .py(11.0)
-        .radius(shape::SEARCH)
-        .fill(t.sunken)
         .on_edit(|s: &mut State| &mut s.query)
         .on_input_change(|s: &mut State, tx: &mut Tx| {
             s.relist();
@@ -179,7 +157,7 @@ fn search(s: &State, f: Frame) -> El {
     let mut r = el()
         .w_full()
         .h(TOUCH)
-        .child(field)
+        .child(boxed(field, f))
         .child(el().absolute(14.0, 12.0).size(20.0, 20.0).inert().child(icon(&icons::SEARCH, 20.0).color(t.muted)));
     if !s.query.text.is_empty() {
         r = r.child(
@@ -200,22 +178,44 @@ fn search(s: &State, f: Frame) -> El {
     r
 }
 
-fn purchase(p: &Purchase, dated: bool, f: Frame) -> El {
+/// A day, and what it came to, over the line its purchases hang from.
+fn day_line(d: &str, sum: i64, s: &State, f: Frame) -> El {
+    let t = f.t;
+    // Large text has room for the date, not for the day's name too.
+    let name = if f.narrow() { day(d) } else { day_title(d, &s.purchases.today) };
+    let on = row()
+        .w_full()
+        .h_full()
+        .a11y_hidden()
+        .pb(8.0)
+        .gap(12.0)
+        .items_end()
+        .justify_between()
+        .border_sides([0.0, 0.0, rule::DAY, 0.0], t.ink)
+        .child(text(name.clone()).font(SMALL_BOLD).color(t.muted).truncate().shrink().min_w(0.0))
+        .child(text(dollars(sum, true)).font(SMALL_BOLD).color(t.muted));
+    row().role("heading").label(format!("{name}, {}", dollars(sum, true))).w_full().h(DAY).px(EDGE).child(on)
+}
+
+fn purchase(s: &State, p: &Purchase, dated: bool, last: bool, f: Frame) -> El {
     let t = f.t;
     let id = p.id.clone();
     let new = p.category == UNSORTED;
     // One with no Category yet asks for it.
     let (place, ink) = if new { ("Choose a Category".to_string(), t.accent) } else { (p.category.clone(), t.muted) };
     // Out of its day, it says which.
-    let place = if dated { format!("{} · {place}", day(&p.date)) } else { place };
+    let place = if dated { format!("{place} · {}", day(&p.date)) } else { place };
     let under = match &p.note {
         Some(n) => format!("{place} · {n}"),
         None => place,
     };
     let said = format!("{}, {}, {}", p.store, dollars(p.amount, true), if new { "to categorize" } else { &p.category });
-    thing(Thing::Purchase, p.store.clone())
+    let r = thing(Thing::Purchase, p.store.clone())
+        .mark((!new).then(|| glyphs::mark(s, &p.category, &t)))
         .under(under, ink)
         .amount(dollars(p.amount, true), if p.amount < 0 { t.accent } else { t.ink }, f)
         .build(None, said, f)
-        .on_press(move |s: &mut State, tx: &mut Tx| s.open_sheet(&id, tx))
+        .on_press(move |s: &mut State, tx: &mut Tx| s.open_sheet(&id, tx));
+    // The line stops at the screen's sides; the light under a finger doesn't.
+    if last { r } else { r.child(el().pin(Some(EDGE), None, Some(EDGE), Some(0.0)).h(rule::ROW).fill(t.border).inert()) }
 }

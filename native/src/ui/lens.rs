@@ -3,7 +3,7 @@
 use rune::{El, InputMode, TextEdit, Tx, col, icon, row, text, text_input};
 
 use super::forms::{field, head};
-use super::parts::{action, answer, danger, main_action};
+use super::parts::{action, answer, boxed, danger, main_action, now as here, pairs, tick};
 use super::theme::{motion, shape, *};
 use super::{Frame, TOUCH, icons};
 use crate::demo::UNSORTED;
@@ -37,12 +37,12 @@ pub fn chips(s: &State, f: Frame) -> Option<El> {
                 .radius(shape::PILL)
                 .fill(t.accent_soft)
                 .press_scale(motion::PRESS_PILL)
-                .child(text(words).font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0))
+                .child(text(words).font(WORDS).color(t.accent).truncate().shrink().min_w(0.0))
                 .child(icon(&icons::CROSS, 16.0).color(t.accent))
                 .on_press(move |s: &mut State, tx: &mut Tx| s.filter(x.clone(), tx)),
         );
     }
-    Some(row().key("chips").w_full().h(TOUCH).child(r).scroll_x())
+    Some(row().key("chips").w_full().mt(4.0).h(TOUCH).child(r).scroll_x())
 }
 
 /// How many there are, and what they come to.
@@ -60,19 +60,17 @@ fn lens_of(form: &mut Form) -> Option<&mut LensForm> {
 }
 
 fn group(key: &str, name: &str, all: impl IntoIterator<Item = Filter>, s: &State, f: Frame) -> El {
-    let t = f.t;
-    let mut r = row().w_full().gap(8.0).flex_wrap();
-    for x in all {
+    let all = all.into_iter().map(|x| {
         let (on, words) = (s.lens.has(&x), x.words(&s.today));
-        let (ground, ink) = if on { (t.accent, t.on_accent) } else { (t.sunken, t.ink) };
-        r = r.child(answer(format!("{key}-{words}"), &words, ground, ink, 16.0).max_w(f.width - 2.0 * space::EDGE).role("checkbox").checked(on).on_press(move |s: &mut State, tx: &mut Tx| s.filter(x.clone(), tx)));
-    }
-    col().key(format!("filter-{key}")).role("group").label(name.to_string()).w_full().gap(8.0).child(text(name.to_string()).font(SMALL).color(t.muted)).child(r)
+        tick(format!("{key}-{words}"), &words, on, f).on_press(move |s: &mut State, tx: &mut Tx| s.filter(x.clone(), tx))
+    });
+    let all = pairs(all.collect(), 12.0, f);
+    col().key(format!("filter-{key}")).role("group").label(name.to_string()).w_full().gap(4.0).child(text(name.to_string()).font(SMALL_BOLD).color(f.t.muted)).child(all)
 }
 
 fn amount(key: &'static str, hint: &'static str, now: &TextEdit, edit: fn(&mut LensForm) -> &mut TextEdit, f: Frame) -> El {
     let t = f.t;
-    text_input(now, TYPED)
+    let input = text_input(now, TYPED)
         .key(key)
         .label(hint)
         .single_line()
@@ -86,14 +84,13 @@ fn amount(key: &'static str, hint: &'static str, now: &TextEdit, edit: fn(&mut L
         .h(50.0)
         .px(16.0)
         .py(14.0)
-        .radius(shape::FIELD)
-        .fill(t.sunken)
         .on_edit(move |s: &mut State| match s.form.as_mut().and_then(lens_of) {
             Some(l) => edit(l),
             None => &mut s.query,
         })
         .on_input_change(|s: &mut State, tx: &mut Tx| s.read_amounts(tx))
-        .on_submit(|_: &mut State, tx: &mut Tx| tx.blur())
+        .on_submit(|_: &mut State, tx: &mut Tx| tx.blur());
+    boxed(input, f)
 }
 
 /// Which of a long list to offer: the most used, and any that's on.
@@ -129,14 +126,13 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
         let mut r = row().w_full().gap(8.0).flex_wrap();
         for x in all {
             let (on, lens) = (x.is.lens == now, x.is.lens.clone());
-            let (ground, ink) = if on { (t.accent, t.on_accent) } else { (t.accent_soft, t.accent) };
-            r = r.child(answer(format!("kept-{}", x.is.name), &x.is.name, ground, ink, 16.0).max_w(f.width - 2.0 * space::EDGE).checked(on).on_press(move |s: &mut State, tx: &mut Tx| {
+            r = r.child(answer(format!("kept-{}", x.is.name), &x.is.name, on.then_some(t.accent), 15.0, f).max_w(f.width - 2.0 * space::EDGE).checked(on).on_press(move |s: &mut State, tx: &mut Tx| {
                 s.use_lens(lens.clone(), tx);
                 s.lens_form();
                 tx.haptic(rune::Haptic::Selection);
             }));
         }
-        c = c.child(col().w_full().gap(8.0).child(text("Kept").font(SMALL).color(t.muted)).child(r));
+        c = c.child(col().w_full().gap(8.0).child(text("Kept").font(SMALL_BOLD).color(t.muted)).child(r));
     }
     c = c.child(group("when", "When", spans(&s.today).into_iter().map(|(_, a, b)| Filter::When(a, b)), s, f));
     let mut people: Vec<String> = s.accounts.iter().flat_map(|a| a.owners.clone()).collect();
@@ -150,7 +146,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
     }
     c = c.child(group("only", "Only", Flag::ALL.map(Filter::Flag), s, f)).child(group("tag", "Tag", [Tag::Need, Tag::Nice, Tag::Fluff].map(Filter::Tag), s, f));
     c = c.child(
-        col().w_full().gap(8.0).child(text("Amount").font(SMALL).color(t.muted)).child(
+        col().w_full().gap(8.0).child(text("Amount").font(SMALL_BOLD).color(t.muted)).child(
             row().w_full().gap(8.0).child(amount("least", "At least", &l.min, |l| &mut l.min, f)).child(amount("most", "At most", &l.max, |l| &mut l.max, f)),
         ),
     );
@@ -175,7 +171,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
     c = c.child(group("category", "Category", few(categories, &s.lens.categories, l.every, 8).into_iter().map(Filter::Category), s, f));
     c = c.child(group("account", "Account", few(accounts, &s.lens.accounts, l.every, 6).into_iter().map(Filter::Account), s, f));
     if more {
-        c = c.child(action("lens-more", if l.every { "Fewer" } else { "More" }, f).on_press(|s: &mut State| {
+        c = c.child(super::tiles::more("lens-more", l.every, f).on_press(|s: &mut State| {
             if let Some(l) = s.form.as_mut().and_then(lens_of) {
                 l.every = !l.every;
             }
@@ -187,7 +183,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
                 let id = x.id.clone();
                 danger("forget-lens", format!("Forget {}", x.is.name), f).on_press(move |s: &mut State, tx: &mut Tx| s.forget_lens(&id, tx))
             }
-            None => action("keep-lens", "Keep these filters", f).on_press(|s: &mut State| {
+            None => here("keep-lens", "Keep these filters", f).on_press(|s: &mut State| {
                 if let Some(l) = s.form.as_mut().and_then(lens_of) {
                     l.naming = true;
                 }

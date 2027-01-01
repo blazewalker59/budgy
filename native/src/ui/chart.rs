@@ -1,11 +1,14 @@
 //! Months as bars, side by side: a finger along them picks one.
 
-use rune::{Color, Drag, El, Phase, Shape, Tx, canvas, col, el, row};
+use rune::{Color, Drag, El, Phase, Shape, Tx, canvas, col, el, row, text};
 
 use super::Frame;
+use super::theme::*;
 use crate::state::State;
 
 pub struct Bar {
+    /// The month it's for, "2026-12"; its letter goes under it.
+    pub month: String,
     /// From the bottom up, each in its own colour.
     pub parts: Vec<(i64, Color)>,
 }
@@ -16,8 +19,12 @@ pub fn bars(key: &str, label: String, all: Vec<Bar>, line: Option<(i64, Color)>,
     let size = |b: &Bar| b.parts.iter().map(|p| p.0.max(0)).sum::<i64>();
     let most = all.iter().map(size).chain(line.map(|l| l.0)).max().unwrap_or(0).max(1) as f32;
     let gap = if n > 14 { 3.0 } else { 6.0 };
+    let mut letters = row().w_full().h(22.0).gap(gap).items_end().a11y_hidden();
     let mut r = row().w_full().h_full().gap(gap).items_end();
     for (i, b) in all.into_iter().enumerate() {
+        let letter = b.month.get(5..7).and_then(|m| m.parse::<usize>().ok()).and_then(|m| "JFMAMJJASOND".get(m.checked_sub(1)?..m)).unwrap_or("");
+        let here = i == picked;
+        letters = letters.child(row().w(0.0).grow(1.0).justify_center().child(text(letter).font(if here { FINE_BOLD } else { FINE }).color(if here { f.t.accent } else { f.t.muted })));
         let mut c = col().key(format!("bar-{i}")).w(0.0).grow(1.0).h_full().justify_end();
         let mut stack = col().key("stack").w_full().h_frac((size(&b) as f32 / most).max(0.012)).clip_rounded(if n > 14 { 3.0 } else { 5.0 });
         if size(&b) <= 0 {
@@ -30,10 +37,12 @@ pub fn bars(key: &str, label: String, all: Vec<Bar>, line: Option<(i64, Color)>,
         c = c.child(stack);
         r = r.child(c);
     }
-    let mut chart = el().key(key.to_string()).role("img").label(label).w_full().h(h).child(r);
+    let mut plot = el().w_full().h(h).child(r);
     if let Some((at, ink)) = line {
-        chart = chart.child(el().key("line").absolute_frac(0.0, 1.0 - at as f32 / most).w_full().h(2.0).mt(-1.0).radius(1.0).fill(ink).inert());
+        plot = plot.child(el().key("line").absolute_frac(0.0, 1.0 - at as f32 / most).mt(-1.0).inert().child(dashes(f.width - 2.0 * space::EDGE, ink)));
     }
+    let chart = col().key(key.to_string()).role("img").label(label).w_full().child(plot);
+    let chart = if n > 14 { chart } else { chart.child(letters) };
     chart.claims_drag_axis(true).on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
         if n > 0 && matches!(d.phase, Phase::Down | Phase::Move) && !d.cancelled() {
             s.pick(((d.x / d.w.max(1.0) * n as f32).max(0.0) as usize).min(n - 1), tx);
@@ -41,11 +50,22 @@ pub fn bars(key: &str, label: String, all: Vec<Bar>, line: Option<(i64, Color)>,
     })
 }
 
+/// A mark to measure against: broken, so it isn't taken for the line under a part's name.
+fn dashes(w: f32, ink: Color) -> El {
+    let (dash, gap) = (6.0, 4.0);
+    let mut shape = Shape::new();
+    for i in 0..(w / (dash + gap)).ceil() as usize {
+        let x = i as f32 * (dash + gap);
+        shape = shape.rect([x, 0.0, dash.min(w - x), 2.0], ink);
+    }
+    canvas(shape).size(w, 2.0)
+}
+
 /// One bar across, its parts side by side and the rest of it left open.
 pub fn split(parts: &[(f32, Color)], h: f32, f: Frame) -> El {
     let all: f32 = parts.iter().map(|p| p.0.max(0.0)).sum();
     let whole = all.max(1.0);
-    let mut r = row().w_full().h(h).clip_rounded(h / 2.0).fill(f.t.border).a11y_hidden();
+    let mut r = row().w_full().h(h).gap(2.0).clip_rounded(h / 2.0).fill(f.t.border).a11y_hidden();
     for (i, (share, ink)) in parts.iter().enumerate() {
         r = r.child(el().key(format!("part-{i}")).h_full().w_frac(share.max(0.0) / whole).fill(*ink));
     }
@@ -63,12 +83,16 @@ pub fn line(key: &str, label: String, values: &[i64], ink: Color, held: Option<u
     let points: Vec<[f32; 2]> = (0..n).map(at).collect();
     let mut shape = Shape::new();
     if n > 1 {
-        let mut under = points.clone();
-        under.extend([[points[n - 1][0], h], [points[0][0], h]]);
-        shape = shape.fill(under, ink.alpha(if f.t.dark { 0.14 } else { 0.1 })).stroke(points.clone(), 2.5, ink);
+        // The colour under the line is one fade from top to floor, covered above the line with the page.
+        let mut above = points.clone();
+        above.extend([[points[n - 1][0] + 1.0, points[n - 1][1]], [points[n - 1][0] + 1.0, 0.0], [points[0][0] - 1.0, 0.0], [points[0][0] - 1.0, points[0][1]]]);
+        shape = shape.fill(above, f.t.background).stroke(points.clone(), 3.0, ink);
     }
+    let top = points.iter().map(|p| p[1]).fold(h, f32::min);
+    let strong = ink.alpha(if f.t.dark { 0.26 } else { 0.2 });
+    let fade = (n > 1).then(|| el().absolute(6.0, top).size((w - 12.0).max(0.0), (h - top).max(0.0)).gradient(strong, ink.alpha(0.0)).inert());
     let on = held.unwrap_or(n.saturating_sub(1)).min(n.saturating_sub(1));
-    let mut chart = el().key(key.to_string()).role("img").label(label).w_full().h(h).child(canvas(shape).absolute(0.0, 0.0).size(w, h).inert());
+    let mut chart = el().key(key.to_string()).role("img").label(label).w_full().h(h).children(fade).child(canvas(shape).absolute(0.0, 0.0).size(w, h).inert());
     if let Some([x, y]) = points.get(on).copied() {
         if held.is_some() {
             chart = chart.child(el().absolute(x - 0.75, 0.0).size(1.5, h).fill(f.t.border).inert());

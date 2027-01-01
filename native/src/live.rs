@@ -285,8 +285,7 @@ impl State {
 
     /// Signed in: the last known budget, and the changes still to save, then the newest.
     pub fn open(&mut self, client: Client, session: u64, copy: store::Copy, tx: &mut Tx) {
-        let rev = self.lines_rev + 1;
-        *self = State { lines_rev: rev, ..State::empty() };
+        self.anew();
         let v = copy.views;
         // Two halves from different moments show, but aren't taken for the newest.
         let whole = copy.purchases.is_some();
@@ -826,8 +825,7 @@ impl State {
     /// Taken out of the Household, or not in one yet: still signed in, but none of a budget stays here.
     fn out_of_house(&mut self) {
         let live = std::mem::take(&mut self.live);
-        let rev = self.lines_rev + 1;
-        *self = State { lines_rev: rev, ..State::empty() };
+        self.anew();
         self.live = Live { auth: Auth::In, client: live.client, fails: live.fails, epoch: live.epoch + 1, ..Live::default() };
         if HANDLE.get().is_some() {
             store::clear();
@@ -844,9 +842,13 @@ impl State {
         });
     }
 
+    /// Nothing of a budget, as when the app was new. An invitation being followed isn't part of one.
+    pub(crate) fn anew(&mut self) {
+        *self = State { lines_rev: self.lines_rev + 1, invitation: self.invitation.take(), ..State::empty() };
+    }
+
     fn leave(&mut self, why: Option<String>) {
-        let rev = self.lines_rev + 1;
-        *self = State { lines_rev: rev, ..State::empty() };
+        self.anew();
         self.live.auth = Auth::Out(why);
     }
 }

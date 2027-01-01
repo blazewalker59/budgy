@@ -1,12 +1,12 @@
 //! Bank connections: each one's health and accounts, connecting one, and choosing what feeds an Account.
 
-use rune::{El, TextEdit, Tx, col, icon, row, text};
+use rune::{El, TextEdit, Tx, col, row, text};
 
 use super::forms::{fact as opens, field, head};
 use super::house::{sure, why};
-use super::parts::{action, choose, danger, heading, main_action, page, thing};
+use super::parts::{action, choice, choose, heading, main_action, page, rows, thing, tool as head_tool};
 use super::theme::*;
-use super::{Frame, icons};
+use super::Frame;
 use crate::banks::{AddForm, AddPart, AddRow, BRIDGE, BankAsk, Banks, Connection, SIGN_UP, Source, Status, Way, ago, from};
 use crate::house::Ask;
 use crate::live::unix_now;
@@ -41,7 +41,7 @@ pub fn view(s: &State, f: Frame) -> El {
     let mut tool = row();
     if !linked.is_empty() {
         let on = matches!(busy, Some(BankAsk::Sync(_)));
-        tool = action("sync-now", if on { "Syncing…" } else { "Sync now" }, f).disabled(busy.is_some()).on_press(move |s: &mut State, tx: &mut Tx| s.ask_banks(BankAsk::Sync(linked.clone()), tx));
+        tool = head_tool("sync-now", if on { "Syncing…" } else { "Sync now" }, None, f).disabled(busy.is_some()).on_press(move |s: &mut State, tx: &mut Tx| s.ask_banks(BankAsk::Sync(linked.clone()), tx));
     }
     let mut c = col().key("banks").w_full().gap(space::PAGE_PARTS).child(text("Banks").role("heading").font(TITLE).color(t.ink));
     if s.form.is_none() {
@@ -101,7 +101,7 @@ fn connection(x: &Connection, busy: Option<&BankAsk>, f: Frame) -> El {
     let stopped = matches!(x.status, Status::Revoked | Status::PaymentRequired);
     let when = x.checked.map_or(String::new(), |at| format!(", checked {}", ago(at, unix_now())));
     let mut c = col().key(format!("connection-{}", x.id)).w_full().gap(12.0).child(
-        col().w_full().gap(2.0).child(heading(&x.name, f).wrap()).child(text(format!("{}{when}", x.syncing)).font(SMALL).color(if stopped { t.over } else { t.muted }).wrap()),
+        col().w_full().gap(8.0).child(heading(&x.name, None, f)).child(text(format!("{}{when}", x.syncing)).font(SMALL).color(if stopped { t.over } else { t.muted }).wrap()),
     );
     if let Some(p) = &x.problem {
         c = c.child(text(p.clone()).role("alert").font(BODY).color(t.over).wrap());
@@ -135,7 +135,7 @@ fn connection(x: &Connection, busy: Option<&BankAsk>, f: Frame) -> El {
     if x.accounts.is_empty() {
         c = c.child(text("No accounts yet. Connect your banks in SimpleFIN Bridge, then look again.").font(BODY).color(t.muted).wrap());
     }
-    let mut list = col().w_full().gap(2.0);
+    let mut list = vec![];
     for a in &x.accounts {
         let feeds = match (&a.feeds, a.usable) {
             (Some(n), _) => n.clone(),
@@ -148,14 +148,15 @@ fn connection(x: &Connection, busy: Option<&BankAsk>, f: Frame) -> El {
             None => format!("{}, {}. {feeds}", a.name, a.bank),
         };
         // Both names can be long: what it feeds goes under it.
-        let mut r = thing(Thing::Account, a.name.clone()).quiet(a.feeds.is_none() && !a.usable).under(if let Some(n) = &a.feeds { format!("{} → {n}", a.bank) } else { a.bank.clone() }, t.muted);
+        let still = a.feeds.is_none() && !a.usable;
+        let mut r = thing(Thing::Phone, a.name.clone()).quiet(still).still(still).under(if let Some(n) = &a.feeds { format!("{} → {n}", a.bank) } else { a.bank.clone() }, t.muted);
         if a.feeds.is_none() {
-            r = r.end(text(feeds).font(SMALL).color(ink));
+            r = r.end(text(feeds).font(WORDS).color(ink));
         }
         let r = r.build(Some(format!("bank-{}", a.id)), said, f);
         let (to, key) = (a.feeds.clone(), from(x, a));
-        list = list.child(if to.is_none() && !a.usable {
-            r.role("group").focusable(false).press_scale(1.0)
+        list.push(if still {
+            r
         } else {
             r.on_press(move |s: &mut State, tx: &mut Tx| match &to {
                 Some(n) => s.open_page(Page::Account, n, tx),
@@ -169,7 +170,7 @@ fn connection(x: &Connection, busy: Option<&BankAsk>, f: Frame) -> El {
     if !stopped {
         tools = tools.child(action(format!("refresh-{again}"), if looking { "Looking…" } else { "Look for accounts" }, f).disabled(busy.is_some()).on_press(move |s: &mut State, tx: &mut Tx| s.ask_banks(BankAsk::Refresh { id: again.clone() }, tx)));
     }
-    c.child(list).child(tools.child(danger(format!("disconnect-{gone}"), "Disconnect", f).on_press(move |s: &mut State| open(s, Form::Disconnect { id: gone.clone() }))))
+    c.child(rows(list, f)).child(tools.child(super::parts::action_in(format!("disconnect-{gone}"), "Disconnect", t.over).on_press(move |s: &mut State| open(s, Form::Disconnect { id: gone.clone() }))))
 }
 
 fn token_of(form: &mut Form) -> Option<&mut TextEdit> {
@@ -234,13 +235,6 @@ fn connect(s: &State, id: Option<&str>, name: &TextEdit, token: &TextEdit, f: Fr
         .child(main_action("connect-it", if busy { "Connecting…" } else if again { "Reconnect" } else { "Connect" }, ok, false, f).on_press(send))
 }
 
-/// One of a list, ticked if it's the one.
-fn choice(key: String, name: String, under: Option<String>, on: bool, f: Frame) -> El {
-    let t = f.t;
-    let words = col().w(0.0).grow(1.0).min_w(0.0).gap(2.0).child(text(name.clone()).font(if on { BODY_BOLD } else { BODY }).color(if on { t.accent } else { t.ink }).truncate()).children(under.as_ref().map(|u| text(u.clone()).font(SMALL).color(t.muted).truncate()));
-    row().key(key).role("radio").label(under.map_or(name.clone(), |u| format!("{name}, {u}"))).checked(on).focusable(true).w_full().min_h(54.0).gap(12.0).center_y().child(words).children(on.then(|| icon(&icons::CHECK, 18.0).color(t.accent)))
-}
-
 /// What feeds an Account.
 fn feed(s: &State, b: &Banks, account: &str, f: Frame) -> El {
     let busy = s.asking.busy.is_some();
@@ -255,10 +249,10 @@ fn feed(s: &State, b: &Banks, account: &str, f: Frame) -> El {
             }
         }
     };
-    let mut list = col().w_full().role("radiogroup").child(choice("feed-none".into(), "Nothing".into(), None, now.is_none(), f).disabled(busy).on_press(press(None)));
+    let mut list = vec![choice("feed-none".into(), "Nothing".into(), None, now.is_none(), f).disabled(busy).on_press(press(None))];
     for (c, a) in b.all().filter(|(_, a)| a.feeds.as_deref() == Some(account) || (a.usable && a.feeds.is_none())) {
         let key = from(c, a);
-        list = list.child(choice(format!("feed-{}", a.id), a.name.clone(), Some(a.bank.clone()), now.as_ref() == Some(&key), f).disabled(busy).on_press(press(Some(key))));
+        list.push(choice(format!("feed-{}", a.id), a.name.clone(), Some(a.bank.clone()), now.as_ref() == Some(&key), f).disabled(busy).on_press(press(Some(key))));
     }
     let spends = s.account(account).is_some_and(|a| matches!(a.is.kind, Kind::Credit | Kind::Checking | Kind::Savings));
     let what = if busy {
@@ -268,7 +262,7 @@ fn feed(s: &State, b: &Banks, account: &str, f: Frame) -> El {
     } else {
         "Its balance comes in with each sync."
     };
-    col().key("feed-form").w_full().gap(12.0).child(head("Synced from".into(), f)).child(text(what).role("status").font(BODY).color(f.t.muted).wrap()).children(why(s, f)).child(list)
+    col().key("feed-form").w_full().gap(12.0).child(head("Synced from".into(), f)).child(text(what).role("status").font(BODY).color(f.t.muted).wrap()).children(why(s, f)).child(rows(list, f).role("radiogroup"))
 }
 
 fn set(s: &mut State, tx: &mut Tx, to: impl FnOnce(&mut AddRow)) {
@@ -288,27 +282,22 @@ fn add(s: &State, a: &AddForm, f: Frame) -> El {
     if let Some((i, r)) = a.at.and_then(|i| Some((i, a.rows.get(i)?))) {
         match a.part {
             AddPart::Kind => {
-                let mut c = col().key("add-kind").role("radiogroup").w_full().child(head("Kind".into(), f));
-                for k in Kind::ALL {
-                    c = c.child(choice(format!("kind-{}", k.words()), k.words().into(), None, r.kind == k, f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |r| r.kind = k)));
-                }
-                return c.child(back("add-back"));
+                let list = Kind::ALL.into_iter().map(|k| choice(format!("kind-{}", k.words()), k.words().into(), None, r.kind == k, f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |r| r.kind = k)));
+                return col().key("add-kind").role("radiogroup").w_full().child(head("Kind".into(), f)).child(rows(list, f)).child(back("add-back"));
             }
             AddPart::Owner => {
-                let mut c = col().key("add-owner").role("radiogroup").w_full().child(head("Whose".into(), f));
-                for o in s.accounts.iter().flat_map(|a| &a.owners) {
+                let list = s.accounts.iter().flat_map(|a| &a.owners).map(|o| {
                     let to = o.clone();
-                    c = c.child(choice(format!("owner-{o}"), o.clone(), None, r.owner == *o, f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |r| r.owner = to.clone())));
-                }
-                return c.child(back("add-back"));
+                    choice(format!("owner-{o}"), o.clone(), None, r.owner == *o, f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |r| r.owner = to.clone()))
+                });
+                return col().key("add-owner").role("radiogroup").w_full().child(head("Whose".into(), f)).child(rows(list, f)).child(back("add-back"));
             }
             AddPart::Link => {
-                let mut c = col().key("add-link").role("radiogroup").w_full().child(head("Account".into(), f));
-                for n in s.linkable() {
+                let list = s.linkable().into_iter().map(|n| {
                     let to = n.clone();
-                    c = c.child(choice(format!("link-{n}"), n.clone(), None, r.link.as_ref() == Some(&n), f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |r| r.link = Some(to.clone()))));
-                }
-                return c.child(back("add-back"));
+                    choice(format!("link-{n}"), n.clone(), None, r.link.as_ref() == Some(&n), f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |r| r.link = Some(to.clone())))
+                });
+                return col().key("add-link").role("radiogroup").w_full().child(head("Account".into(), f)).child(rows(list, f)).child(back("add-back"));
             }
             AddPart::None => {}
         }
@@ -330,7 +319,7 @@ fn add(s: &State, a: &AddForm, f: Frame) -> El {
         match r.way {
             Way::New => {
                 c = c.child(field("add-name", "Name", &r.name, "Name", |x| row_of(x).map(|r| &mut r.name), f)).child(
-                    col().w_full().child(opens("add-row-kind", "Kind", r.kind.words().into(), f).on_press(part(AddPart::Kind))).child(opens("add-row-owner", "Whose", r.owner.clone(), f).on_press(part(AddPart::Owner))),
+                    rows([opens("add-row-kind", "Kind", r.kind.words().into(), f).on_press(part(AddPart::Kind)), opens("add-row-owner", "Whose", r.owner.clone(), f).on_press(part(AddPart::Owner))], f),
                 );
             }
             Way::Link => c = c.child(opens("add-row-link", "Account", r.link.clone().unwrap_or_else(|| "Choose".into()), f).on_press(part(AddPart::Link))),
@@ -346,21 +335,21 @@ fn add(s: &State, a: &AddForm, f: Frame) -> El {
         }
         return c.children(add_foot(s, a, f));
     }
-    let mut list = col().w_full().gap(2.0);
+    let mut list = vec![];
     for (i, r) in a.rows.iter().enumerate() {
         let to = match r.way {
             Way::New => format!("New: {}", r.name.text.trim()),
             Way::Link => r.link.as_ref().map_or("Choose an Account".into(), |l| format!("To {l}")),
             Way::Skip => "Skipped".into(),
         };
-        let x = thing(Thing::Account, r.found.clone()).quiet(r.way == Way::Skip).under(format!("{to} · {}", r.bank), t.muted).end(icon(&icons::RIGHT, 16.0).color(t.accent)).build(Some(format!("add-row-{i}")), format!("{}, {}. {to}", r.found, r.bank), f);
-        list = list.child(x.on_press(move |s: &mut State, _: &mut Tx| {
+        let x = thing(Thing::Phone, r.found.clone()).quiet(r.way == Way::Skip).under(format!("{to} · {}", r.bank), t.muted).build(Some(format!("add-row-{i}")), format!("{}, {}. {to}", r.found, r.bank), f);
+        list.push(x.on_press(move |s: &mut State, _: &mut Tx| {
             if let Some(a) = adding(s) {
                 (a.at, a.part) = (Some(i), AddPart::None);
             }
         }));
     }
-    col().key("add-form").w_full().gap(14.0).child(head("Add accounts".into(), f)).child(list).children(add_foot(s, a, f))
+    col().key("add-form").w_full().gap(14.0).child(head("Add accounts".into(), f)).child(rows(list, f)).children(add_foot(s, a, f))
 }
 
 fn add_foot(s: &State, a: &AddForm, f: Frame) -> Vec<El> {

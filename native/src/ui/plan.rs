@@ -1,33 +1,34 @@
 //! Plan: what the Budget leaves of the pay, each Category's Target beside what it usually costs, and the bills ahead.
 
-use rune::{Color, El, Tx, col, el, icon, row, text};
+use rune::{Color, El, Tx, col, el, row, text};
 
 use super::chart::{Bar, bars, split};
-use super::parts::{action, card, choose, danger, fact, feed, heading, page, thing, total};
-use super::theme::{motion, space, *};
-use super::{Frame, TOUCH, figure, icons, tiles};
+use super::parts::{Against, above, act, action, against, choose, columns, danger, fact, feed, main_action, now, page, part, rows, subtab, subtabs, thing, tool, total, words};
+use super::theme::{space, *};
+use super::{Frame, figure, glyphs, icons};
 use crate::model::{Bill, BillLine, Plan, PlanCategory, Split, Status, Tag, away, day, dollars, month_name, month_title};
 use crate::plan::Edit;
 use crate::state::{Page, State};
 
 pub fn view(s: &State, f: Frame) -> El {
-    let t = f.t;
     let Some(p) = &s.plan else { return el() };
     let tab = |key: &'static str, name: &'static str, bills: bool| {
-        let on = s.on_bills == bills;
-        row().key(key).role("tab").label(name).checked(on).focusable(true).h(TOUCH).center_y().child(text(name).font(TITLE).color(if on { t.ink } else { t.muted.alpha(0.55) })).on_press(
-            move |s: &mut State, tx: &mut Tx| {
-                if s.on_bills != bills {
-                    (s.on_bills, s.picked) = (bills, None);
-                    tx.haptic(rune::Haptic::Selection);
-                    tx.scroll_to_instant("plan-scroll", 0.0, 0.0);
-                }
-            },
-        )
+        subtab(key, name, s.on_bills == bills, 0, f).on_press(move |s: &mut State, tx: &mut Tx| {
+            if s.on_bills != bills {
+                (s.on_bills, s.picked) = (bills, None);
+                tx.haptic(rune::Haptic::Selection);
+                tx.scroll_to_instant("plan-scroll", 0.0, 0.0);
+            }
+        })
     };
-    let head = row().role("tablist").w_full().px(space::EDGE).pt(f.top + 4.0).pb(8.0).gap(20.0).child(tab("budget", "Budget", false)).child(tab("bills", "Bills", true));
+    let new = if s.on_bills {
+        tool("new-bill", "New", None, f).label("New bill").on_press(|s: &mut State| s.bill_form(None))
+    } else {
+        tool("new-category", "New", None, f).label("New Category").on_press(|s: &mut State| s.category_form(None))
+    };
+    let head = subtabs(vec![tab("budget", "Budget", false), tab("bills", "Bills", true)], Some(new), f);
     let inside = if s.on_bills { bills(p, s, f) } else { budget(p, s, f) };
-    let feed = feed("plan-scroll", inside.w_full().px(space::EDGE).pt(12.0).pb(f.end()).gap(space::PARTS));
+    let feed = feed("plan-scroll", inside.w_full().px(space::EDGE).pt(8.0).pb(f.end()).gap(space::PARTS));
     col().key("plan").w_full().h_full().child(head).child(feed)
 }
 
@@ -39,42 +40,35 @@ fn budget(p: &Plan, s: &State, f: Frame) -> El {
     let mut c = col().key("the-budget").child(take_home(p, &span.budget, &span.spends, f));
     let busy = |c: &&PlanCategory| !c.hidden && (c.target.is_some() || c.typical.iter().any(|x| *x != 0));
     for housing in [false, true] {
-        let rows: Vec<&PlanCategory> = p.categories.iter().filter(busy).filter(|c| c.housing == housing).collect();
-        if rows.is_empty() {
+        let list: Vec<&PlanCategory> = p.categories.iter().filter(busy).filter(|c| c.housing == housing).collect();
+        if list.is_empty() {
             continue;
         }
-        let mut head = row().w_full().gap(12.0).center_y().justify_between().child(heading(if housing { "Housing" } else { "Everyday" }, f));
-        if !housing {
-            let n = span.months;
-            let next = action("span", format!("{n}-month average"), f).description("Changes how many months a typical one averages");
-            head = head.flex_wrap().child(next.on_press(|s: &mut State, tx: &mut Tx| {
+        let next = (!housing).then(|| {
+            words("span", format!("{}-month average", span.months), None, Some(&icons::DOWN), t.accent).description("Changes how many months a typical one averages").on_press(|s: &mut State, tx: &mut Tx| {
                 s.span = (s.span + 1) % s.plan.as_ref().map_or(1, |p| p.spans.len().max(1));
                 tx.haptic(rune::Haptic::Selection);
-            }));
-        }
-        let mut list = col().key(if housing { "housing" } else { "everyday" }).w_full().child(head);
-        if !housing && !span.low.is_empty() {
+            })
+        });
+        let (name, key) = if housing { ("Housing", "housing") } else { ("Everyday", "everyday") };
+        // Large text: what it averages goes under the name.
+        let (end, under) = if f.narrow() { (None, next) } else { (next, None) };
+        let low = (!housing && !span.low.is_empty()).then(|| {
             let names: Vec<&str> = span.low.iter().map(|m| month_name(m)).collect();
-            list = list.child(text(format!("{} may read low: a bank is behind", names.join(", "))).font(SMALL).color(t.muted).wrap());
-        }
-        for r in rows {
-            list = list.child(target(r, s.span, f));
-        }
-        c = c.child(list);
+            text(format!("{} may read low: a bank is behind", names.join(", "))).font(SMALL).color(t.muted).wrap().py(10.0)
+        });
+        let lines = list.into_iter().map(|r| target(r, s.span, f));
+        c = c.child(part(name, end, under.into_iter().chain(low).chain(columns("Typically", f)).chain(lines), f).key(key));
     }
     let rest: Vec<&PlanCategory> = p.categories.iter().filter(|c| !busy(c)).collect();
-    let mut more = col().key("more-categories").w_full();
-    if s.empty_too {
-        for r in &rest {
-            more = more.child(target(r, s.span, f));
-        }
+    if rest.is_empty() {
+        return c;
     }
-    let n = rest.len();
-    if n > 0 {
-        let name = if s.empty_too { "Fewer".to_string() } else { format!("{n} more with nothing in them") };
-        more = more.child(action("empty-too", name, f).on_press(|s: &mut State| s.empty_too = !s.empty_too));
-    }
-    c.child(more.child(action("new-category", "New Category", f).on_press(|s: &mut State| s.category_form(None))))
+    let name = if s.empty_too { "Fewer".to_string() } else { format!("{} more with nothing in them", rest.len()) };
+    let glyph = if s.empty_too { &icons::UP } else { &icons::DOWN };
+    let more = words("empty-too", name, None, Some(glyph), t.accent).on_press(|s: &mut State| s.empty_too = !s.empty_too);
+    let shown = if s.empty_too { rest } else { vec![] };
+    c.child(col().key("more-categories").w_full().mt(-14.0).child(more).child(rows(shown.into_iter().map(|r| target(r, s.span, f)), f)))
 }
 
 /// What the Budget leaves of the pay, and where the rest of it goes.
@@ -93,85 +87,50 @@ fn take_home(p: &Plan, plan: &Split, typical: &Split, f: Frame) -> El {
     let inks = [t.accent, t.need, t.planned];
     let names = ["Everyday", "Housing", "Bills"];
     let parts: Vec<(f32, Color)> = plan.parts.iter().zip(inks).map(|(p, ink)| (p.share, ink)).collect();
-    let mut legend = col().w_full().gap(8.0);
-    for ((part, ink), name) in plan.parts.iter().zip(inks).zip(names) {
-        legend = legend.child(
-            row()
-                .w_full()
-                .gap(10.0)
-                .center_y()
-                .child(el().size(10.0, 10.0).radius(5.0).fill(ink))
-                .child(text(name).font(BODY).color(t.ink).w(0.0).grow(1.0).min_w(0.0))
-                .child(figure(format!("part-{name}"), dollars(part.amount, false), BODY_BOLD, t.ink, f)),
-        );
-    }
+    let legend = plan.parts.iter().zip(inks).zip(names).map(|((part, ink), name)| {
+        row()
+            .w_full()
+            .min_h(44.0)
+            .gap(10.0)
+            .center_y()
+            .child(el().size(10.0, 10.0).radius(5.0).fill(ink))
+            .child(text(name).font(BODY).color(t.ink).w(0.0).grow(1.0).min_w(0.0))
+            .child(figure(format!("part-{name}"), dollars(part.amount, false), BODY_BOLD, t.ink, f))
+    });
     let usual = if typical.left < 0 { format!("A typical month runs {} over", dollars(-typical.left, false)) } else { format!("A typical month leaves {}", dollars(typical.left, false)) };
     col()
         .key("take-home")
         .w_full()
-        .gap(18.0)
+        .gap(14.0)
         .child(
             col()
                 .w_full()
                 .child(total("left", dollars(plan.left.abs(), false), if over { t.over } else { t.ink }, f))
                 .child(
-                    row()
-                        .key("open-pay")
-                        .role("button")
-                        .label(format!("{} of {} take-home. Your pay", if over { "over" } else { "left" }, dollars(p.pay.monthly, false)))
-                        .focusable(true)
-                        .min_h(TOUCH)
-                        .gap(4.0)
-                        .center_y()
-                        .press_scale(motion::PRESS_ROW)
-                        .child(text(format!("{} of {} take-home", if over { "over" } else { "left" }, dollars(p.pay.monthly, false))).font(BODY_BOLD).color(if over { t.over } else { t.accent }).wrap().shrink().min_w(0.0))
-                        .child(icon(&icons::RIGHT, 16.0).color(if over { t.over } else { t.accent }))
+                    words("open-pay", format!("{} of {} take-home", if over { "over" } else { "left" }, dollars(p.pay.monthly, false)), None, Some(&icons::RIGHT), if over { t.over } else { t.accent })
+                        .description("Opens your pay")
                         .on_press(|s: &mut State, tx: &mut Tx| s.open_page(Page::Pay, "", tx)),
                 ),
         )
         .child(split(&parts, 14.0, f))
-        .child(legend)
+        .child(rows(legend, f))
         .child(text(usual).font(SMALL).color(t.muted).wrap())
 }
 
-/// A Category: its Target, and what it usually costs filling that up.
+/// A Category: what it usually costs beside its Target.
 fn target(c: &PlanCategory, span: usize, f: Frame) -> El {
-    let t = f.t;
-    let typical = c.typical.get(span).copied().unwrap_or(0);
     let name = c.name.clone();
-    let over = c.target.is_some_and(|x| typical > x);
-    let (money, ink) = match c.target {
-        Some(x) => (dollars(x, false), t.ink),
-        None if c.hidden => ("Hidden".into(), t.muted),
-        None => ("No Target".into(), t.muted),
+    let x = Against {
+        key: format!("target-{}", c.name),
+        name: &c.name,
+        mark: (glyphs::of(&c.name), f.t.tag(c.tag)),
+        word: "Typically",
+        figures: format!("plan-{}", c.name),
+        now: c.typical.get(span).copied().unwrap_or(0),
+        target: c.target,
+        none: if c.hidden { "Hidden" } else { "–" },
     };
-    let usual = format!("Typically {}", dollars(typical, false));
-    let mut r = col()
-        .key(format!("target-{}", c.name))
-        .role("button")
-        .label(format!("{}, {money}. {usual}", c.name))
-        .focusable(true)
-        .w_full()
-        .min_h(TOUCH)
-        .py(10.0)
-        .gap(7.0)
-        .press_scale(motion::PRESS_ROW)
-        .on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Category, &name, tx))
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .justify_between()
-                .child(text(c.name.clone()).font(BODY).color(t.ink).truncate().shrink().min_w(0.0))
-                .child(figure(format!("target-of-{}", c.name), money, if c.target.is_some() { BODY_BOLD } else { BODY }, ink, f)),
-        );
-    if let Some(x) = c.target.filter(|x| *x > 0) {
-        r = r.child(tiles::bar(typical, x, if over { t.over } else { t.accent }, 6.0, t.border));
-    }
-    if typical != 0 {
-        r = r.child(text(usual).font(SMALL).color(if over { t.over } else { t.muted }));
-    }
-    r
+    against(&x, f).on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Category, &name, tx))
 }
 
 // ------------------------------------------------------------ A Category
@@ -206,30 +165,51 @@ fn picked_line(month: String, amount: String, ink: Color, f: Frame) -> El {
         .child(text(amount).font(BODY_BOLD).color(ink))
 }
 
+/// The same, where it's the chart's own total.
+fn picked_big(month: String, amount: String, ink: Color, f: Frame) -> El {
+    row()
+        .key("picked")
+        .role("status")
+        .w_full()
+        .gap(12.0)
+        .flex_wrap()
+        .items_baseline()
+        .justify_between()
+        .child(text(month).font(HEAD).color(f.t.ink))
+        .child(text(amount).font(TITLE).color(ink))
+}
+
+/// What a chart's colours are.
+fn key(all: &[(&'static str, Color)], f: Frame) -> El {
+    let mut r = row().w_full().gap(18.0).justify_center().a11y_hidden();
+    for (name, ink) in all {
+        r = r.child(row().gap(6.0).center_y().child(el().size(10.0, 10.0).radius(3.0).fill(*ink)).child(text(*name).font(SMALL).color(f.t.muted)));
+    }
+    r
+}
+
 pub fn category(s: &State, f: Frame) -> El {
     let t = f.t;
     let (Some(p), Some(c)) = (&s.plan, s.plan_category(&s.looking)) else { return page("category-page", el(), col(), f) };
     let typical = c.typical.get(s.span).copied().unwrap_or(0);
-    let mut top = col().w_full().gap(2.0).child(text(c.name.clone()).role("heading").font(TITLE).color(t.ink).wrap());
-    let change = action("change-target", if c.target.is_some() { "Change Target" } else { "Set a Target" }, f).on_press(|s: &mut State| {
+    let mut top = col().w_full().gap(2.0).child(
+        row().w_full().gap(10.0).center_y().child(super::parts::mark((glyphs::of(&c.name), t.tag(c.tag)), 26.0)).child(text(c.name.clone()).role("heading").font(TITLE).color(t.ink).wrap().w(0.0).grow(1.0).min_w(0.0)),
+    );
+    let change = main_action("change-target", if c.target.is_some() { "Change Target" } else { "Set a Target" }, true, false, f).mt(16.0).on_press(|s: &mut State| {
         let name = s.looking.clone();
         s.target_form(&name);
     });
     if let Some(x) = c.target {
-        top = top.child(total("target", dollars(x, x % 100 != 0), t.ink, f)).child(
-            row().w_full().flex_wrap().justify_between().center_y().child(text("a month").font(BODY).color(t.muted)).child(change),
-        );
-    } else {
-        top = top.child(change);
+        top = top.child(total("target", dollars(x, x % 100 != 0), t.ink, f)).child(text("Target, a month").font(BODY).color(t.muted));
     }
-    let mut inside = col().gap(32.0).child(top);
+    let mut inside = col().gap(space::PAGE_PARTS).child(top.child(change));
 
     if c.all.iter().any(|x| *x != 0) {
         let last = c.everyday.len().saturating_sub(1);
         let at = s.picked.unwrap_or(last).min(last);
         let (everyday, all) = (c.everyday[at], c.all[at]);
         let over = c.target.is_some_and(|x| everyday > x);
-        let shown = c.everyday.iter().zip(&c.all).map(|(e, a)| Bar { parts: vec![(*e, if c.target.is_some_and(|x| *e > x) { t.over } else { t.accent }), (*a - *e, t.planned)] }).collect();
+        let shown = c.everyday.iter().zip(&c.all).zip(&p.months).map(|((e, a), m)| Bar { month: m.clone(), parts: vec![(*e, if c.target.is_some_and(|x| *e > x) { t.over } else { t.accent }), (*a - *e, t.planned)] }).collect();
         let (from, to) = (p.months.first().map_or("", |m| month_name(m)), p.months.last().map_or("", |m| month_name(m)));
         let mut h = col()
             .w_full()
@@ -248,18 +228,17 @@ pub fn category(s: &State, f: Frame) -> El {
         inside = inside.child(h.child(text(said).font(SMALL).color(t.muted).wrap()));
     }
     if c.targets.len() > 1 {
-        let mut list = col().w_full().gap(12.0).child(heading("Targets", f));
-        for x in c.targets.iter().rev() {
-            list = list.child(
-                row()
-                    .w_full()
-                    .gap(12.0)
-                    .justify_between()
-                    .child(text(format!("From {}", month_title(&x.starts_month, &p.today))).font(BODY).color(t.muted).shrink().min_w(0.0))
-                    .child(text(dollars(x.amount, x.amount % 100 != 0)).font(BODY_BOLD).color(t.ink)),
-            );
-        }
-        inside = inside.child(list);
+        let lines = c.targets.iter().rev().map(|x| {
+            row()
+                .w_full()
+                .min_h(48.0)
+                .gap(12.0)
+                .center_y()
+                .justify_between()
+                .child(text(format!("From {}", month_title(&x.starts_month, &p.today))).font(BODY).color(t.muted).shrink().min_w(0.0))
+                .child(text(dollars(x.amount, x.amount % 100 != 0)).font(BODY_BOLD).color(t.ink))
+        });
+        inside = inside.child(part("Targets", None, lines, f));
     }
     inside = inside.child(
         col()
@@ -269,21 +248,21 @@ pub fn category(s: &State, f: Frame) -> El {
             .child(choose("group", &groups(&t), c.housing, |s, x, tx| kind(s, None, Some(x), tx), f)),
     );
     let name = c.name.clone();
-    let mut more = col().w_full().child(action("see-purchases", "See its purchases", f).on_press(move |s: &mut State, tx: &mut Tx| s.show_category(&name, tx)));
+    let mut more = vec![act("see-purchases", "See its purchases", f).on_press(move |s: &mut State, tx: &mut Tx| s.show_category(&name, tx))];
+    let mut edit = el();
     if c.name != crate::demo::UNSORTED {
         let (name, hidden) = (c.name.clone(), c.hidden);
-        more = more
-            .child(action("rename", "Rename", f).on_press(|s: &mut State| {
-                let name = s.looking.clone();
-                s.category_form(Some(&name));
-            }))
-            .child(action("hide", if hidden { "Show" } else { "Hide" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(Edit::Hide { name: name.clone(), hidden: !hidden }, tx)));
+        edit = tool("rename", "Rename", None, f).on_press(|s: &mut State| {
+            let name = s.looking.clone();
+            s.category_form(Some(&name));
+        });
+        more.push(now("hide", if hidden { "Show" } else { "Hide" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(Edit::Hide { name: name.clone(), hidden: !hidden }, tx)));
         if c.unused {
             let drop = Edit::Drop { name: c.name.clone(), tag: c.tag, housing: c.housing };
-            more = more.child(danger("delete", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)));
+            more.push(danger("delete", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)));
         }
     }
-    page("category-page", el(), inside.child(more), f)
+    page("category-page", edit, inside.child(above(rows(more, f), f)), f)
 }
 
 // ------------------------------------------------------------ Bills
@@ -294,12 +273,13 @@ fn bills(p: &Plan, s: &State, f: Frame) -> El {
     if !p.bills.is_empty() && !p.forecast.is_empty() {
         let at = s.picked.unwrap_or(0).min(p.forecast.len() - 1);
         let m = &p.forecast[at];
-        let shown = p.forecast.iter().map(|m| Bar { parts: vec![(m.everyday + m.housing, t.accent), (m.planned, t.planned)] }).collect();
+        let shown = p.forecast.iter().map(|m| Bar { month: m.month.clone(), parts: vec![(m.everyday + m.housing, t.accent), (m.planned, t.planned)] }).collect();
         let mut h = col()
             .w_full()
             .gap(12.0)
-            .child(picked_line(month_title(&m.month, &p.today), dollars(m.everyday + m.housing + m.planned, false), t.ink, f))
-            .child(bars("ahead-chart", "The next 12 months: Targets, and the bills on top".into(), shown, None, at, 132.0, f));
+            .child(picked_big(month_title(&m.month, &p.today), dollars(m.everyday + m.housing + m.planned, false), t.ink, f))
+            .child(bars("ahead-chart", "The next 12 months: Targets, and the bills on top".into(), shown, None, at, 132.0, f))
+            .child(key(&[("Targets", t.accent), ("Bills", t.planned)], f));
         // Its bills under it; the room stays when it has none, so the page doesn't jump under a finger.
         let mut due = col().w_full().min_h(24.0).gap(6.0);
         if m.bills.is_empty() {
@@ -318,49 +298,51 @@ fn bills(p: &Plan, s: &State, f: Frame) -> El {
         h = h.child(due);
         c = c.child(h);
     }
-    for x in &p.suggestions {
-        let start = Bill { name: x.store.clone(), category: x.category.clone(), store: Some(x.store.clone()), amount: x.amount, cadence: x.cadence, anchor: x.next_due.clone(), ..Bill::new(&p.today) };
-        c = c.child(
-            card(format!("idea-{}", x.store), Thing::Bill, f)
-                .pt(16.0)
-                .pb(6.0)
+    if !p.suggestions.is_empty() {
+        let ideas = p.suggestions.iter().map(|x| {
+            let start = Bill { name: x.store.clone(), category: x.category.clone(), store: Some(x.store.clone()), amount: x.amount, cadence: x.cadence, anchor: x.next_due.clone(), ..Bill::new(&p.today) };
+            col()
+                .key(format!("idea-{}", x.store))
+                .w_full()
+                .py(12.0)
                 .gap(4.0)
                 .child(text(format!("Is {} a bill?", x.store)).font(BODY_BOLD).color(t.ink).wrap())
                 .child(text(format!("{} {}, next about {}", dollars(x.amount, false), x.cadence.words().to_lowercase(), day(&x.next_due))).font(SMALL).color(t.muted).wrap())
-                .child(action(format!("plan-{}", x.store), "Plan for it", f).on_press(move |s: &mut State| s.bill_form(Some(start.clone())))),
-        );
+                .child(row().pt(8.0).child(tool(format!("plan-{}", x.store), "Plan for it", None, f).on_press(move |s: &mut State| s.bill_form(Some(start.clone())))))
+        });
+        c = c.child(above(rows(ideas, f), f));
     }
     for (status, name) in [(Status::Late, "Late"), (Status::Soon, "Coming up"), (Status::Later, "Later"), (Status::Paused, "Paused")] {
-        let rows: Vec<&BillLine> = p.bills.iter().filter(|b| b.status == status).collect();
-        if rows.is_empty() {
-            continue;
+        let list: Vec<&BillLine> = p.bills.iter().filter(|b| b.status == status).collect();
+        if !list.is_empty() {
+            c = c.child(part(name, None, list.into_iter().map(|b| line(b, p, f)), f).key(name));
         }
-        let mut list = col().key(name).w_full().gap(4.0).child(heading(name, f));
-        for b in rows {
-            list = list.child(line(b, p, f));
-        }
-        c = c.child(list);
     }
-    let mut end = col().w_full().gap(4.0);
     if p.set_aside > 0 {
-        end = end.child(text(format!("{} a month covers the ones that aren't monthly", dollars(p.set_aside, false))).font(SMALL).color(t.muted).wrap());
+        c = c.child(text(format!("{} a month covers the ones that aren't monthly", dollars(p.set_aside, false))).font(SMALL).color(t.muted).wrap());
     }
     if p.bills.is_empty() {
-        end = end.child(text("Add a bill and it's here before it's due.").font(BODY).color(t.muted).wrap());
+        c = c.child(text("Add a bill and it's here before it's due.").font(BODY).color(t.muted).wrap());
     }
-    c.child(end.child(action("new-bill", "New bill", f).on_press(|s: &mut State| s.bill_form(None))))
+    c
 }
 
 fn line(b: &BillLine, p: &Plan, f: Frame) -> El {
     let t = f.t;
     let late = b.status == Status::Late;
     let when = match &b.next {
-        Some(d) => format!("{}, {}", day(d), away(d, &p.today)),
+        // Its day is at the row's start.
+        Some(d) => away(d, &p.today),
         None => b.plan.cadence.words().into(),
     };
     let id = b.plan.id.clone();
-    let said = format!("{}, {}, {when}", b.plan.name, dollars(b.plan.amount, false));
-    thing(Thing::Bill, b.plan.name.clone())
+    let said = format!("{}, {}, {}{when}", b.plan.name, dollars(b.plan.amount, false), b.next.as_ref().map_or(String::new(), |d| format!("{}, ", day(d))));
+    let r = thing(Thing::Bill, b.plan.name.clone());
+    let r = match &b.next {
+        Some(d) => r.due(&day(d), f),
+        None => r,
+    };
+    r
         .quiet(b.status == Status::Paused)
         .under(when, if late { t.over } else { t.muted })
         .amount(dollars(b.plan.amount, false), t.ink, f)
@@ -375,7 +357,7 @@ pub fn bill(s: &State, f: Frame) -> El {
     let plan = b.plan.clone();
     let edit = {
         let plan = plan.clone();
-        action("edit-bill", "Edit", f).on_press(move |s: &mut State| s.bill_form(Some(plan.clone())))
+        tool("edit-bill", "Edit", None, f).on_press(move |s: &mut State| s.bill_form(Some(plan.clone())))
     };
     let next = match (&b.next, b.status) {
         (_, Status::Paused) => ("Paused".to_string(), t.muted),
@@ -398,12 +380,10 @@ pub fn bill(s: &State, f: Frame) -> El {
         .child(text(plan.cadence.words()).font(BODY).color(t.muted))
         .child(text(next.0).font(BODY_BOLD).color(next.1).wrap().mt(14.0))
         .child(text(counts).font(BODY).color(t.muted).wrap());
-    let mut inside = col().gap(32.0).child(top);
-    inside = inside.child(
-        col().w_full().gap(12.0).child(fact("Category", plan.category.clone(), f)).child(fact("Paid to", plan.store.clone().unwrap_or_else(|| "Any Store, by amount".into()), f)),
-    );
+    let mut inside = col().gap(space::PAGE_PARTS).child(top);
+    inside = inside.child(above(rows([fact("Category", plan.category.clone(), f), fact("Paid to", plan.store.clone().unwrap_or_else(|| "Any Store, by amount".into()), f)], f), f));
     if plan.active && !b.paid.is_empty() {
-        let mut list = col().w_full().gap(12.0).child(heading("Payments", f));
+        let mut list = vec![];
         for x in b.paid.iter().take(12) {
             let (said, ink) = match (&x.date, x.amount) {
                 (Some(d), Some(a)) => (format!("{} on {}", dollars(a, a % 100 != 0), day(d)), t.ink),
@@ -411,16 +391,16 @@ pub fn bill(s: &State, f: Frame) -> El {
                 _ => ("None found".into(), t.over),
             };
             let year = if x.due.get(..4) == p.today.get(..4) { String::new() } else { format!(", {}", x.due.get(..4).unwrap_or("")) };
-            list = list.child(row().w_full().gap(12.0).justify_between().child(text(format!("Due {}{year}", day(&x.due))).font(BODY).color(t.muted)).child(text(said).font(BODY).color(ink).truncate().shrink().min_w(0.0)));
+            list.push(row().w_full().min_h(48.0).py(8.0).gap(12.0).center_y().justify_between().child(text(format!("Due {}{year}", day(&x.due))).font(BODY).color(t.muted)).child(text(said).font(BODY).color(ink).wrap().shrink().min_w(0.0)));
         }
-        inside = inside.child(list);
+        inside = inside.child(part("Payments", None, list, f));
     }
     let (pause, drop) = (Edit::Bill { to: Some(Bill { active: !plan.active, ..plan.clone() }), was: Some(plan.clone()) }, Edit::Bill { to: None, was: Some(plan.clone()) });
-    let more = col()
-        .w_full()
-        .child(action("pause-bill", if plan.active { "Pause" } else { "Resume" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(pause.clone(), tx)))
-        .child(danger("delete-bill", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)));
-    page("bill-page", edit, inside.child(more), f)
+    let more = [
+        now("pause-bill", if plan.active { "Pause" } else { "Resume" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(pause.clone(), tx)),
+        danger("delete-bill", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)),
+    ];
+    page("bill-page", edit, inside.child(above(rows(more, f), f)), f)
 }
 
 // ------------------------------------------------------------ Pay
@@ -434,11 +414,11 @@ pub fn pay(s: &State, f: Frame) -> El {
         .child(text("Take-home pay").role("heading").font(TITLE).color(t.ink).wrap())
         .child(total("pay-monthly", dollars(p.pay.monthly, false), t.ink, f))
         .child(text("a month, averaged over the year").font(BODY).color(t.muted).wrap());
-    let mut list = col().w_full();
+    let mut list = vec![];
     for x in &p.pay.schedules {
         let (one, n) = (x.schedule.clone(), &x.schedule);
         let words = format!("{}, next {}", n.cadence.words(), day(&x.next));
-        list = list.child(
+        list.push(
             thing(Thing::Pay, n.name.clone())
                 .under(words.clone(), t.muted)
                 .amount(dollars(n.amount, n.amount % 100 != 0), t.ink, f)
@@ -446,12 +426,12 @@ pub fn pay(s: &State, f: Frame) -> El {
                 .on_press(move |s: &mut State| s.pay_form(Some(one.clone()))),
         );
     }
-    let mut inside = col().gap(32.0).child(top);
+    let mut inside = col().gap(space::PAGE_PARTS).child(top);
     if p.pay.monthly > 0 && !p.pay.months.is_empty() {
         let last = p.pay.months.len() - 1;
         let at = s.picked.unwrap_or(last).min(last);
         let m = &p.pay.months[at];
-        let shown = p.pay.months.iter().map(|m| Bar { parts: vec![(m.spent, if m.left < 0 { t.over } else { t.accent })] }).collect();
+        let shown = p.pay.months.iter().map(|m| Bar { month: m.month.clone(), parts: vec![(m.spent, if m.left < 0 { t.over } else { t.accent })] }).collect();
         let left = if m.left < 0 { format!("{} over", dollars(-m.left, false)) } else { format!("{} left", dollars(m.left, false)) };
         inside = inside.child(
             col()
@@ -462,5 +442,8 @@ pub fn pay(s: &State, f: Frame) -> El {
                 .child(text(format!("{} came in, {} went out", dollars(m.received, false), dollars(m.spent, false))).font(SMALL).color(t.muted).wrap()),
         );
     }
-    page("pay-page", el(), inside.child(list.child(action("new-pay", "Add pay", f).on_press(|s: &mut State| s.pay_form(None)))), f)
+    if !list.is_empty() {
+        inside = inside.child(part("Paydays", None, list, f));
+    }
+    page("pay-page", tool("new-pay", "Add pay", None, f).on_press(|s: &mut State| s.pay_form(None)), inside, f)
 }

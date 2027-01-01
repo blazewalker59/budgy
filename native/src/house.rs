@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::{Client, Error};
 use crate::banks::{BankAsk, Banks, Synced};
-use crate::live::Job;
+use crate::live::{Auth, Job};
 use crate::plan::{Edit, Form};
 use crate::state::{Page, State};
 
@@ -307,6 +307,37 @@ impl State {
         }
     }
 
+    /// An invitation's link, opened from a message. Every other link stays the browser's.
+    pub fn open_link(&mut self, url: &str, tx: &mut Tx) {
+        let ours = url.split_once("://").and_then(|(_, rest)| rest.split_once('/')).is_some_and(|(_, path)| path.starts_with("join/"));
+        if let Some(t) = token(url).filter(|_| ours) {
+            self.invitation = Some(t);
+            // Signed out, or looking at the demo: signing in is first.
+            if self.live.auth == Auth::Demo {
+                self.anew();
+                self.live.auth = Auth::Out(None);
+            }
+            self.follow_invitation(tx);
+        }
+    }
+
+    /// Reads the one that was opened, once it's known who this is.
+    pub(crate) fn follow_invitation(&mut self, tx: &mut Tx) {
+        if self.invitation.is_none() || self.live.auth != Auth::In || self.asking.busy.is_some() {
+            return;
+        }
+        if self.live.homeless {
+            let Some(token) = self.invitation.take() else { return };
+            // Typed in for them, to try again if it can't be reached.
+            (self.asking.link, self.asking.invited) = (TextEdit::new(token.clone()), None);
+            self.ask_house(Ask::Invited { token }, tx);
+        } else if !self.months.is_empty() {
+            self.invitation = None;
+            let name = self.live.me.as_ref().and_then(|m| m.household.as_ref()).map_or("a Household".into(), |h| h.name.clone());
+            self.live.notice = Some(format!("You're already in {name}. An invitation is for someone in no Household yet."));
+        }
+    }
+
     /// Reads a typed invitation link.
     pub fn read_invitation(&mut self, tx: &mut Tx) {
         match token(&self.asking.link.text) {
@@ -329,6 +360,35 @@ mod tests {
         for bad in ["", "https://budgy.bid/", "https://budgy.bid/join/short", &format!("https://budgy.bid/join/{}!", &t[..42])] {
             assert_eq!(token(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn an_opened_invitation_waits_for_who_it_is() {
+        let t = "a-_9".repeat(10) + "abc";
+        let link = format!("https://budgy.bid/join/{t}");
+        let tx = &mut Tx::at(1.0);
+
+        // Signed out: it's kept through signing in.
+        let mut s = State::demo();
+        s.open_link("https://budgy.bid/spending", tx);
+        assert!(s.invitation.is_none() && !s.months.is_empty());
+        s.open_link(&link, tx);
+        assert!(s.live.auth == Auth::Out(None) && s.months.is_empty());
+        s.anew();
+        s.live.auth = Auth::In;
+        s.follow_invitation(tx);
+        assert_eq!(s.invitation, Some(t.clone()), "not known yet whether they're in a Household");
+        (s.live.homeless, s.live.joins) = (true, true);
+        s.follow_invitation(tx);
+        assert_eq!(s.asking.busy, Some(Ask::Invited { token: t.clone() }));
+        assert!(s.invitation.is_none() && token(&s.asking.link.text) == Some(t.clone()));
+
+        // In one already: it says so, and nothing is asked.
+        let mut s = State::demo();
+        s.live.auth = Auth::In;
+        s.open_link(&link, tx);
+        assert!(s.asking.busy.is_none() && s.invitation.is_none());
+        assert!(s.live.notice.as_ref().is_some_and(|n| n.starts_with("You're already in ")));
     }
 
     #[test]

@@ -4,9 +4,9 @@
 use rune::{Color, El, Haptic, Tx, col, el, row, text};
 
 use super::chart::line;
-use super::parts::{action, action_in, answer, card, choose, danger, fact, feed, heading, page, thing, total};
-use super::theme::{motion, space, *};
-use super::{Frame, TOUCH, figure};
+use super::parts::{above, act, choose, danger, fact, feed, main_action, now as here, page, part, rows, subtab, subtabs, thing, tool, total, words};
+use super::theme::{motion, shape, space, *};
+use super::{Frame, TOUCH, figure, icons};
 use crate::model::{Account, Accounts, Money, Use, day, day_year, dollars, month_title};
 use crate::plan::Form;
 use crate::state::{Page, State};
@@ -35,17 +35,10 @@ pub fn chip(s: &State, name: &str, f: Frame) -> El {
 }
 
 pub fn view(s: &State, f: Frame) -> El {
-    let t = f.t;
     let Some(a) = &s.accounts else { return el() };
     let n = a.money_in.to_review;
     let tab = |key: &'static str, name: &'static str, money: bool| {
-        let on = s.on_money == money;
-        let mut r = row().key(key).role("tab").label(if money && n > 0 { format!("{name}, {n} to review") } else { name.into() }).checked(on).focusable(true).h(TOUCH).gap(7.0).center_y();
-        r = r.child(text(name).font(TITLE).color(if on { t.ink } else { t.muted.alpha(0.55) }));
-        if money && n > 0 {
-            r = r.child(row().min_w(22.0).h(22.0).px(6.0).center().radius(11.0).fill(t.accent).child(text(n.to_string()).font(TAB).color(t.on_accent)));
-        }
-        r.on_press(move |s: &mut State, tx: &mut Tx| {
+        subtab(key, name, s.on_money == money, if money { n } else { 0 }, f).on_press(move |s: &mut State, tx: &mut Tx| {
             if s.on_money != money {
                 (s.on_money, s.held) = (money, None);
                 tx.haptic(Haptic::Selection);
@@ -53,9 +46,10 @@ pub fn view(s: &State, f: Frame) -> El {
             }
         })
     };
-    let head = row().role("tablist").w_full().px(space::EDGE).pt(f.top + 4.0).pb(8.0).gap(20.0).child(tab("held", "Accounts", false)).child(tab("money-in", "Money in", true));
+    let new = (!s.on_money).then(|| tool("new-account", "New", None, f).label("New Account").on_press(|s: &mut State| s.account_form(None)));
+    let head = subtabs(vec![tab("held", "Accounts", false), tab("money-in", "Money in", true)], new, f);
     let inside = if s.on_money { money_in(a, f) } else { held(a, s, f) };
-    let feed = feed("accounts-scroll", inside.w_full().px(space::EDGE).pt(12.0).pb(f.end()).gap(space::PARTS));
+    let feed = feed("accounts-scroll", inside.w_full().px(space::EDGE).pt(8.0).pb(f.end()).gap(space::PARTS));
     col().key("accounts").w_full().h_full().child(head).child(feed)
 }
 
@@ -68,7 +62,6 @@ fn held(a: &Accounts, s: &State, f: Frame) -> El {
             .key("no-accounts")
             .gap(8.0)
             .child(text("Add an Account and your net worth starts here.").font(BODY).color(t.muted).wrap())
-            .child(action("new-account", "New Account", f).on_press(|s: &mut State| s.account_form(None)))
             .children(connect(s, f));
     }
     let mut c = col().key("held-accounts").child(worth(a, s, f)).children(super::banks::note(s, f));
@@ -77,39 +70,27 @@ fn held(a: &Accounts, s: &State, f: Frame) -> El {
             Some(x) => format!("{} yours", dollars(x, false)),
             None => dollars(g.total, false),
         };
-        let mut list = col().key(format!("group-{}", g.title)).w_full().gap(2.0).child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .justify_between()
-                .items_baseline()
-                .child(heading(&g.title, f).shrink().min_w(0.0).truncate())
-                .children((g.accounts.len() > 1).then(|| figure(format!("total-{}", g.title), total, BODY, t.muted, f))),
-        );
-        for name in &g.accounts {
-            list = list.children(s.account(name).map(|x| account(x, a, s, f)));
-        }
-        c = c.child(list);
+        let end = (g.accounts.len() > 1).then(|| figure(format!("total-{}", g.title), total, BODY, t.muted, f));
+        let list = g.accounts.iter().filter_map(|name| s.account(name)).map(|x| account(x, a, s, f));
+        c = c.child(part(&g.title, end, list, f).key(format!("group-{}", g.title)));
     }
-    let mut end = col().w_full();
+    let mut end = vec![];
     if !a.closed.is_empty() {
-        let n = a.closed.len();
+        let name = if s.all_held { "Hide the closed ones".to_string() } else { format!("{} closed", a.closed.len()) };
+        end.push(here("closed", name, f).on_press(|s: &mut State| s.all_held = !s.all_held));
         if s.all_held {
-            for name in &a.closed {
-                end = end.children(s.account(name).map(|x| account(x, a, s, f)));
-            }
+            end.extend(a.closed.iter().filter_map(|name| s.account(name)).map(|x| account(x, a, s, f)));
         }
-        let name = if s.all_held { "Hide the closed ones".to_string() } else { format!("{n} closed") };
-        end = end.child(action("closed", name, f).on_press(|s: &mut State| s.all_held = !s.all_held));
     }
-    c.child(end.child(action("new-account", "New Account", f).on_press(|s: &mut State| s.account_form(None))).children(connect(s, f)))
+    end.extend(connect(s, f));
+    if end.is_empty() { c } else { c.child(above(rows(end, f), f)) }
 }
 
 /// The way to the bank connections, from a server that has them.
 fn connect(s: &State, f: Frame) -> Option<El> {
     let b = s.banks.as_ref()?;
     let words = if b.connections.is_empty() { "Connect your banks" } else { "Banks" };
-    Some(action("open-banks", words, f).on_press(|s: &mut State, tx: &mut Tx| s.open_banks(tx)))
+    Some(act("open-banks", words, f).on_press(|s: &mut State, tx: &mut Tx| s.open_banks(tx)))
 }
 
 /// The one big figure, and how it got there: net worth, or either half of it.
@@ -130,7 +111,7 @@ fn worth(a: &Accounts, s: &State, f: Frame) -> El {
         // More owed isn't good news.
         let good = (change >= 0) != (s.side == 2);
         let said = if change == 0 { "The same".to_string() } else { format!("{word} {}", dollars(change.abs(), false)) };
-        action_in("worth-start", format!("{said} since {}", day_year(&b.date, &a.today)), if good || change == 0 { t.accent } else { t.over })
+        words("worth-start", format!("{said} since {}", day_year(&b.date, &a.today)), None, Some(&icons::DOWN), if good || change == 0 { t.accent } else { t.over })
             .description("Changes the day it's counted from")
             .on_press(|s: &mut State| s.start_form())
     } else {
@@ -201,68 +182,70 @@ pub fn one(s: &State, f: Frame) -> El {
     }
     if !x.is.closed {
         let name = name.clone();
-        top = top.child(action("set-balance", if x.balance.is_some() { "Update its balance" } else { "Add its balance" }, f).on_press(move |s: &mut State| s.balance_form(&name, None)));
+        top = top.child(main_action("set-balance", if x.balance.is_some() { "Update its balance" } else { "Add its balance" }, true, false, f).mt(16.0).on_press(move |s: &mut State| s.balance_form(&name, None)));
     }
-    let mut inside = col().gap(32.0).child(top);
+    let mut inside = col().gap(space::PAGE_PARTS).child(top);
     if x.months.len() > 1 {
         let values: Vec<i64> = x.months.iter().map(|m| m.value).collect();
         inside = inside.child(line("account-chart", format!("{} by month", x.name), &values, if x.is.kind.debt() { t.over } else { t.accent }, on, 132.0, f));
     }
-    let mut facts = col().w_full().gap(12.0);
+    let mut facts = vec![];
     if x.shown() != x.name {
-        facts = facts.child(fact("Name", x.name.clone(), f));
+        facts.push(fact("Name", x.name.clone(), f));
     }
-    facts = facts.child(fact("Kind", x.is.kind.words().into(), f)).child(fact("Whose", x.is.owner.clone(), f));
+    facts.extend([fact("Kind", x.is.kind.words().into(), f), fact("Whose", x.is.owner.clone(), f)]);
     if let Some(i) = &x.is.institution {
-        facts = facts.child(fact("Bank", i.clone(), f));
+        facts.push(fact("Bank", i.clone(), f));
     }
     if let Some(h) = &x.is.secured_by {
-        facts = facts.child(fact("Against", h.clone(), f));
+        facts.push(fact("Against", h.clone(), f));
     }
     if let Some(e) = &x.equity {
-        facts = facts.child(fact("Owed on it", dollars(e.owed, false), f)).child(fact("Yours", dollars(e.left, false), f));
+        facts.extend([fact("Owed on it", dollars(e.owed, false), f), fact("Yours", dollars(e.left, false), f)]);
     }
-    inside = inside.child(facts.children(super::banks::of_account(s, &name, x.is.closed, f)));
+    facts.extend(super::banks::of_account(s, &name, x.is.closed, f));
+    inside = inside.child(above(rows(facts, f), f));
     if !x.balances.is_empty() {
-        let mut list = col().w_full().child(heading("Balances", f));
+        let mut list = vec![];
         for b in x.balances.iter().take(if s.all_held { usize::MAX } else { FEW }) {
             let (name, old) = (name.clone(), b.clone());
-            list = list.child(
+            list.push(
                 row()
                     .key(format!("on-{}", b.date))
                     .role("button")
                     .label(format!("{}, {}", day_year(&b.date, &a.today), dollars(b.amount, true)))
                     .focusable(true)
                     .w_full()
-                    .min_h(TOUCH)
+                    .min_h(50.0)
                     .gap(12.0)
                     .center_y()
                     .justify_between()
                     .press_scale(motion::PRESS_ROW)
-                    .child(text(day_year(&b.date, &a.today)).font(BODY).color(t.muted))
+                    .child(text(day_year(&b.date, &a.today)).font(BODY).color(t.muted).w(0.0).grow(1.0))
                     .child(text(dollars(b.amount, true)).font(BODY).color(t.ink))
+                    .child(super::parts::arrow(t.accent))
                     .on_press(move |s: &mut State| s.balance_form(&name, Some(old.clone()))),
             );
         }
         if x.balances.len() > FEW {
-            list = list.child(action("all-balances", if s.all_held { "Fewer" } else { "More" }, f).on_press(|s: &mut State| s.all_held = !s.all_held));
+            list.push(super::tiles::more("all-balances", s.all_held, f).on_press(|s: &mut State| s.all_held = !s.all_held));
         }
-        inside = inside.child(list);
+        inside = inside.child(part("Balances", None, list, f));
     }
-    let mut more = col().w_full();
+    let mut more = vec![];
     if x.purchases > 0 {
         let name = name.clone();
         let n = x.purchases;
-        more = more.child(action("see-purchases", format!("See its {n} purchase{}", if n == 1 { "" } else { "s" }), f).on_press(move |s: &mut State, tx: &mut Tx| s.show_account(&name, tx)));
+        more.push(act("see-purchases", format!("See its {n} purchase{}", if n == 1 { "" } else { "s" }), f).on_press(move |s: &mut State, tx: &mut Tx| s.show_account(&name, tx)));
     }
     let close = name.clone();
-    more = more.child(action("close-account", if x.is.closed { "Reopen" } else { "Close" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.close_account(&close, tx)));
+    more.push(here("close-account", if x.is.closed { "Reopen" } else { "Close" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.close_account(&close, tx)));
     if x.purchases == 0 {
         let account = name.clone();
-        more = more.child(danger("delete-account", "Delete", f).on_press(move |s: &mut State| s.form = Some(Form::Sure { account: account.clone() })));
+        more.push(danger("delete-account", "Delete", f).on_press(move |s: &mut State| s.form = Some(Form::Sure { account: account.clone() })));
     }
-    let edit = action("edit-account", "Edit", f).on_press(move |s: &mut State| s.account_form(Some(&name)));
-    page("account-page", edit, inside.child(more), f)
+    let edit = tool("edit-account", "Edit", None, f).on_press(move |s: &mut State| s.account_form(Some(&name)));
+    page("account-page", edit, inside.child(above(rows(more, f), f)), f)
 }
 
 // ------------------------------------------------------------ Money in
@@ -279,32 +262,18 @@ fn money_in(a: &Accounts, f: Frame) -> El {
             .child(total("income", dollars(now.income, false), t.ink, f))
             .child(text(format!("income in {}", month_title(&now.month, &a.today))).font(BODY).color(t.muted)),
     );
-    let mut ask = col().key("to-review").w_full().gap(12.0);
-    for x in m.items.iter().filter(|x| x.filing.is == Use::Review) {
-        ask = ask.child(review(x, a, f));
-    }
     if m.to_review > 0 {
-        c = c.child(ask);
+        let asks = m.items.iter().filter(|x| x.filing.is == Use::Review).map(|x| review(x, a, f));
+        c = c.child(part("To review", None, asks, f).key("to-review"));
     }
     for month in &m.months {
         let all: Vec<&Money> = m.items.iter().filter(|x| x.month == month.month && x.filing.is != Use::Review).collect();
         if all.is_empty() {
             continue;
         }
-        let mut list = col().key(format!("in-{}", month.month)).w_full().child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .justify_between()
-                .items_baseline()
-                .child(heading(&month_title(&month.month, &a.today), f))
-                // The newest month's is the big figure already.
-                .children((month.month != now.month).then(|| figure(format!("in-total-{}", month.month), format!("{} income", dollars(month.income, false)), BODY, t.muted, f))),
-        );
-        for x in all {
-            list = list.child(came(x, f));
-        }
-        c = c.child(list);
+        // The newest month's is the big figure already.
+        let end = (month.month != now.month).then(|| figure(format!("in-total-{}", month.month), format!("{} income", dollars(month.income, false)), BODY, t.muted, f));
+        c = c.child(part(&month_title(&month.month, &a.today), end, all.into_iter().map(|x| came(x, f)), f).key(format!("in-{}", month.month)));
     }
     c
 }
@@ -312,16 +281,19 @@ fn money_in(a: &Accounts, f: Frame) -> El {
 /// One nobody has said what it is: two answers are a tap, the third asks which Category.
 fn review(x: &Money, a: &Accounts, f: Frame) -> El {
     let t = f.t;
-    let answer = |key: &str, name: &'static str| answer(format!("{key}-{}", x.id), name, t.accent_soft, t.accent, 12.0);
+    let answer = |key: &str, name: &'static str| tool(format!("{key}-{}", x.id), name, None, f).radius(shape::PILL);
     let file = |is: Use| {
         let id = x.id.clone();
         move |s: &mut State, tx: &mut Tx| s.file_money(&id, is, tx)
     };
     let id = x.id.clone();
     let from = a.accounts.iter().find(|y| y.name == x.account).map_or(x.account.as_str(), Account::shown);
-    card(format!("review-{}", x.id), Thing::MoneyIn, f)
-        .py(16.0)
-        .gap(14.0)
+    col()
+        .key(format!("review-{}", x.id))
+        .w_full()
+        .pt(12.0)
+        .pb(16.0)
+        .gap(12.0)
         .child(
             row()
                 .w_full()
@@ -333,7 +305,7 @@ fn review(x: &Money, a: &Accounts, f: Frame) -> El {
                         .min_w(0.0)
                         .gap(2.0)
                         .child(text(x.store.clone()).font(BODY_BOLD).color(t.ink).wrap())
-                        .child(text(format!("{} · {from}", day(&x.date))).font(SMALL).color(t.muted).truncate()),
+                        .child(text(format!("{} · {from}", day(&x.date))).font(SMALL).color(t.muted).wrap()),
                 )
                 .child(text(dollars(x.amount, true)).font(BODY_BOLD).color(t.accent)),
         )

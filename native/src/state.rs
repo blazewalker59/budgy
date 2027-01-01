@@ -133,7 +133,8 @@ impl Order {
 /// A line of Spending: a day, or one of its purchases.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
-    Day(String),
+    /// A day, and what its purchases here come to.
+    Day(String, i64),
     Purchase(usize),
 }
 
@@ -155,6 +156,8 @@ pub struct State {
     pub plan: Option<Plan>,
     pub accounts: Option<Accounts>,
     pub house: Option<House>,
+    /// The token of an invitation that was opened in the app, until it can be read.
+    pub invitation: Option<String>,
     /// None from a server that doesn't have them for phones yet.
     pub banks: Option<crate::banks::Banks>,
     pub asking: Asking,
@@ -240,6 +243,7 @@ impl State {
             plan: None,
             accounts: None,
             house: None,
+            invitation: None,
             banks: None,
             asking: Asking::default(),
             on_money: false,
@@ -646,12 +650,16 @@ impl State {
             Order::Smallest => found.sort_by_key(|i| items[*i].amount.abs()),
             Order::Store => found.sort_by_cached_key(|i| items[*i].store.to_lowercase()),
         }
-        let mut day = "";
+        let (mut day, mut head) = ("", 0);
         for i in found {
             let p = &items[i];
             if self.order.by_day() && p.date != day {
                 day = &p.date;
-                self.lines.push(Line::Day(p.date.clone()));
+                head = self.lines.len();
+                self.lines.push(Line::Day(p.date.clone(), 0));
+            }
+            if let Some(Line::Day(_, sum)) = self.lines.get_mut(head) {
+                *sum += p.amount;
             }
             self.lines.push(Line::Purchase(i));
         }
@@ -663,6 +671,7 @@ impl State {
         let now = tx.clock();
         let mut changed = false;
         self.live_poll(tx);
+        self.follow_invitation(tx);
         if let Some(t) = self.ruled.as_ref().map(|r| r.at + UNDO_FOR) {
             if now >= t {
                 self.ruled = None;
@@ -809,7 +818,7 @@ mod tests {
         assert!(found.len() > 2 && found.iter().all(|p| p.category == "Groceries"));
         assert!(found.windows(2).all(|w| w[0].amount.abs() >= w[1].amount.abs()));
         s.order_by(Order::Oldest, &mut Tx::at(1.0));
-        assert!(shown(&s).windows(2).all(|w| w[0].date <= w[1].date) && matches!(s.lines[0], Line::Day(_)));
+        assert!(shown(&s).windows(2).all(|w| w[0].date <= w[1].date) && matches!(s.lines[0], Line::Day(..)));
         s.order_by(Order::Store, &mut Tx::at(1.0));
         assert!(shown(&s).windows(2).all(|w| (w[0].store.to_lowercase(), &w[1].date) <= (w[1].store.to_lowercase(), &w[0].date)));
     }

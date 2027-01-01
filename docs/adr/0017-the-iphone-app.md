@@ -39,14 +39,26 @@ other unseen. Until now the last save won, silently.
 - **Sign-in** is the web's Google sign-in, in the system's sheet, with PKCE
   and a one-use code (`src/lib/native/connect.ts`), as Sportsline does it.
   No new Google client. `/.well-known/apple-app-site-association` names the
-  app that may be returned to (`IOS_APP_IDS`).
+  app that may be returned to (`IOS_APP_IDS`), and opens `/join/…` in the
+  app where it's installed. Without the app an invitation is the web's page.
 - **"Always" keeps the Move it began with** where the Store also has a rule
   for one import Category. Clearing it sent the purchase back.
 
 - **The Household's own page** is read fresh, without an ETag: who's in it
   isn't the Ledger's, so the change number says nothing of it. Any Member may
   change its name, time zone and people, as on the web (0013), and is told if
-  someone else just did. A phone can't change who is in the Household.
+  someone else just did.
+- **Who's in the Household** changes from a phone through the same functions
+  as the web, so the same people may do it: the owner invites, removes and
+  hands over; an invitation is taken once, within its week, by the verified
+  Google address it names, and only by someone in no Household (0008). The
+  link is in the answer that makes it and nowhere else.
+
+- **Bank connections** (`src/lib/api/banks.ts`) go through the web's own
+  functions, for any Member, as on the web. A phone never gets the
+  credential or a setup token back. What feeds an Account changes in one
+  batch and only from what the person saw, so a switch that fails keeps the
+  old link and its history.
 
 ## Undoing it
 

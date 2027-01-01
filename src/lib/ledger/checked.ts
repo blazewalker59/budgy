@@ -24,6 +24,7 @@ import type {
   Category,
   PaySchedule,
   Plan,
+  SavedLens,
 } from '@/lib/model/types'
 import type { HouseholdDatabase as Database } from '@/lib/households/scope'
 import { householdRow, inHousehold } from '@/lib/households/scope'
@@ -37,11 +38,13 @@ import {
   moneyIn,
   paySchedules,
   plannedExpenses,
+  savedLenses,
 } from '@/lib/db/schema'
 import { fileMoneyIn } from '@/lib/moneyIn/service'
 import { ChangedError, UserError } from '@/lib/errors'
 import { cleanOwners, isTimeZone } from '@/lib/households/basics'
 import { parseOwners } from '@/lib/households/locale'
+import { readLens } from '@/lib/model/lens'
 import { TRANSFER } from '@/lib/model/ledger'
 
 type Values = Record<string, string | number | boolean | null>
@@ -401,4 +404,49 @@ export async function saveHouseholdSeen(
       'Someone else just changed the Household. Yours wasn’t saved.',
       null,
     )
+}
+
+/**
+ * Keep a Lens (`was` null), change one, or forget one (`lens` null). Written
+ * only over what was just read, so of two at once the second is told.
+ */
+export async function saveLensSeen(
+  db: Database,
+  id: string,
+  lens: Omit<SavedLens, 'id'> | null,
+  was: Omit<SavedLens, 'id'> | null,
+  by: string,
+): Promise<void> {
+  const key = (l: Omit<SavedLens, 'id'> | null | undefined) =>
+    l ? JSON.stringify([l.name, readLens({ ...l.lens })]) : null
+  const now = await db
+    .select({ name: savedLenses.name, lens: savedLenses.lens })
+    .from(savedLenses)
+    .where(inHousehold(db, savedLenses, eq(savedLenses.id, id)))
+    .get()
+  if (key(now) === key(lens)) return
+  const told = () => changed(now?.name ?? was?.name ?? 'this', now)
+  if (key(now) !== key(was)) return told()
+  const unchanged = and(
+    eq(savedLenses.id, id),
+    now && eq(savedLenses.name, now.name),
+    now && eq(savedLenses.lens, now.lens),
+  )
+  const done = !now
+    ? await db
+        .insert(savedLenses)
+        .values(householdRow(db, { id, ...lens!, createdBy: by }))
+        .onConflictDoNothing()
+        .returning({ id: savedLenses.id })
+    : lens
+      ? await db
+          .update(savedLenses)
+          .set(lens)
+          .where(inHousehold(db, savedLenses, unchanged))
+          .returning({ id: savedLenses.id })
+      : await db
+          .delete(savedLenses)
+          .where(inHousehold(db, savedLenses, unchanged))
+          .returning({ id: savedLenses.id })
+  if (!done.length) told()
 }

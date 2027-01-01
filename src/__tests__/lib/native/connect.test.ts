@@ -196,6 +196,7 @@ describe('the iPhone app’s sign-in', () => {
       name: 'Sam',
       email: 'sam@example.com',
       household: null,
+      joins: true,
     })
 
     // The token and verifier are nowhere but that answer and the app; the
@@ -462,7 +463,13 @@ describe('the iPhone app’s sign-in', () => {
     const id = 'ABCDE12345.bid.budgy.phone'
     const res = serveAppleAppSite({ IOS_APP_IDS: id })
     expect(res.headers.get('content-type')).toBe('application/json')
-    expect(await res.json()).toEqual({ webcredentials: { apps: [id] } })
+    expect(await res.json()).toEqual({
+      webcredentials: { apps: [id] },
+      // Invitations only: the browser keeps every other link.
+      applinks: {
+        details: [{ appIDs: [id], components: [{ '/': '/join/*' }] }],
+      },
+    })
     for (const bad of [undefined, '', 'bid.budgy.phone', `${id},oops`])
       expect(serveAppleAppSite({ IOS_APP_IDS: bad }).status).toBe(404)
   })

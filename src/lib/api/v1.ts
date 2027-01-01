@@ -12,7 +12,8 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { accountsView } from './accountsView'
-import { householdView, zonesView } from './householdView'
+import { BANKS, banksView } from './banks'
+import { actorOf, householdView, zonesView } from './householdView'
 import { planView } from './planView'
 import { deviceBearer, findDevice, revokeDevice } from './devices'
 import {
@@ -25,7 +26,7 @@ import {
 import type { Device } from './devices'
 import type { CloudflareEnv, Database } from '@/lib/db'
 import type { HouseholdDatabase } from '@/lib/households/scope'
-import type { Household } from '@/lib/households/service'
+import type { Household, HouseholdActor } from '@/lib/households/service'
 import type { Book } from '@/lib/model/book'
 import { dbFromD1 } from '@/lib/db'
 import { householdRevs } from '@/lib/db/schema'
@@ -36,6 +37,14 @@ import {
   findMemberHousehold,
   requireHousehold,
 } from '@/lib/households/membership'
+import {
+  acceptInvite,
+  createInvite,
+  previewInvite,
+  removeMember,
+  revokeInvite,
+  transferOwnership,
+} from '@/lib/households/service'
 import {
   dismissSuggestion,
   loadLedger,
@@ -58,6 +67,7 @@ import {
   saveCategoryKind,
   saveHouseholdSeen,
   saveLabelSeen,
+  saveLensSeen,
   savePaySchedule,
 } from '@/lib/ledger/checked'
 import { deleteLabel } from '@/lib/ledger/labels'
@@ -74,7 +84,7 @@ import { today } from '@/lib/model/dates'
 import { ANY_SOURCE, everyTxn } from '@/lib/model/ledger'
 import { suggestionKey } from '@/lib/model/rules'
 import { suggester } from '@/lib/model/suggest'
-import { readLens } from '@/lib/model/lens'
+import { readLens, savedLensInput } from '@/lib/model/lens'
 import { overRateLimit } from '@/lib/rateLimit'
 import { BodyTooLarge, readLimited } from '@/lib/updates/http'
 
@@ -176,10 +186,22 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
       name: device.memberName,
       email: device.memberEmail,
       household: household && { id: household.id, name: household.name },
+      joins: true,
     })
   if (route === 'DELETE me/device') {
     await revokeDevice(db, device.memberId, device.id)
     return json(200, {})
+  }
+  const actor = actorOf(device)
+  const tokenIn = async () =>
+    check(z.object({ token: z.string().max(64) }), await body(request)).token
+  if (route === 'POST join/look') {
+    const { name } = await previewInvite(db, actor, await tokenIn())
+    return json(200, { name })
+  }
+  if (route === 'POST join') {
+    const { id, name } = await acceptInvite(db, actor, await tokenIn())
+    return json(200, { household: { id, name } })
   }
   if (!household)
     throw new Refusal(403, 'no_household', 'You’re not in a Household yet.')
@@ -196,6 +218,22 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
     )
     await revokeDevice(db, device.memberId, id)
     return json(200, await householdView(db, scope, device))
+  }
+
+  const people = MEMBERS[route]
+  if (people) {
+    const extra = await people(scope, actor, await body(request), url.origin)
+    const view = await householdView(db, scope, device)
+    return json(200, extra ? { ...extra, household: view } : view)
+  }
+  // Nor are bank connections. What a sync brings in is.
+  if (route === 'GET banks') return json(200, await banksView(scope, env))
+  const banks = BANKS[route]
+  if (banks) {
+    const sent = check(banks.input, await body(request)) as never
+    const caller = { scope, env, email: device.memberEmail }
+    const extra = await banks.run(caller, sent)
+    return json(200, { ...extra, banks: await banksView(scope, env) })
   }
 
   const read = READS[route]
@@ -274,6 +312,9 @@ const READS: Partial<Record<string, Read>> = {
 
   'GET plan': async (book) => planView(await book()),
 
+  /** Filters kept under a name, for the whole Household. */
+  'GET lenses': async (book) => ({ lenses: (await book()).ix.ledger.lenses }),
+
   'GET accounts': async (book, _, { owners }, scope) =>
     accountsView(await book(), await listMoneyIn(scope), owners),
 
@@ -295,6 +336,39 @@ const READS: Partial<Record<string, Read>> = {
     })
   },
 }
+
+// ─── Who's in the Household ──────────────────────────────────────────────
+
+/** The owner's alone; the functions themselves refuse anyone else. */
+const MEMBERS: Partial<
+  Record<
+    string,
+    (
+      scope: HouseholdDatabase,
+      actor: HouseholdActor,
+      sent: unknown,
+      origin: string,
+    ) => Promise<{ link: string } | void>
+  >
+> = {
+  /** The link is in this answer and nowhere else. */
+  'POST household/invite': async (scope, actor, sent, origin) => {
+    const { email } = check(z.object({ email: z.string().max(254) }), sent)
+    const { token } = await createInvite(scope, actor, email)
+    return { link: `${origin}/join/${token}` }
+  },
+  'POST household/uninvite': async (scope, actor, sent) => {
+    const { id } = check(z.object({ id: z.uuid() }), sent)
+    await revokeInvite(scope, actor, id)
+  },
+  'POST household/remove': async (scope, actor, sent) => {
+    await removeMember(scope, actor, check(memberInput, sent).member)
+  },
+  'POST household/owner': async (scope, actor, sent) => {
+    await transferOwnership(scope, actor, check(memberInput, sent).member)
+  },
+}
+const memberInput = z.object({ member: z.string().min(1).max(128) })
 
 // ─── Changes ─────────────────────────────────────────────────────────────
 
@@ -403,6 +477,7 @@ const filingInput = z.object({
   note: z.string().trim().max(200).nullable(),
 })
 
+const keptLens = savedLensInput.omit({ id: true })
 const setupInput = z.object({
   name: NAME,
   timeZone: z.string().min(1).max(64),
@@ -596,6 +671,20 @@ const CHANGES: Partial<Record<string, Change>> = {
     )
     await saveHouseholdSeen(scope, setup, was)
     return { about: { accounts: 'all' } }
+  },
+  /** Keep filters under a name, change them, or forget them (null). */
+  'POST lenses/save': async (scope, sent, by) => {
+    const { id, lens, was } = check(
+      z.object({
+        id: savedLensInput.shape.id,
+        lens: keptLens.nullable(),
+        was: keptLens.nullable(),
+      }),
+      sent,
+    )
+    await saveLensSeen(scope, id, lens, was, by)
+    const { lenses } = await loadLedger(scope)
+    return { about: { plan: 'some' }, extra: { lenses } }
   },
   /** An offset is a purchase of its own, so those may differ now. */
   'POST money-in/save': async (scope, sent, by) => {

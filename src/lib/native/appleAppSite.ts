@@ -1,6 +1,7 @@
 /**
  * `/.well-known/apple-app-site-association`: names the iPhone app that may
- * receive our sign-in redirect (docs/adr/0017). Apple's
+ * receive our sign-in redirect, and opens Household invitations where it's
+ * installed (docs/adr/0017). Every other link stays the browser's. Apple's
  * servers fetch it, without redirects, and iPhones ask Apple.
  */
 
@@ -25,7 +26,13 @@ export function serveAppleAppSite(
     .filter(Boolean)
   if (apps.length === 0 || !apps.every((id) => APP_ID.test(id)))
     return new Response('Not found', { status: 404 })
-  return new Response(JSON.stringify({ webcredentials: { apps } }), {
+  const association = {
+    webcredentials: { apps },
+    applinks: {
+      details: [{ appIDs: apps, components: [{ '/': '/join/*' }] }],
+    },
+  }
+  return new Response(JSON.stringify(association), {
     headers: {
       'content-type': 'application/json',
       'cache-control': 'public, max-age=3600',

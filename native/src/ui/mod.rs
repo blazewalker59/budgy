@@ -2,14 +2,17 @@
 
 pub mod door;
 pub mod icons;
+pub mod chart;
+pub mod forms;
 pub mod overview;
+pub mod plan;
 pub mod rules;
 pub mod sheet;
 pub mod spending;
 pub mod theme;
 pub mod tiles;
 
-use rune::{Color, Cx, El, Spring, Transition, Tx, col, el, icon, row, text};
+use rune::{Color, Cx, El, KeyboardDismissMode, ScrollSpec, Spring, Transition, Tx, col, el, icon, row, text};
 
 use rune_kit_core::shell::{NavigationPage, NavigationStack};
 use rune_kit_core::{Kit, RollingText};
@@ -71,13 +74,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .page(move |p| {
             let (key, page) = match (p, s.tab) {
                 (Page::Rules, _) => ("rules", rules::view(s, f)),
+                (Page::Category, _) => ("category", plan::category(s, f)),
+                (Page::Bill, _) => ("bill", plan::bill(s, f)),
+                (Page::Pay, _) => ("pay", plan::pay(s, f)),
+                (Page::Tabs, Tab::Plan) => ("tabs", plan::view(s, f)),
                 (Page::Tabs, Tab::Overview) => ("tabs", overview::view(s, f)),
                 (Page::Tabs, Tab::Spending) => ("tabs", spending::view(s, f)),
             };
             NavigationPage::new(key, "", page).hide_bar(true).background(f.t.background)
         })
         .build(&Kit::neutral(f.t.dark));
-    col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(asked(s, f).or_else(|| undo(s, f))).children(sheet::view(s, f)).children(rules::sheet(s, f)).children(door::account(s, f))
+    col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(asked(s, f).or_else(|| undo(s, f))).children(sheet::view(s, f)).children(rules::sheet(s, f)).children(forms::sheet(s, f)).children(door::account(s, f))
 }
 
 /// The Store Rule there is to make of what was just done. Never made by itself, and it says what it does.
@@ -137,27 +144,75 @@ fn asked(s: &State, f: Frame) -> Option<El> {
     Some(el().key("asked-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar))
 }
 
+/// What was just changed, and Undo.
+fn done(key: &'static str, words: String, press: fn(&mut State, &mut Tx), f: Frame) -> El {
+    let t = f.t;
+    let undo = row().key(key).role("button").label("Undo").focusable(true).h(TOUCH).px(12.0).center().child(text("Undo").font(BODY_BOLD).color(t.background));
+    let bar = row()
+        .key("done-bar")
+        .role("status")
+        .label(words.clone())
+        .w_full()
+        .pl(18.0)
+        .pr(8.0)
+        .py(5.0)
+        .center_y()
+        .radius(24.0)
+        .fill(t.ink)
+        .child(text(words).font(BODY_BOLD).color(t.background).wrap().w(0.0).grow(1.0).min_w(0.0))
+        .child(undo.on_press(press))
+        .transition(Transition::offset(0.0, 130.0))
+        .motion(Spring::new(0.34, 0.0));
+    el().key("undo-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar)
+}
+
+/// A sheet from the bottom, as tall as it needs to be, clear of the keyboard.
+pub fn panel(key: &'static str, name: &str, inside: El, f: Frame, close: fn(&mut State)) -> Vec<El> {
+    let t = f.t;
+    let typing = f.keyboard > f.bottom;
+    let sheet = col()
+        .key(format!("{key}-sheet"))
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .raise()
+        .role("dialog")
+        .label(name.to_string())
+        .modal(true, close)
+        .pt(26.0)
+        .pb(if typing { f.keyboard + 12.0 } else { f.bottom + 12.0 })
+        .corners([28.0, 28.0, 0.0, 0.0])
+        .fill(t.surface)
+        .child(
+            col()
+                .key(format!("{key}-scroll"))
+                .w_full()
+                .max_h(if typing { f.height - f.keyboard - f.top - 60.0 } else { f.height * 0.76 })
+                .child(inside.px(20.0))
+                .scroll(ScrollSpec::default())
+                .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag),
+        )
+        .transition(Transition::offset(0.0, 520.0))
+        .transition_motion(Spring::new(0.36, 0.0), Spring::new(0.26, 0.0));
+    let scrim = el()
+        .key(format!("{key}-scrim"))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .raise()
+        .a11y_hidden()
+        .fill(Color::BLACK.alpha(if t.dark { 0.55 } else { 0.32 }))
+        .on_press(close)
+        .focusable(false);
+    vec![scrim, sheet]
+}
+
 /// What was just done, with Undo and, apart, "Always" for its Store.
 fn undo(s: &State, f: Frame) -> Option<El> {
     let t = f.t;
     if let Some(r) = &s.ruled {
-        let undo = row().key("undo-rule").role("button").label("Undo").focusable(true).h(TOUCH).px(12.0).center().child(text("Undo").font(BODY_BOLD).color(t.background));
-        let bar = row()
-            .key("rule-bar")
-            .role("status")
-            .label(r.words.clone())
-            .w_full()
-            .pl(18.0)
-            .pr(8.0)
-            .py(5.0)
-            .center_y()
-            .radius(24.0)
-            .fill(t.ink)
-            .child(text(r.words.clone()).font(BODY_BOLD).color(t.background).wrap().w(0.0).grow(1.0).min_w(0.0))
-            .child(undo.on_press(|s: &mut State, tx: &mut Tx| s.undo_rule(tx)))
-            .transition(Transition::offset(0.0, 130.0))
-            .motion(Spring::new(0.34, 0.0));
-        return Some(el().key("undo-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar));
+        return Some(done("undo-rule", r.words.clone(), |s: &mut State, tx: &mut Tx| s.undo_rule(tx), f));
+    }
+    if let Some(e) = &s.edited {
+        return Some(done("undo-edit", e.words.clone(), |s: &mut State, tx: &mut Tx| s.undo_edit(tx), f));
     }
     let d = s.filed.as_ref().filter(|_| s.categorized_here().is_none())?;
     let undo = row().key("undo").role("button").label("Undo").focusable(true).h(TOUCH).px(12.0).center().child(text("Undo").font(BODY_BOLD).color(t.background));
@@ -185,10 +240,10 @@ fn undo(s: &State, f: Frame) -> Option<El> {
 
 fn tabs(s: &State, f: Frame) -> El {
     let t = f.t;
-    let all = [
-        (Tab::Overview, "Overview", &icons::OVERVIEW),
-        (Tab::Spending, "Spending", &icons::SPENDING),
-    ];
+    let mut all = vec![(Tab::Overview, "Overview", &icons::OVERVIEW), (Tab::Spending, "Spending", &icons::SPENDING)];
+    if s.plan.is_some() {
+        all.push((Tab::Plan, "Plan", &icons::PLAN));
+    }
     let mut r = row()
         .key("tabs")
         .role("tablist")
@@ -222,10 +277,11 @@ fn tabs(s: &State, f: Frame) -> El {
                     } else if s.tab == tab {
                         match tab {
                             Tab::Spending => tx.scroll_to_y("spending-scroll", 0.0),
-                            _ => tx.scroll_to_y("overview-scroll", 0.0),
+                            Tab::Plan => tx.scroll_to_y("plan-scroll", 0.0),
+                            Tab::Overview => tx.scroll_to_y("overview-scroll", 0.0),
                         }
                     } else {
-                        s.tab = tab;
+                        (s.tab, s.picked) = (tab, None);
                         tx.haptic(rune::Haptic::Selection);
                     }
                 }),

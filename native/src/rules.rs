@@ -140,7 +140,7 @@ impl State {
             }
             self.show(&save);
         }
-        self.filed = None;
+        (self.filed, self.edited) = (None, None);
         self.ruled = Some(Ruled { words, before, after, rows, list, at: tx.clock() });
         self.requeue();
         self.relist();

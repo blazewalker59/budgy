@@ -1,3 +1,4 @@
+use crate::demo::UNSORTED;
 use super::*;
 use crate::model::Purchase;
 use crate::state::State;
@@ -6,7 +7,7 @@ use crate::state::State;
 fn signed_in() -> (State, Budget) {
     let d = State::demo();
     let sort: Sort = serde_json::from_str(include_str!("../demo/sort.json")).unwrap();
-    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort, purchases: d.purchases.clone(), rules: d.rules.clone() };
+    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort, purchases: d.purchases.clone(), rules: d.rules.clone(), plan: d.plan.clone() };
     let mut s = State::empty();
     s.open(Client::new("http://127.0.0.1:9", "bgp_x"), 1, store::Copy::default(), &mut Tx::at(0.0));
     assert!(matches!(s.live.asked.pop(), Some(Job::Budget { .. })));
@@ -14,7 +15,7 @@ fn signed_in() -> (State, Budget) {
 }
 
 fn copy(b: &Budget) -> Budget {
-    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone(), rules: b.rules.clone() }
+    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone(), rules: b.rules.clone(), plan: b.plan.clone() }
 }
 
 fn ready() -> (State, Budget) {
@@ -34,7 +35,7 @@ fn sending(s: &mut State) -> Save {
 }
 
 fn answer(b: &Budget, row: Purchase, undo: Option<AlwaysWas>) -> Box<Changed> {
-    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: vec![row], undo, rules: None, tag: "t2".into() })
+    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: vec![row], undo, rules: None, plan: None, tag: "t2".into() })
 }
 
 #[test]
@@ -87,7 +88,7 @@ fn someone_elses_change_is_shown_and_the_person_chooses() {
     let p = s.purchase(&s.to_categorize[0]).unwrap().clone();
     s.categorize_top("Kids", &mut Tx::at(1.0));
     let save = sending(&mut s);
-    s.hear(Answer::Saved(save, Err(Error::Changed(Some("Household".into())))), &mut Tx::at(1.2));
+    s.hear(Answer::Saved(save, Err(Error::Changed(Some("Household".into()), String::new()))), &mut Tx::at(1.2));
     assert_eq!(s.purchase(&p.id).unwrap().category, "Household");
     let c = s.live.conflict.clone().unwrap();
     assert_eq!((c.keep.as_str(), c.instead.as_str()), ("Keep Household", "Use Kids"));
@@ -170,13 +171,22 @@ fn two_phones_keep_one_budget() {
     let mut now = 0.0;
     // Everything asked is answered, then a check later, until both are quiet.
     let settle = |phones: &mut [State; 2], now: &mut f64| {
-        for _ in 0..6 {
+        let (mut quiet, mut lost) = (0, 0);
+        while quiet < 6 {
             *now += CHECK + 1.0;
+            quiet += 1;
             for (s, c) in phones.iter_mut().zip(&clients) {
                 s.poll(&mut Tx::at(*now));
                 while !s.live.asked.is_empty() {
                     let (job, epoch) = (s.live.asked.remove(0), s.live.epoch);
                     s.hear(job.run(c, epoch), &mut Tx::at(*now));
+                }
+                // The local server falls over now and then, and comes back: nothing may be lost for it.
+                if s.live.offline {
+                    lost += 1;
+                    assert!(lost < 60, "the server is gone");
+                    (quiet, *now) = (0, now.max(s.live.next));
+                    std::thread::sleep(std::time::Duration::from_secs(1));
                 }
             }
         }
@@ -261,4 +271,55 @@ fn two_phones_keep_one_budget() {
         assert_eq!((&phones[1].purchases.items, &phones[1].rules), (&start, &rules));
         agree(&phones);
     }
+
+    // Plan: each change is the other's too, and each Undo leaves no trace.
+    use crate::model::{Bill, PayCadence, PaySchedule, Tag};
+    use crate::plan::Edit;
+    // The first change to one the bank named makes it Budgy's own: that much stays.
+    let plan = phones[0].plan.clone().unwrap();
+    let name = plan.categories.iter().find(|c| !c.housing && !c.hidden && c.name != UNSORTED).unwrap().name.clone();
+    for (to, was) in [(Some(1), None), (None, Some(1))] {
+        phones[0].edit(Edit::Target { category: name.clone(), month: "2030-01".into(), to, was }, &mut Tx::at(now));
+    }
+    settle(&mut phones, &mut now);
+    let plan = phones[1].plan.clone().unwrap();
+    let c = plan.categories.iter().find(|c| c.name == name).unwrap().clone();
+    let was = c.targets.iter().find(|t| t.starts_month == plan.month).map(|t| t.amount);
+    let bill = Bill { id: "pe_0123456789ab".into(), name: "Water".into(), category: c.name.clone(), amount: 12_345, ..Bill::new(&plan.today) };
+    let pay = PaySchedule { id: "ps_0123456789ab".into(), name: "Sam".into(), amount: 100_001, cadence: PayCadence::Semimonthly, anchor: plan.today.clone(), second_day: Some(31) };
+    for e in [
+        Edit::Target { category: c.name.clone(), month: plan.month.clone(), to: Some(43_210), was },
+        Edit::Kind { name: c.name.clone(), tag: if c.tag == Tag::Need { Tag::Fluff } else { Tag::Need }, housing: true, was: Some((c.tag, false)) },
+        Edit::Kind { name: "Hobbies 2".into(), tag: Tag::Nice, housing: false, was: None },
+        Edit::Hide { name: c.name.clone(), hidden: true },
+        Edit::Bill { to: Some(bill), was: None },
+        Edit::Pay { to: Some(pay), was: None },
+        Edit::Rename { from: c.name.clone(), to: "Renamed".into() },
+    ] {
+        phones[0].edit(e.clone(), &mut Tx::at(now));
+        let undo = phones[0].edited.take();
+        settle(&mut phones, &mut now);
+        assert!(phones[0].live.notice.is_none(), "{e:?} {:?}", phones[0].live.notice);
+        assert_ne!(phones[1].plan.as_ref(), Some(&plan), "{e:?}");
+        assert_eq!(phones[0].plan, phones[1].plan);
+        agree(&phones);
+        phones[0].edited = undo;
+        phones[0].undo_edit(&mut Tx::at(now));
+        settle(&mut phones, &mut now);
+        assert!(phones[1].plan.as_ref() == Some(&plan), "{e:?}");
+        agree(&phones);
+    }
+    // Both set one Target at once: the second is asked, and neither is lost unseen.
+    for (i, amount) in [(0, 10_000), (1, 20_000)] {
+        phones[i].edit(Edit::Target { category: c.name.clone(), month: plan.month.clone(), to: Some(amount), was }, &mut Tx::at(now));
+    }
+    settle(&mut phones, &mut now);
+    let asked = phones[1].live.conflict.clone().unwrap();
+    assert_eq!((asked.keep.as_str(), asked.instead.as_str()), ("Keep $100", "Use $200"));
+    phones[1].use_mine(&mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert_eq!(phones[0].plan_category(&c.name).unwrap().target, Some(20_000));
+    phones[0].edit(Edit::Target { category: c.name.clone(), month: plan.month.clone(), to: was, was: Some(20_000) }, &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert!(phones[1].plan.as_ref() == Some(&plan));
 }

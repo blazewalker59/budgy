@@ -7,6 +7,7 @@ pub mod connect;
 pub mod demo;
 pub mod live;
 pub mod model;
+pub mod plan;
 pub mod rules;
 pub mod state;
 mod store;

@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::{self, Client, Error, Read};
 use crate::connect::{Attempt, Closed, SignInError, Way};
-use crate::model::{AlwaysWas, Changed, Me, Overview, Purchases, Rule, Rules, Sort};
+use crate::model::{AlwaysWas, Changed, Me, Overview, Plan, Purchases, Rule, Rules, Sort, dollars};
+use crate::plan::Edit;
 use crate::state::State;
 use crate::store;
 
@@ -30,6 +31,7 @@ pub enum Save {
     /// what its answer said it took.
     Rule { rule: Rule, was: Option<String>, back: Option<(String, Option<AlwaysWas>)> },
     Dismiss { store: String, category: String },
+    Plan(Edit),
 }
 
 impl Save {
@@ -37,6 +39,7 @@ impl Save {
         match self {
             Save::Move { store, .. } | Save::Note { store, .. } | Save::Always { store, .. } | Save::Unalways { store, .. } | Save::Dismiss { store, .. } => store,
             Save::Rule { rule, .. } => &rule.store,
+            Save::Plan(_) => "",
         }
     }
 
@@ -46,6 +49,7 @@ impl Save {
             (Save::Move { id: a, .. }, Save::Move { id: b, .. }) | (Save::Note { id: a, .. }, Save::Note { id: b, .. }) => a == b,
             (Save::Always { store: a, .. } | Save::Unalways { store: a, .. }, Save::Always { store: b, .. } | Save::Unalways { store: b, .. }) => a == b,
             (Save::Rule { rule: a, .. }, Save::Rule { rule: b, .. }) => a.store == b.store && a.source == b.source,
+            (Save::Plan(a), Save::Plan(b)) => a.with(b),
             _ => false,
         }
     }
@@ -56,7 +60,7 @@ impl Save {
             Save::Move { id: i, .. } | Save::Note { id: i, .. } => i == id,
             Save::Always { store: s, .. } | Save::Unalways { store: s, .. } => s.eq_ignore_ascii_case(store),
             Save::Rule { rule, .. } => rule.store.eq_ignore_ascii_case(store),
-            Save::Dismiss { .. } => false,
+            Save::Dismiss { .. } | Save::Plan(_) => false,
         }
     }
 }
@@ -136,6 +140,7 @@ pub struct Budget {
     pub sort: Sort,
     pub purchases: Purchases,
     pub rules: Option<Rules>,
+    pub plan: Option<Plan>,
 }
 
 /// How often an open phone asks whether anything changed.
@@ -184,6 +189,7 @@ impl Job {
                         c.rule(rule, was.as_deref(), back)
                     }
                     Save::Dismiss { store, category } => c.dismiss(store, category),
+                    Save::Plan(edit) => c.edit(edit),
                 };
                 Answer::Saved(s, r.map(Box::new))
             }
@@ -219,8 +225,10 @@ fn budget(c: &Client, tag: &str, month: Option<&str>) -> Result<Option<Budget>, 
         let Read::New(sort, t) = c.sort(None)? else { return Err(Error::Offline) };
         let (purchases, u) = c.purchases()?;
         let rules = c.rules()?;
-        if t == tag && u == tag && rules.as_ref().is_none_or(|(_, t)| *t == tag) {
-            return Ok(Some(Budget { tag, me: Some(me), overviews, sort, purchases, rules: rules.map(|(r, _)| r) }));
+        let plan = c.plan()?;
+        let same = rules.as_ref().is_none_or(|(_, t)| *t == tag) && plan.as_ref().is_none_or(|(_, t)| *t == tag);
+        if t == tag && u == tag && same {
+            return Ok(Some(Budget { tag, me: Some(me), overviews, sort, purchases, rules: rules.map(|(r, _)| r), plan: plan.map(|(p, _)| p) }));
         }
     }
     Err(Error::Offline)
@@ -261,7 +269,7 @@ impl State {
         let whole = copy.purchases.is_some();
         self.live = Live { auth: Auth::In, client: Some(client), session, at: v.at, me: v.me, saves: copy.saves.into(), ..Live::default() };
         self.live.tag = if whole { v.tag } else { String::new() };
-        (self.months, self.views, self.choices, self.rules) = (v.months, v.overviews, v.choices, v.rules);
+        (self.months, self.views, self.choices, self.rules, self.plan) = (v.months, v.overviews, v.choices, v.rules, v.plan);
         if let Some(o) = self.views.values().next() {
             self.today = o.today.clone();
         }
@@ -283,6 +291,9 @@ impl State {
     /// Puts a change on screen, as its tap did: for the ones still in line when the app opens.
     pub(crate) fn show(&mut self, save: &Save) {
         self.show_rule(save);
+        if let Save::Plan(edit) = save {
+            return self.show_edit(edit);
+        }
         let usual = |p: &crate::model::Purchase| p.usual.clone();
         for p in &mut self.purchases.items {
             match save {
@@ -370,6 +381,7 @@ impl State {
             overviews: self.views.clone(),
             choices: self.choices.clone(),
             rules: self.rules.clone(),
+            plan: self.plan.clone(),
         };
         let session = self.live.session;
         std::thread::spawn(move || store::keep_views(session, &v));
@@ -488,7 +500,7 @@ impl State {
             self.views.insert(o.month.clone(), o);
         }
         self.views.retain(|m, _| self.months.contains(m));
-        self.rules = b.rules;
+        (self.rules, self.plan) = (b.rules, b.plan);
         self.choices = b.sort.categories;
         self.purchases = b.purchases;
         self.loaded = true;
@@ -517,12 +529,13 @@ impl State {
             Err(e) => {
                 self.live.saves.retain(|s| !s.follows(save));
                 self.live.tag.clear();
+                self.edited = None;
                 if self.filed.as_ref().is_some_and(|f| f.store.eq_ignore_ascii_case(save.store())) {
                     self.filed = None;
                 }
                 tx.haptic(Haptic::Notify(HapticOutcome::Warning));
                 match e {
-                    Error::Changed(now) => self.conflicted(save, now),
+                    Error::Changed(now, said) => self.conflicted(save, now, said),
                     Error::Refused(why) => self.live.notice = Some(why),
                     _ => self.live.notice = Some("That wasn't saved.".into()),
                 }
@@ -551,6 +564,11 @@ impl State {
             && !self.live.saves.iter().any(|s| matches!(s, Save::Rule { .. } | Save::Dismiss { .. } | Save::Always { .. } | Save::Unalways { .. }))
         {
             self.rules = Some(rules);
+        }
+        if let Some(plan) = c.plan
+            && !self.live.saves.iter().any(|s| matches!(s, Save::Plan(_)))
+        {
+            self.plan = Some(plan);
         }
         let made = match save {
             Save::Always { store, category, .. } => Some((store.clone(), category.clone())),
@@ -590,12 +608,18 @@ impl State {
         Save::Unalways { store: store.into(), category: category.into(), undo }
     }
 
-    fn conflicted(&mut self, save: &Save, now: Option<String>) {
+    fn conflicted(&mut self, save: &Save, now: Option<String>, said: String) {
         let retry = match save.clone() {
             Save::Move { id, store, to, .. } => Save::Move { id, store, to, was: now.clone() },
             Save::Note { id, store, to, .. } => Save::Note { id, store, to, was: now.clone() },
             Save::Always { store, category, .. } => Save::Always { store, category, was: now.clone() },
             Save::Dismiss { .. } => return,
+            Save::Plan(Edit::Target { category, month, to, .. }) => Save::Plan(Edit::Target { category, month, to, was: now.as_ref().and_then(|n| n.parse().ok()) }),
+            // Who changed a bill or a Category by now, and that this wasn't saved; what it is now is on its way.
+            Save::Plan(_) => {
+                self.live.notice = Some(said);
+                return;
+            }
             Save::Rule { rule, back: None, .. } => Save::Rule { rule, was: now.clone(), back: None },
             Save::Unalways { store, .. } | Save::Rule { rule: Rule { store, .. }, .. } => {
                 self.live.notice = Some(format!("{store}'s rule was just changed, so it stays."));
@@ -634,7 +658,11 @@ impl State {
                 now.as_ref().map_or("No rule".into(), |n| format!("Keep {n}")),
                 rule.category.as_ref().map_or("Remove it".into(), |c| format!("Use {c}")),
             ),
-            Save::Unalways { .. } | Save::Dismiss { .. } => return,
+            Save::Plan(Edit::Target { category, to, was, .. }) => {
+                let money = |x: &Option<i64>| x.map_or("no Target".to_string(), |x| dollars(x, x % 100 != 0));
+                (format!("{category} was just set to {}", money(was)), format!("Keep {}", money(was)), format!("Use {}", money(to)))
+            }
+            Save::Unalways { .. } | Save::Dismiss { .. } | Save::Plan(_) => return,
         };
         self.live.conflict = Some(Conflict { title, keep, instead, retry });
         self.requeue();

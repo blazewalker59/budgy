@@ -13,6 +13,18 @@ pub enum Tag {
     Fluff,
 }
 
+impl Tag {
+    pub const ALL: [Tag; 3] = [Tag::Need, Tag::Nice, Tag::Fluff];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Tag::Need => "Need",
+            Tag::Nice => "Nice to have",
+            Tag::Fluff => "Fluff",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
@@ -190,6 +202,271 @@ pub struct Rules {
     pub suggestions: Vec<Suggested>,
 }
 
+/// Plan: the Budget, its Categories, the bills and the pay.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub today: String,
+    pub month: String,
+    /// The months each Category's figures are for, oldest first; the last is the one before this.
+    pub months: Vec<String>,
+    /// What the less than monthly bills take a month.
+    pub set_aside: i64,
+    /// Every Everyday Target together.
+    pub targets: i64,
+    pub spans: Vec<Span>,
+    pub categories: Vec<PlanCategory>,
+    pub bills: Vec<BillLine>,
+    pub forecast: Vec<Ahead>,
+    pub suggestions: Vec<BillIdea>,
+    pub pay: Pays,
+}
+
+/// The Budget against a typical month, averaged over this many.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Span {
+    pub months: u32,
+    pub typical: i64,
+    pub spends: Split,
+    pub budget: Split,
+    pub mix: Vec<Slice>,
+    /// Months that may read low: an Account's purchases stop early.
+    pub low: Vec<String>,
+}
+
+/// What of take-home pay goes where.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Split {
+    pub parts: Vec<Part>,
+    pub spent: i64,
+    pub left: i64,
+    pub spent_share: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Part {
+    pub part: String,
+    pub amount: i64,
+    pub share: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Slice {
+    pub name: String,
+    pub typical: i64,
+    pub target: i64,
+    pub typical_share: f32,
+    pub target_share: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlanCategory {
+    pub name: String,
+    pub tag: Tag,
+    pub housing: bool,
+    pub hidden: bool,
+    pub target: Option<i64>,
+    /// For each of the Plan's spans.
+    pub typical: Vec<i64>,
+    /// Each month's, without the bills kept out of Targets, then with them.
+    pub everyday: Vec<i64>,
+    pub all: Vec<i64>,
+    pub targets: Vec<TargetFrom>,
+    /// Nothing names it, so it can be deleted.
+    pub unused: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetFrom {
+    pub starts_month: String,
+    pub amount: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Cadence {
+    Once,
+    Monthly,
+    Quarterly,
+    Semiannual,
+    Annual,
+}
+
+impl Cadence {
+    pub const ALL: [Cadence; 5] = [Cadence::Monthly, Cadence::Quarterly, Cadence::Semiannual, Cadence::Annual, Cadence::Once];
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Cadence::Once => "Once",
+            Cadence::Monthly => "Every month",
+            Cadence::Quarterly => "Every 3 months",
+            Cadence::Semiannual => "Twice a year",
+            Cadence::Annual => "Once a year",
+        }
+    }
+
+    pub fn months(self) -> i64 {
+        match self {
+            Cadence::Once => 0,
+            Cadence::Monthly => 1,
+            Cadence::Quarterly => 3,
+            Cadence::Semiannual => 6,
+            Cadence::Annual => 12,
+        }
+    }
+}
+
+/// A bill that's planned for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Bill {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    /// Who it's paid to; None: whichever purchase is that much.
+    pub store: Option<String>,
+    pub amount: i64,
+    pub cadence: Cadence,
+    /// Any day it's due.
+    pub anchor: String,
+    pub active: bool,
+}
+
+impl Bill {
+    pub fn new(today: &str) -> Bill {
+        Bill { id: String::new(), name: String::new(), category: "Insurance".into(), store: None, amount: 0, cadence: Cadence::Monthly, anchor: today.into(), active: true }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    Late,
+    Soon,
+    Later,
+    Paused,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BillLine {
+    pub plan: Bill,
+    pub status: Status,
+    pub next: Option<String>,
+    pub more: u32,
+    /// Its share of a month, kept out of Targets.
+    pub monthly: i64,
+    pub in_target: bool,
+    pub paid: Vec<Due>,
+}
+
+/// A day a bill was due, and the payment if there was one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Due {
+    pub due: String,
+    pub amount: Option<i64>,
+    pub date: Option<String>,
+    pub waiting: bool,
+}
+
+/// A month to come.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Ahead {
+    pub month: String,
+    pub everyday: i64,
+    pub housing: i64,
+    pub planned: i64,
+    pub bills: Vec<AheadBill>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AheadBill {
+    pub name: String,
+    pub due: String,
+    pub amount: i64,
+    pub paid: bool,
+}
+
+/// Charges that look like a bill.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BillIdea {
+    pub store: String,
+    pub category: String,
+    pub cadence: Cadence,
+    pub amount: i64,
+    pub next_due: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pays {
+    pub monthly: i64,
+    pub schedules: Vec<PayLine>,
+    pub months: Vec<PayMonth>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PayLine {
+    pub schedule: PaySchedule,
+    pub monthly: i64,
+    pub next: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PayMonth {
+    pub month: String,
+    pub received: i64,
+    pub spent: i64,
+    pub left: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PayCadence {
+    Weekly,
+    Biweekly,
+    Semimonthly,
+    Monthly,
+}
+
+impl PayCadence {
+    pub const ALL: [PayCadence; 4] = [PayCadence::Biweekly, PayCadence::Semimonthly, PayCadence::Weekly, PayCadence::Monthly];
+
+    pub fn words(self) -> &'static str {
+        match self {
+            PayCadence::Weekly => "Every week",
+            PayCadence::Biweekly => "Every 2 weeks",
+            PayCadence::Semimonthly => "Twice a month",
+            PayCadence::Monthly => "Every month",
+        }
+    }
+
+    pub fn a_year(self) -> i64 {
+        match self {
+            PayCadence::Weekly => 52,
+            PayCadence::Biweekly => 26,
+            PayCadence::Semimonthly => 24,
+            PayCadence::Monthly => 12,
+        }
+    }
+}
+
+/// A paycheck the Household counts on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaySchedule {
+    pub id: String,
+    pub name: String,
+    pub amount: i64,
+    pub cadence: PayCadence,
+    /// Any one payday.
+    pub anchor: String,
+    /// Twice a month only: the other day, 31 for the last.
+    pub second_day: Option<u32>,
+}
+
 /// What undoing "Always" needs.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AlwaysWas {
@@ -208,6 +485,9 @@ pub struct Changed {
     /// After a change to them.
     #[serde(default)]
     pub rules: Option<Rules>,
+    /// After a change to it.
+    #[serde(default)]
+    pub plan: Option<Plan>,
     /// What the Household's reads are at now.
     pub tag: String,
 }
@@ -241,17 +521,59 @@ pub fn dollars(cents: i64, with_cents: bool) -> String {
     if with_cents { format!("{sign}${out}.{:02}", size % 100) } else { format!("{sign}${out}") }
 }
 
+/// Days since January 1, 1970, a Thursday (Howard Hinnant's days_from_civil).
+pub fn serial(d: &str) -> Option<i64> {
+    let (y, m, d): (i64, i64, i64) = (d.get(..4)?.parse().ok()?, d.get(5..7)?.parse().ok()?, d.get(8..10)?.parse().ok()?);
+    let y = if m <= 2 { y - 1 } else { y };
+    let (era, yoe) = (y.div_euclid(400), y.rem_euclid(400));
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    Some(era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468)
+}
+
+/// `2026-12` moved by `n` months.
+pub fn next_month(month: &str, n: i64) -> String {
+    let at = |a: std::ops::Range<usize>| month.get(a).and_then(|x| x.parse::<i64>().ok()).unwrap_or(1);
+    let m = at(0..4) * 12 + at(5..7) - 1 + n;
+    format!("{:04}-{:02}", m.div_euclid(12), m.rem_euclid(12) + 1)
+}
+
+/// A month's first weekday (0 is Sunday) and how many days it has.
+pub fn month_shape(month: &str) -> (usize, u32) {
+    let first = |m: &str| serial(&format!("{m}-01")).unwrap_or(0);
+    let a = first(month);
+    ((a + 4).rem_euclid(7) as usize, (first(&next_month(month, 1)) - a) as u32)
+}
+
+/// "in 12 days", "today", "3 days ago".
+pub fn away(date: &str, today: &str) -> String {
+    match serial(date).zip(serial(today)).map_or(0, |(a, b)| a - b) {
+        0 => "today".into(),
+        1 => "tomorrow".into(),
+        -1 => "yesterday".into(),
+        n if n < 0 => format!("{} days ago", -n),
+        n if n < 60 => format!("in {n} days"),
+        n => format!("in {} months", (n + 15) / 30),
+    }
+}
+
+/// Cents of what someone typed: `1,250`, `$42.5`, and `42,50` from a keypad with a comma.
+pub fn parse_dollars(typed: &str) -> Option<i64> {
+    let t: String = typed.chars().filter(|c| !c.is_whitespace() && *c != '$').collect();
+    let comma = !t.contains('.') && t.matches(',').count() == 1 && t.split(',').nth(1).is_some_and(|c| c.len() < 3);
+    let t = if comma { t.replace(',', ".") } else { t.replace(',', "") };
+    let (whole, part) = t.split_once('.').unwrap_or((&t, ""));
+    let digits = |x: &str| x.chars().all(|c| c.is_ascii_digit());
+    if (whole.is_empty() && part.is_empty()) || !digits(whole) || !digits(part) || part.len() > 2 || whole.len() > 7 {
+        return None;
+    }
+    let cents: i64 = format!("{part:0<2}").parse().ok()?;
+    let all = whole.parse::<i64>().unwrap_or(0) * 100 + cents;
+    (all <= 100_000_000).then_some(all)
+}
+
 /// "Today", "Yesterday", or "Wednesday, Dec 16": a day as Spending heads it.
 pub fn day_title(date: &str, today: &str) -> String {
-    let n = |d: &str| -> Option<i64> {
-        // Days since a fixed one (Howard Hinnant's days_from_civil).
-        let (y, m, d): (i64, i64, i64) = (d.get(..4)?.parse().ok()?, d.get(5..7)?.parse().ok()?, d.get(8..10)?.parse().ok()?);
-        let y = if m <= 2 { y - 1 } else { y };
-        let (era, yoe) = (y.div_euclid(400), y.rem_euclid(400));
-        let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
-        Some(era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468)
-    };
-    let (Some(a), Some(b)) = (n(date), n(today)) else { return day(date) };
+    let (Some(a), Some(b)) = (serial(date), serial(today)) else { return day(date) };
     match b - a {
         0 => "Today".into(),
         1 => "Yesterday".into(),
@@ -303,6 +625,16 @@ mod tests {
         assert_eq!(day_title("2026-12-31", "2027-01-01"), "Yesterday");
         assert_eq!(day_title("2026-12-16", "2026-12-18"), "Wednesday, Dec 16");
         assert_eq!(day_title("2024-02-29", "2026-12-18"), "Thursday, Feb 29");
+    }
+
+    #[test]
+    fn months_turn_and_typed_money_is_read() {
+        assert_eq!((next_month("2026-12", 1), next_month("2026-01", -1)), ("2027-01".into(), "2025-12".into()));
+        assert_eq!((month_shape("2026-12"), month_shape("2028-02")), ((2, 31), (2, 29)));
+        let cents = ["1,250", "$42.5", "42,50", ".5", "0", "1,234.56", "1,2"].map(parse_dollars);
+        assert_eq!(cents, [Some(125_000), Some(4250), Some(4250), Some(50), Some(0), Some(123_456), Some(120)]);
+        assert_eq!(["", ".", "abc", "-5", "1.234", "99999999"].map(parse_dollars), [None; 6]);
+        assert_eq!((away("2027-01-01", "2026-12-31"), away("2026-12-01", "2026-12-04")), ("tomorrow".into(), "3 days ago".into()));
     }
 
     #[test]

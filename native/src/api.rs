@@ -8,7 +8,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::connect::encode;
-use crate::model::{AlwaysWas, Changed, Me, Overview, Purchases, Rule, Rules, Sort};
+use crate::model::{AlwaysWas, Changed, Me, Overview, Plan, Purchases, Rule, Rules, Sort};
+use crate::plan::Edit;
 
 pub const PRODUCTION: &str = "https://budgy.bid";
 /// Purchases a page: a few years come in a handful.
@@ -20,7 +21,7 @@ pub enum Error {
     SignedOut(String),
     NoHousehold,
     /// Someone else changed it first, to this. Nothing was saved.
-    Changed(Option<String>),
+    Changed(Option<String>, String),
     /// No answer. A change may or may not be saved; asking again is safe, since it says what it saw.
     Offline,
     /// The server's words for the person.
@@ -88,11 +89,42 @@ impl Client {
 
     /// None from a server that doesn't have them yet.
     pub fn rules(&self) -> Result<Option<(Rules, String)>, Error> {
-        match self.read("rules", None) {
+        self.newer("rules")
+    }
+
+    pub fn plan(&self) -> Result<Option<(Plan, String)>, Error> {
+        self.newer("plan")
+    }
+
+    fn newer<T: DeserializeOwned>(&self, path: &str) -> Result<Option<(T, String)>, Error> {
+        match self.read(path, None) {
             Ok(Read::New(r, tag)) => Ok(Some((r, tag))),
             Ok(Read::Same) | Err(Error::Refused(_)) => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    pub fn edit(&self, edit: &Edit) -> Result<Changed, Error> {
+        let group = |housing: bool| if housing { "housing" } else { "everyday" };
+        let (path, sent) = match edit {
+            Edit::Target { category, month, to, was } => ("targets/save", json!({ "category": category, "startsMonth": month, "amount": to, "was": was })),
+            Edit::Kind { name, tag, housing, was } => {
+                let was = was.map(|(tag, housing)| json!({ "tag": tag, "group": group(housing) }));
+                ("categories/save", json!({ "name": name, "tag": tag, "group": group(*housing), "was": was }))
+            }
+            Edit::Rename { from, to } => ("categories/rename", json!({ "from": from, "to": to })),
+            Edit::Hide { name, hidden } => ("categories/hide", json!({ "name": name, "hidden": hidden })),
+            Edit::Drop { name, .. } => ("categories/delete", json!({ "name": name })),
+            Edit::Bill { to: Some(to), was } => {
+                let mut sent = json!(to);
+                sent["was"] = json!(was);
+                ("bills/save", sent)
+            }
+            Edit::Bill { to: None, was } => ("bills/delete", json!({ "was": was })),
+            Edit::Pay { to: Some(to), was } => ("pay/save", json!({ "pay": to, "was": was })),
+            Edit::Pay { to: None, was } => ("pay/delete", json!({ "was": was })),
+        };
+        self.change(path, sent)
     }
 
     /// Every purchase. A change between two pages starts it over, so none is missed or there twice.
@@ -186,7 +218,11 @@ fn answer(sent: Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, E
         // Only Budgy's own word for it clears the phone: anything between could answer 401 or 403.
         (401, "signed_out") | (403, "not_allowed") => Error::SignedOut(said),
         (403, "no_household") => Error::NoHousehold,
-        (409, "changed") => Error::Changed(error["now"].as_str().map(Into::into)),
+        (409, "changed") => Error::Changed(
+            // Money comes as cents.
+            error["now"].as_str().map(Into::into).or_else(|| error["now"].as_i64().map(|n| n.to_string())),
+            said,
+        ),
         // No fault of the change: it's tried again.
         (429 | 500.., _) | (_, "") => Error::Offline,
         _ => Error::Refused(said),
@@ -263,7 +299,7 @@ mod tests {
         let moved = a.move_one(&p.id, Some("Kids"), None).unwrap();
         assert_eq!(moved.purchases[0].category, "Kids");
         assert_eq!(b.changes(&tag).unwrap(), Some(moved.tag.clone()));
-        assert_eq!(b.move_one(&p.id, Some("Pets"), None).unwrap_err(), Error::Changed(Some("Kids".into())));
+        assert!(matches!(b.move_one(&p.id, Some("Pets"), None).unwrap_err(), Error::Changed(Some(now), _) if now == "Kids"));
         let Read::New(month, _) = b.overview(Some(&p.date[..7]), None).unwrap() else { panic!() };
         assert!(moved.overviews.contains(&month));
 

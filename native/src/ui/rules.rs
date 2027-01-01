@@ -1,6 +1,6 @@
 //! Rules: where each Store always goes, what that covers, and the ones worth making.
 
-use rune::{Color, El, KeyboardDismissMode, ScrollSpec, Spring, TextEdit, TextStyle, Transition, Tx, col, el, icon, row, text, text_input};
+use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text, text_input};
 
 use super::theme::*;
 use super::{Frame, TOUCH, icons, tiles};
@@ -139,40 +139,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
             col().w_full().gap(18.0).child(head).child(grid).child(more)
         }
     };
-    let slide = Spring::new(0.36, 0.0);
-    let panel = col()
-        .key("rule-sheet")
-        .pin(Some(0.0), None, Some(0.0), Some(0.0))
-        .raise()
-        .role("dialog")
-        .label("Rule")
-        .modal(true, |s: &mut State| s.editing = None)
-        .pt(26.0)
-        .pb(if f.keyboard > f.bottom { f.keyboard + 8.0 } else { f.bottom + 12.0 })
-        .corners([28.0, 28.0, 0.0, 0.0])
-        .fill(t.surface)
-        .child(
-            col()
-                .key("rule-scroll")
-                .w_full()
-                .max_h(if f.keyboard > f.bottom { f.height - f.keyboard - f.top - 60.0 } else { f.height * 0.72 })
-                .child(inside.px(EDGE))
-                .scroll(ScrollSpec::default())
-                .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag),
-        )
-        .transition(Transition::offset(0.0, 520.0))
-        .transition_motion(slide, Spring::new(0.26, 0.0));
-    let scrim = el()
-        .key("rule-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .raise()
-        .a11y_hidden()
-        .fill(Color::BLACK.alpha(if t.dark { 0.55 } else { 0.32 }))
-        .on_press(|s: &mut State| s.editing = None)
-        .focusable(false);
-    vec![scrim, panel]
+    super::panel("rule", "Rule", inside, f, |s: &mut State| s.editing = None)
 }
 
 fn choose_store(s: &State, find: &TextEdit, f: Frame) -> El {

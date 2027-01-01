@@ -8,7 +8,8 @@ use rune::{Haptic, ImpactStrength, Spring, TextEdit, Tx};
 
 use crate::demo;
 use crate::live::{Auth, Live, Save};
-use crate::model::{Choice, Overview, Purchase, Purchases, Rules, Sort};
+use crate::model::{Choice, Overview, Plan, Purchase, Purchases, Rules, Sort};
+use crate::plan::{Edited, Form};
 use crate::rules::Editing;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,6 +17,7 @@ pub enum Tab {
     #[default]
     Overview,
     Spending,
+    Plan,
 }
 
 /// A purchase as it was, for Undo.
@@ -37,6 +39,10 @@ impl Was {
 pub enum Page {
     Tabs,
     Rules,
+    /// One Category, one bill, or the pay, from Plan.
+    Category,
+    Bill,
+    Pay,
 }
 
 /// The purchase just given a Category: what Undo returns, and whether the totals have answered yet.
@@ -137,6 +143,20 @@ pub struct State {
     pub editing: Option<Editing>,
     /// The rule just changed, for Undo.
     pub ruled: Option<crate::rules::Ruled>,
+    pub plan: Option<Plan>,
+    /// Plan shows its bills, not the Budget.
+    pub on_bills: bool,
+    /// Which of the Plan's spans a typical month averages.
+    pub span: usize,
+    /// The Category or bill whose page is open.
+    pub looking: String,
+    /// The month of a chart under the finger, or last was.
+    pub picked: Option<usize>,
+    /// Plan shows the Categories with nothing in them too.
+    pub empty_too: bool,
+    pub form: Option<Form>,
+    /// The change to Plan just made, for Undo.
+    pub edited: Option<Edited>,
     /// Who's signed in, or the way to: the sheet is open.
     pub account: bool,
     pub tab: Tab,
@@ -176,6 +196,14 @@ const LAND: f64 = 0.75;
 pub(crate) const UNDO_FOR: f64 = 7.0;
 
 impl State {
+    /// A chart's month, under the finger.
+    pub fn pick(&mut self, i: usize, tx: &mut Tx) {
+        if self.picked != Some(i) {
+            self.picked = Some(i);
+            tx.haptic(Haptic::Selection);
+        }
+    }
+
     pub fn empty() -> State {
         State {
             live: Live::default(),
@@ -186,6 +214,14 @@ impl State {
             nav: NavigationStackState::new(Page::Tabs),
             editing: None,
             ruled: None,
+            plan: None,
+            on_bills: false,
+            span: 0,
+            looking: String::new(),
+            picked: None,
+            empty_too: false,
+            form: None,
+            edited: None,
             account: false,
             tab: Tab::Overview,
             at: 0,
@@ -222,6 +258,7 @@ impl State {
             purchases,
             loaded: true,
             rules: serde_json::from_str(include_str!("demo/rules.json")).expect("the demo's rules"),
+            plan: serde_json::from_str(include_str!("demo/plan.json")).expect("the demo's Plan"),
             ..State::empty()
         };
         s.pager.from = at;
@@ -393,7 +430,7 @@ impl State {
         if let Some(x) = self.purchases.items.iter_mut().find(|x| x.id == p.id) {
             (x.category, x.moved) = (category.into(), Some(category.into()));
         }
-        self.ruled = None;
+        (self.ruled, self.edited) = (None, None);
         self.filed = Some(Filed {
             id: p.id.clone(),
             store: p.store.clone(),
@@ -601,6 +638,15 @@ impl State {
         if let Some(t) = self.ruled.as_ref().map(|r| r.at + UNDO_FOR) {
             if now >= t {
                 self.ruled = None;
+                tx.animated();
+                changed = true;
+            } else {
+                tx.wake_at(t);
+            }
+        }
+        if let Some(t) = self.edited.as_ref().map(|e| e.at + UNDO_FOR) {
+            if now >= t {
+                self.edited = None;
                 tx.animated();
                 changed = true;
             } else {

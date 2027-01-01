@@ -10,7 +10,7 @@ use crate::house::{Asking, House};
 use crate::lens::{Lens, Saved};
 use crate::demo;
 use crate::live::{Auth, Live, Save};
-use crate::model::{Accounts, Choice, Overview, Plan, Purchase, Purchases, Rules, Sort};
+use crate::model::{Accounts, Choice, Overview, Plan, Purchase, Purchases, Rules, Sort, Tag};
 use crate::plan::{Edited, Form};
 use crate::rules::Editing;
 
@@ -29,11 +29,12 @@ struct Was {
     id: String,
     category: String,
     moved: Option<String>,
+    tag: Tag,
 }
 
 impl Was {
     fn of(p: &Purchase) -> Was {
-        Was { id: p.id.clone(), category: p.category.clone(), moved: p.moved.clone() }
+        Was { id: p.id.clone(), category: p.category.clone(), moved: p.moved.clone(), tag: p.tag }
     }
 }
 
@@ -560,6 +561,7 @@ impl State {
         if let Some(x) = self.purchases.items.iter_mut().find(|x| x.id == p.id) {
             (x.category, x.moved) = (category.into(), Some(category.into()));
         }
+        self.retag(|x| x.id == p.id);
         (self.ruled, self.edited) = (None, None);
         self.filed = Some(Filed {
             id: p.id.clone(),
@@ -591,6 +593,7 @@ impl State {
         let first = filed.was.first().map(|w| w.moved.clone());
         for w in filed.was {
             self.put(&w.id, &filed.category, &w.category, w.moved);
+            self.tagged(&w.id, w.tag);
         }
         self.landing = None;
         if filed.always {
@@ -613,6 +616,26 @@ impl State {
         // Signed in, the totals are the server's to say.
         if self.live.auth != Auth::In {
             demo::moved(&mut self.views, p, from, to);
+        }
+        self.retag(|p| p.id == id);
+    }
+
+    /// A purchase's Tag is its Store's rule's, unless it was moved by itself, and else its Category's: as the server
+    /// has it, until the server's own is here. The icon, the word and the filter all read it.
+    pub(crate) fn retag(&mut self, which: impl Fn(&Purchase) -> bool) {
+        let tags: Vec<(usize, Tag)> = self.purchases.items.iter().enumerate().filter(|(_, p)| which(p)).map(|(i, p)| {
+            let rule = p.moved.is_none().then(|| self.rule_for(&p.store)).flatten().and_then(|r| r.tag);
+            (i, rule.or_else(|| self.choices.iter().find(|c| c.name == p.category).map(|c| c.tag)).unwrap_or(Tag::Nice))
+        }).collect();
+        for (i, tag) in tags {
+            self.purchases.items[i].tag = tag;
+        }
+    }
+
+    /// As it was before, for an Undo.
+    pub(crate) fn tagged(&mut self, id: &str, tag: Tag) {
+        if let Some(p) = self.purchases.items.iter_mut().find(|p| p.id == id) {
+            p.tag = tag;
         }
     }
 

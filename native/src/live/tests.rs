@@ -19,7 +19,7 @@ fn copy(b: &Budget) -> Budget {
     Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone(), rules: b.rules.clone(), plan: b.plan.clone(), ..Budget::default() }
 }
 
-fn ready() -> (State, Budget) {
+pub(crate) fn ready() -> (State, Budget) {
     let (mut s, b) = signed_in();
     let epoch = s.live.epoch;
     s.hear(Answer::Budget(epoch, Ok(Some(Box::new(copy(&b))))), &mut Tx::at(0.5));

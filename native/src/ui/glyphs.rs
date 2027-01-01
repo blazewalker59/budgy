@@ -56,6 +56,11 @@ pub fn mark(s: &State, name: &str, t: &Theme) -> (&'static Icon, Color) {
     (of(name), t.tag(tag(s, name).unwrap_or(Tag::Nice)))
 }
 
+/// A purchase's: its Category's icon, in its own Tag's colour. Its Store's rule can make that another than the Category's.
+pub fn bought(p: &crate::model::Purchase, t: &Theme) -> (&'static Icon, Color) {
+    (of(&p.category), t.tag(p.tag))
+}
+
 /// Its Tag; none for what isn't one of the Household's Categories.
 pub fn tag(s: &State, name: &str) -> Option<Tag> {
     s.choices.iter().find(|c| c.name == name && name != crate::demo::UNSORTED).map(|c| c.tag)

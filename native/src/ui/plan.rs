@@ -258,11 +258,11 @@ fn table(names: &[&'static str], all: Vec<(String, Vec<(String, Color)>)>, every
             for ((x, ink), name) in cells.into_iter().zip(names).filter(|(c, _)| !c.0.is_empty()) {
                 under = under.child(text(format!("{name} {x}")).font(SMALL).color(ink));
             }
-            return r.child(col().w_full().py(5.0).child(text(month).font(SMALL_BOLD).color(t.ink)).child(under));
+            return r.child(col().w_full().py(5.0).a11y_hidden().child(text(month).font(SMALL_BOLD).color(t.ink)).child(under));
         }
-        r = r.child(text(month).font(SMALL).color(t.ink).truncate().w(0.0).grow(1.0).min_w(0.0));
+        r = r.child(text(month).font(SMALL).color(t.ink).a11y_hidden().truncate().w(0.0).grow(1.0).min_w(0.0));
         for (x, ink) in cells {
-            r = r.child(row().w(wide).justify_end().child(text(x).font(SMALL_BOLD).color(ink)));
+            r = r.child(row().w(wide).justify_end().a11y_hidden().child(text(x).font(SMALL_BOLD).color(ink)));
         }
         r
     });

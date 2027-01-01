@@ -46,6 +46,12 @@ def check(job):
             bad.append(f"{where}: {x['name']!r} is {w:.0f} by {h:.0f}")
         if x["role"] != "tab":
             names[(x["role"], x["name"])] += 1
+    for a, b in zip(all, all[1:]):
+        # The bar at the bottom and a sheet float: they're read after what's under them.
+        if b["role"] == "menu":
+            continue
+        if a["inside"][:5] == b["inside"][:5] and b["bounds"][1] + b["bounds"][3] < a["bounds"][1] + 1 and b["bounds"][0] < a["bounds"][0] + a["bounds"][2]:
+            bad.append(f"{where}: {b['name']!r} is read after {a['name']!r}, under it")
     bad += [f"{where}: {n} are all {name!r}" for (role, name), n in names.items() if n > 1 and name]
     return bad
 

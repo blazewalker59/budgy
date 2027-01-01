@@ -119,6 +119,9 @@ if __name__ == "__main__":
     jobs += [(s, z, t, False, d) for s in some for z in SIZES[:2] for t in TEXTS[:2] for d in DAYS]
     # A Household just started has nothing in it.
     jobs += [(s, z, t, False, "../new") for s in some if s in NEW for z in SIZES for t in TEXTS]
+    # GitHub's Mac is slow: there, where it's tightest. All of it runs here before each build.
+    if os.environ.get("CI"):
+        jobs = [j for j in jobs if j[1] == SIZES[0] and j[4] in (None, "2027-01-01", "../new")]
     with pool.ThreadPoolExecutor(os.cpu_count()) as p:
         bad = [x for found in p.map(check, jobs) for x in found]
     print("\n".join(bad))

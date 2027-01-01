@@ -204,7 +204,7 @@ pub fn words(key: impl Into<String>, name: impl Into<String>, before: Option<&'s
         .center_y()
         .press_scale(motion::PRESS_WORDS)
         .children(before.map(|g| icon(g, 17.0).color(ink)))
-        .child(text(name).font(WORDS).color(ink).wrap().shrink().min_w(0.0))
+        .child(text(name).font(WORDS).color(ink).a11y_hidden().wrap().shrink().min_w(0.0))
         .children(after.map(|g| icon(g, 15.0).color(ink)))
 }
 
@@ -493,6 +493,9 @@ impl Row {
             };
             col().gap(1.0).child(name).children(under.map(|u| u.wrap()))
         };
+        // What the row says whole isn't said again in pieces.
+        let names = if self.still { names.a11y_hidden() } else { names };
+        let end = if self.still { self.end.map(|e| e.a11y_hidden()) } else { self.end };
         let mut r = row();
         if let Some(key) = key {
             r = r.key(key);
@@ -501,9 +504,9 @@ impl Row {
         r = if self.still { r.role("group") } else { r.role("button").focusable(true).press_scale(motion::PRESS_ROW) };
         // Large text: what's at the end goes under the name, so neither is cut short.
         if stacks {
-            return r.children(self.lead).child(names.children(self.end).w(0.0).grow(1.0).min_w(0.0));
+            return r.children(self.lead).child(names.children(end).w(0.0).grow(1.0).min_w(0.0));
         }
-        r.children(self.lead).child(names.w(0.0).grow(1.0).min_w(0.0)).children(self.end)
+        r.children(self.lead).child(names.w(0.0).grow(1.0).min_w(0.0)).children(end)
     }
 }
 

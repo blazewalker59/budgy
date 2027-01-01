@@ -11,6 +11,7 @@
 
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { accountsView } from './accountsView'
 import { planView } from './planView'
 import { deviceBearer, findDevice, revokeDevice } from './devices'
 import {
@@ -45,15 +46,26 @@ import {
   renameCategory,
 } from '@/lib/ledger/categories'
 import {
+  fileMoneyInSeen,
+  removeAccount,
   removePaySchedule,
   removePlannedExpense,
+  saveAccountSeen,
+  saveBalanceSeen,
+  saveBaselineSeen,
   saveCategoryKind,
+  saveLabelSeen,
   savePaySchedule,
 } from '@/lib/ledger/checked'
+import { deleteLabel } from '@/lib/ledger/labels'
 import { savePlannedExpense } from '@/lib/ledger/plans'
 import { saveTarget } from '@/lib/ledger/targets'
 import { payInput } from '@/lib/model/pay'
 import { restoreMoves, saveStoreRule } from '@/lib/ledger/storeRules'
+import { listMoneyIn } from '@/lib/moneyIn/service'
+import { MAX_BALANCE_CENTS, accountInput } from '@/lib/model/accounts'
+import { labelInput, labelName } from '@/lib/model/labels'
+import { MONEY_IN_USES } from '@/lib/model/moneyIn'
 import { buildBook } from '@/lib/model/book'
 import { today } from '@/lib/model/dates'
 import { ANY_SOURCE, everyTxn } from '@/lib/model/ledger'
@@ -181,18 +193,33 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
         headers: { etag, 'cache-control': 'private, no-store' },
       })
     const load = async () => buildBook(await loadLedger(scope), day)
-    return json(200, await read(load, url.searchParams, household), etag)
+    return json(200, await read(load, url.searchParams, household, scope), etag)
   }
 
   const change = CHANGES[route]
   if (!change) throw new Refusal(404, 'not_found', 'There’s nothing here.')
-  const { extra, about } = await change(scope, await body(request))
+  const { extra, about } = await change(
+    scope,
+    await body(request),
+    device.memberEmail,
+  )
   const day = today(household.timeZone)
   const etag = await currentTag(scope, day)
   const book = buildBook(await loadLedger(scope), day)
   return json(
     200,
-    { ...after(book, household, about), ...extra, tag: etag },
+    {
+      ...after(book, household, about),
+      ...('accounts' in about && {
+        accounts: accountsView(
+          book,
+          await listMoneyIn(scope),
+          household.owners,
+        ),
+      }),
+      ...extra,
+      tag: etag,
+    },
     etag,
   )
 }
@@ -212,6 +239,7 @@ type Read = (
   book: () => Promise<Book>,
   query: URLSearchParams,
   household: Household,
+  scope: HouseholdDatabase,
 ) => Promise<unknown>
 
 const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
@@ -231,6 +259,9 @@ const READS: Partial<Record<string, Read>> = {
   'GET rules': async (book) => rulesView(await book()),
 
   'GET plan': async (book) => planView(await book()),
+
+  'GET accounts': async (book, _, { owners }, scope) =>
+    accountsView(await book(), await listMoneyIn(scope), owners),
 
   /** `lens` is a Lens as JSON; `after` the last purchase the phone has. */
   'GET purchases': async (book, query) => {
@@ -259,9 +290,12 @@ type About =
   | { store: string; rules?: boolean }
   /** What Plan shows; `all` when purchases may have moved too. */
   | { plan: 'some' | 'all' }
+  /** What Accounts shows, and the same. */
+  | { accounts: 'some' | 'all' }
 type Change = (
   scope: HouseholdDatabase,
   sent: unknown,
+  by: string,
 ) => Promise<{ about: About; extra?: Record<string, unknown> }>
 
 const ID = z.string().min(1).max(16)
@@ -329,6 +363,30 @@ const planInput = z.object({
   cadence: z.enum(['once', 'monthly', 'quarterly', 'semiannual', 'annual']),
   anchor: z.iso.date(),
   active: z.boolean(),
+})
+
+const accountFields = accountInput.omit({ name: true }).extend({
+  securedBy: NAME.nullable(),
+  label: labelName.nullable(),
+  displayName: NAME.nullable(),
+})
+const BALANCE = z
+  .number()
+  .int()
+  .min(-MAX_BALANCE_CENTS)
+  .max(MAX_BALANCE_CENTS)
+  .nullable()
+const balanceInput = z.object({
+  date: z.iso.date(),
+  /** Null: none that day. */
+  amount: BALANCE,
+  was: BALANCE,
+})
+const filingInput = z.object({
+  use: z.enum(MONEY_IN_USES),
+  category: NAME.nullable(),
+  offset: CENTS.min(1).nullable(),
+  note: z.string().trim().max(200).nullable(),
 })
 
 const CHANGES: Partial<Record<string, Change>> = {
@@ -444,20 +502,95 @@ const CHANGES: Partial<Record<string, Change>> = {
     await removePaySchedule(scope, was)
     return { about: { plan: 'some' } }
   },
+
+  /** With `balance`, that day's too: a new one's first, a closed one's last. */
+  'POST accounts/save': async (scope, sent, by) => {
+    const { name, account, was, balance } = check(
+      z.object({
+        name: NAME,
+        account: accountFields,
+        was: accountFields.nullable(),
+        balance: balanceInput.optional(),
+      }),
+      sent,
+    )
+    await saveAccountSeen(scope, name, account, was)
+    if (balance)
+      await saveBalanceSeen(
+        scope,
+        { account: name, ...balance },
+        balance.was,
+        by,
+      )
+    return {
+      about: { accounts: was?.owner === account.owner ? 'some' : 'all' },
+    }
+  },
+  /** Only one without purchases. */
+  'POST accounts/delete': async (scope, sent) => {
+    const { name, was } = check(z.object({ name: NAME, was: BALANCE }), sent)
+    await removeAccount(scope, name, was)
+    return { about: { accounts: 'some' } }
+  },
+  'POST balances/save': async (scope, sent, by) => {
+    const { was, ...balance } = check(
+      balanceInput.extend({ account: NAME }),
+      sent,
+    )
+    await saveBalanceSeen(scope, balance, was, by)
+    return { about: { accounts: 'some' } }
+  },
+  'POST labels/save': async (scope, sent) => {
+    const { label, was, accounts } = check(
+      z.object({
+        label: labelInput,
+        was: labelInput.nullable(),
+        accounts: z
+          .array(z.object({ name: NAME, displayName: NAME.nullable() }))
+          .max(40)
+          .default([]),
+      }),
+      sent,
+    )
+    await saveLabelSeen(scope, label, was, accounts)
+    return { about: { accounts: 'some' } }
+  },
+  'POST labels/delete': async (scope, sent) => {
+    const { name } = check(z.object({ name: labelName }), sent)
+    await deleteLabel(scope, name)
+    return { about: { accounts: 'some' } }
+  },
+  /** The day net worth is counted from; null for the one worked out. */
+  'POST worth/start': async (scope, sent) => {
+    const day = z.iso.date().nullable()
+    const { date, was } = check(z.object({ date: day, was: day }), sent)
+    const { baseline } = await loadLedger(scope)
+    await saveBaselineSeen(scope, date, baseline, was)
+    return { about: { accounts: 'some' } }
+  },
+  /** An offset is a purchase of its own, so those may differ now. */
+  'POST money-in/save': async (scope, sent, by) => {
+    const { id, filing, was } = check(
+      z.object({ id: ID, filing: filingInput, was: filingInput }),
+      sent,
+    )
+    await fileMoneyInSeen(scope, id, filing, was, by)
+    return { about: { accounts: 'all' } }
+  },
 }
 
 /** What a change alters on screen: the totals, what's to sort, the rows. */
 function after(book: Book, { owners }: Household, about: About) {
   const suggest = suggester(book.ix, book.today)
   const now = book.today.slice(0, 7)
-  if ('plan' in about)
+  if ('plan' in about || 'accounts' in about)
     return {
       overviews: [overviewView(book, { month: now, owners })],
       sort: sortView(book),
       purchases: [],
       plan: planView(book),
       /** Purchases may read differently now: read them again. */
-      reread: about.plan === 'all',
+      reread: ('plan' in about ? about.plan : about.accounts) === 'all',
     }
   const store = 'store' in about ? about.store.toLowerCase() : null
   const rows = everyTxn(book.ix).filter((t) =>

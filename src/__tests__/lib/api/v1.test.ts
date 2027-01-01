@@ -8,6 +8,7 @@ import { and, eq } from 'drizzle-orm'
 import { testDatabase } from '../../helpers/d1'
 import type { DatabaseSync } from 'node:sqlite'
 import type { CloudflareEnv, Database } from '@/lib/db'
+import type { AccountsView } from '@/lib/api/accountsView'
 import type { PlanView } from '@/lib/api/planView'
 import type {
   OverviewView,
@@ -18,9 +19,11 @@ import type {
 import type { Plan } from '@/lib/model/types'
 import {
   apiTokens,
+  bankAccounts,
   householdMembers,
   households,
   imports,
+  moneyIn,
   storeRules,
   transactions,
   user,
@@ -36,6 +39,7 @@ import { loadLedger, moveTransaction } from '@/lib/ledger/queries'
 import { saveTarget } from '@/lib/ledger/targets'
 import { savePlannedExpense } from '@/lib/ledger/plans'
 import { saveStoreRule } from '@/lib/ledger/storeRules'
+import { netWorth } from '@/lib/model/accounts'
 import { buildBook } from '@/lib/model/book'
 import { categoryOf } from '@/lib/model/ledger'
 import { monthView } from '@/lib/model/month'
@@ -737,6 +741,243 @@ describe('changes', () => {
     await post(sam, 'pay/delete', { was: { ...pay, amount: 1 } })
     const done = await plan()
     expect([done.bills, done.pay]).toEqual([before.a.bills, before.a.pay])
+  })
+
+  it('accounts: balances, labels and net worth, each only as it was seen', async () => {
+    const view = (who = sam) => read<AccountsView>(who, 'accounts')
+    const one = async (name: string, who = sam) =>
+      (await view(who)).accounts.find((a) => a.name === name)
+    const bobs = await view(bob)
+    const ok = async (path: string, sent: unknown, who = sam) => {
+      const res = await post(who, path, sent)
+      expect(res.status, `${path} ${await res.clone().text()}`).toBe(200)
+      return (await res.json()) as Changed & { accounts: AccountsView }
+    }
+    const refused = async (
+      status: number,
+      path: string,
+      sent: unknown,
+      who = riley,
+    ) => expect((await post(who, path, sent)).status, path).toBe(status)
+    const savings = {
+      owner: 'Joint',
+      kind: 'savings',
+      institution: null,
+      closed: false,
+      securedBy: null,
+      label: null,
+      displayName: null,
+    }
+    const card = { ...savings, kind: 'credit' }
+
+    // Added with its first Balance; a retry is the same again.
+    const add = {
+      name: 'Savings',
+      account: savings,
+      was: null,
+      balance: { date: '2026-12-01', amount: 100000, was: null },
+    }
+    await ok('accounts/save', add)
+    await ok('accounts/save', add)
+    await ok('accounts/save', {
+      name: 'Visa',
+      account: card,
+      was: null,
+      balance: { date: '2026-12-01', amount: 20000, was: null },
+    })
+    await refused(400, 'accounts/save', { ...add, account: card })
+
+    // Balances: what's held less what's owed, as the web has it.
+    const day = { account: 'Savings', date: '2026-12-18' }
+    const now = await ok('balances/save', { ...day, amount: 150000, was: null })
+    expect(now.accounts).toEqual(await view(riley))
+    const a = householdDatabase(newClient(), 'a')
+    const ledger = await loadLedger(a)
+    expect(now.accounts.worth).toEqual(netWorth(ledger))
+    expect(now.accounts.worth).toEqual({
+      assets: 150000,
+      debts: 20000,
+      net: 130000,
+    })
+    expect(now.accounts.baseline).toMatchObject({
+      date: '2026-12-01',
+      auto: true,
+      change: 50000,
+    })
+    expect(now.accounts.time.net.at(-1)).toBe(130000)
+    expect(now.accounts.time.debts.at(-1)).toBe(20000)
+    await refused(409, 'balances/save', { ...day, amount: 1, was: null })
+    await refused(409, 'balances/save', { ...day, amount: null, was: 7 })
+    await refused(409, 'balances/save', {
+      ...day,
+      account: 'Nope',
+      amount: 1,
+      was: null,
+    })
+    await ok('balances/save', { ...day, amount: null, was: 150000 })
+    expect((await one('Savings'))!.balance).toBe(100000)
+
+    // A label: made and given at once, renamed, recoloured by two, removed.
+    const kid = { name: 'Addie', color: 'teal' }
+    await ok('labels/save', {
+      label: kid,
+      was: null,
+      accounts: [{ name: 'Savings', displayName: 'Rainy day' }],
+    })
+    await ok('labels/save', { label: { ...kid, name: 'Ada' }, was: kid })
+    await refused(409, 'labels/save', {
+      label: { ...kid, color: 'red' },
+      was: kid,
+    })
+    expect(await one('Savings')).toMatchObject({
+      label: 'Ada',
+      displayName: 'Rainy day',
+    })
+    const labelled = { ...savings, label: 'Ada', displayName: 'Rainy day' }
+
+    // Changed by two at once, then closed with its last Balance.
+    await refused(409, 'accounts/save', {
+      name: 'Savings',
+      account: { ...savings, owner: 'Riley' },
+      was: savings,
+    })
+    const closed = { ...labelled, closed: true }
+    await ok('accounts/save', {
+      name: 'Savings',
+      account: closed,
+      was: labelled,
+      balance: { ...day, account: undefined, amount: 0, was: null },
+    })
+    const after = await view()
+    expect(after.closed).toEqual(['Savings'])
+    expect(after.worth.net).toBe(-20000)
+
+    // Where net worth starts.
+    await ok('worth/start', { date: '2026-12-10', was: null })
+    await refused(409, 'worth/start', { date: '2026-12-11', was: null })
+    expect((await view(riley)).baseline).toMatchObject({
+      date: '2026-12-10',
+      auto: false,
+    })
+    await ok('worth/start', { date: null, was: '2026-12-10' })
+
+    // The other Household has none of it, and can't touch or point at it.
+    expect(await view(bob)).toEqual(bobs)
+    const kept = await view()
+    await refused(
+      409,
+      'balances/save',
+      { account: 'Visa', date: '2026-12-01', amount: 1, was: null },
+      bob,
+    )
+    await refused(
+      409,
+      'balances/save',
+      { account: 'Visa', date: '2026-12-01', amount: 1, was: 20000 },
+      bob,
+    )
+    await refused(
+      409,
+      'accounts/save',
+      { name: 'Visa', account: savings, was: card },
+      bob,
+    )
+    await refused(409, 'accounts/delete', { name: 'Visa', was: 20000 }, bob)
+    await refused(
+      409,
+      'labels/save',
+      {
+        label: { name: 'X', color: 'red' },
+        was: { name: 'Ada', color: 'teal' },
+      },
+      bob,
+    )
+    await refused(
+      400,
+      'accounts/save',
+      { name: 'Mine', account: { ...card, label: 'Ada' }, was: null },
+      bob,
+    )
+    await ok('labels/delete', { name: 'Ada' }, bob)
+    expect(await view()).toEqual(kept)
+    expect(await view(bob)).toEqual(bobs)
+
+    // Deleted only as it was seen, without purchases, and not a bank's.
+    await ok('labels/delete', { name: 'Ada' })
+    expect(await one('Savings')).toMatchObject({
+      label: null,
+      displayName: 'Rainy day',
+    })
+    await refused(409, 'accounts/delete', { name: 'Visa', was: 1 })
+    sqlite.exec('PRAGMA foreign_keys = OFF')
+    await a.insert(bankAccounts).values(
+      householdRow(a, {
+        connectionId: 'bc',
+        providerId: 'x',
+        name: 'V',
+        institution: 'Bank',
+        currency: 'USD',
+        account: 'Visa',
+      }),
+    )
+    await refused(400, 'accounts/delete', { name: 'Visa', was: 20000 })
+    await a.delete(bankAccounts)
+    await ok('accounts/delete', { name: 'Visa', was: 20000 })
+    await ok('accounts/save', { ...add, name: 'Card', balance: undefined })
+    await refused(400, 'accounts/delete', { name: 'Card', was: null })
+    expect((await view()).accounts.map((x) => x.name).sort()).toEqual([
+      'Card',
+      'Savings',
+    ])
+  })
+
+  it('money in: filed, undone exactly, and only as it was seen', async () => {
+    for (const id of ['a', 'b']) {
+      const scope = householdDatabase(newClient(), id)
+      await scope.insert(moneyIn).values(
+        householdRow(scope, {
+          id: 'm1',
+          account: 'Card',
+          date: '2026-12-09',
+          month: '2026-12',
+          description: 'VENMO',
+          store: 'Venmo',
+          amount: 5000,
+          use: 'review',
+          sourceKey: 'k',
+        }),
+      )
+    }
+    const view = (who = sam) => read<AccountsView>(who, 'accounts')
+    const before = { a: await view(), b: await view(bob) }
+    const spent = await read<OverviewView>(sam, 'overview')
+    expect(before.a.moneyIn.toReview).toBe(1)
+    const review = { use: 'review', category: null, offset: null, note: null }
+    const offset = {
+      use: 'offset',
+      category: 'Kids',
+      offset: 2000,
+      note: 'half',
+    }
+    const file = (filing: unknown, was: unknown, who = sam) =>
+      post(who, 'money-in/save', { id: 'm1', filing, was })
+
+    const res = await file(offset, review)
+    expect(res.status).toBe(200)
+    const done = (await res.json()) as Changed & { accounts: AccountsView }
+    expect(done.accounts.moneyIn.items[0]).toMatchObject(offset)
+    expect(done.accounts.moneyIn.months[0]).toMatchObject({ offsets: 2000 })
+    expect(done.overviews[0]).not.toEqual(spent)
+    expect((await file(offset, review, riley)).status).toBe(200)
+    expect(
+      (await file({ ...review, use: 'income' }, review, riley)).status,
+    ).toBe(409)
+    expect((await file({ ...offset, offset: 5001 }, offset)).status).toBe(400)
+    expect(await view(bob)).toEqual(before.b)
+
+    expect((await file(review, offset)).status).toBe(200)
+    expect(await view()).toEqual(before.a)
+    expect(await read<OverviewView>(sam, 'overview')).toEqual(spent)
   })
 
   it('stop suggesting a rule once it’s dismissed', async () => {

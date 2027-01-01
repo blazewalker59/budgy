@@ -4,13 +4,15 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Ledger, Txn } from '@/lib/model/types'
+import type { MoneyIn, MoneyInUse } from '@/lib/model/moneyIn'
+import type { AccountKind, Ledger, Txn } from '@/lib/model/types'
 import {
   overviewView,
   purchasesView,
   rulesView,
   sortView,
 } from '@/lib/api/views'
+import { accountsView } from '@/lib/api/accountsView'
 import { planView } from '@/lib/api/planView'
 import { buildBook } from '@/lib/model/book'
 import { DEFAULT_CATEGORIES } from '@/lib/model/defaults'
@@ -87,8 +89,6 @@ for (const month of monthRange('2026-12', 12))
       )
     }
 buy('2026-09-03', 'Anchor Insurance', 'Insurance', 2, 64200)
-for (const m of ['01', '07'])
-  buy(`2026-${m}-14`, 'Evergreen Pest Control', 'Household', 0, 16500)
 buy('2026-12-06', 'Hearth Goods', 'Household', 0, -3450)
 buy('2026-12-12', 'Toy Attic', 'Kids', 1, 6840, { note: 'Gift for Theo' })
 const NEW: Array<[string, number, number, number]> = [
@@ -103,6 +103,9 @@ const NEW: Array<[string, number, number, number]> = [
 ]
 for (const [store, day, account, amount] of NEW)
   buy(`2026-12-${day}`, store, 'Uncategorized', account, amount)
+
+for (const m of ['01', '07'])
+  buy(`2026-${m}-14`, 'Evergreen Pest Control', 'Household', 0, 16500)
 
 /** Stores the bank gave no Category, which a rule puts somewhere. */
 const RULES: Record<string, string> = {
@@ -127,18 +130,70 @@ const T: Record<string, number> = {
   Shopping: 9000,
   Subscriptions: 3000,
 }
+/** Name, owner, kind, bank, its first Balance, a month's change, and wobble. */
+const HOLD: Array<
+  [string, string, AccountKind, string, number, number, number]
+> = [
+  ["Sam's Card", 'Sam', 'credit', 'Northwind Bank', 124000, 2100, 38000],
+  ["Riley's Card", 'Riley', 'credit', 'Harbor Card', 88000, 1500, 31000],
+  ['Joint Checking', 'Joint', 'checking', 'Northwind Bank', 612000, 9000, 9e4],
+  ['Rainy Day', 'Joint', 'savings', 'Northwind Bank', 1420000, 52000, 21000],
+  ['Index Fund', 'Joint', 'brokerage', 'Summit Invest', 3810000, 9e4, 14e4],
+  ["Sam's 401(k)", 'Sam', 'retirement', 'Summit Invest', 8240000, 13e4, 21e4],
+  ["Riley's Roth IRA", 'Riley', 'retirement', 'Summit Invest', 41e5, 6e4, 9e4],
+  ['Theo 529', 'Theo', 'education', 'College Fund', 1260000, 27000, 3e4],
+  ['Maple Street', 'Joint', 'property', '', 41800000, 12e4, 0],
+  ['Home Loan', 'Joint', 'loan', 'Lakeside Mortgage', 28640000, -61000, 0],
+]
+const balances: Ledger['balances'] = HOLD.flatMap(
+  ([account, , , , first, monthly, wobble]) => [
+    ...monthRange('2026-12', 12).map((m, i) => ({
+      account,
+      date: i === 11 ? '2026-12-17' : `${m}-28`,
+      amount: Math.round(first + i * monthly + (rand() - 0.5) * wobble),
+    })),
+  ],
+)
+const CAME: Array<[number, string, number, MoneyInUse]> = [
+  [18, 'Payroll Sam', 238500, 'income'],
+  [16, 'Venmo Jordan', 4200, 'review'],
+  [14, 'Mobile Deposit', 12500, 'review'],
+  [11, 'Payroll Riley', 214000, 'income'],
+  [9, 'From Savings', 50000, 'transfer'],
+  [4, 'Payroll Sam', 238500, 'income'],
+]
+const moneyIn: Array<MoneyIn> = ['2026-12', '2026-11', '2026-10'].flatMap(
+  (month, k) =>
+    CAME.filter((c) => !k || c[3] !== 'review').map(
+      ([day, store, amount, use], i) => ({
+        id: `mi${k}${i}`,
+        account: 'Joint Checking',
+        date: `${month}-${String(day).padStart(2, '0')}`,
+        month,
+        description: store.toUpperCase(),
+        store,
+        amount,
+        use,
+        category: null,
+        offset: null,
+        note: null,
+      }),
+    ),
+)
 const ledger: Ledger = {
   categories: [...DEFAULT_CATEGORIES],
-  accounts: ACCOUNTS.map((name, i) => ({
+  accounts: HOLD.map(([name, owner, kind, institution]) => ({
     name,
     sourceName: name,
-    owner: ['Sam', 'Riley', 'Joint'][i]!,
-    kind: i === 2 ? 'checking' : 'credit',
-    institution: null,
+    owner,
+    kind,
+    institution: institution || null,
     closed: false,
-    securedBy: null,
+    securedBy: kind === 'loan' ? 'Maple Street' : null,
+    label: owner === 'Theo' ? 'Theo' : null,
+    displayName: owner === 'Theo' ? '529' : null,
   })),
-  labels: [],
+  labels: [{ name: 'Theo', color: 'teal' }],
   txns: txns.sort((a, b) => a.date.localeCompare(b.date)),
   pay: ['Sam', 'Riley'].map((name, i) => ({
     id: `ps_demo${i}`,
@@ -148,7 +203,7 @@ const ledger: Ledger = {
     anchor: i ? '2026-12-11' : '2026-12-04',
     secondDay: null,
   })),
-  balances: [],
+  balances,
   lenses: [],
   rules: Object.entries(RULES).map(([store, category]) => ({
     sourceCategory: '*',
@@ -210,3 +265,4 @@ save(
 save('sort.json', sortView(book))
 save('rules.json', rulesView(book))
 save('plan.json', planView(book))
+save('accounts.json', accountsView(book, moneyIn, owners))

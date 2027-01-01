@@ -122,7 +122,7 @@ export function monthFlow(
   nodes.push(...spending)
 
   if (compact) {
-    const cats = view.everyday
+    const cats = view.tagged
       .filter((c) => c.spent > 0)
       .sort((a, b) => b.spent - a.spent || a.name.localeCompare(b.name))
     for (const c of cats.slice(0, COMPACT_TOP)) {
@@ -146,7 +146,7 @@ export function monthFlow(
   }
 
   for (const tag of TAGS) {
-    const cats = view.everyday
+    const cats = view.tagged
       .filter((c) => c.tag === tag && c.spent > 0)
       .sort((a, b) => b.spent - a.spent || a.name.localeCompare(b.name))
     const sum = cats.reduce((n, c) => n + c.spent, 0)

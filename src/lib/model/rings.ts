@@ -6,7 +6,7 @@
  */
 
 import { TAGS, TAG_LABELS } from './types'
-import type { CategoryMonth, MonthView } from './month'
+import type { MonthView, TagPart } from './month'
 import type { Tag } from './types'
 
 /** A Category smaller than this share of everyday folds with the others. */
@@ -17,9 +17,9 @@ export interface RingSlice {
   tag: Tag
   value: number
   /** The Category, or null for a folded slice. */
-  category: CategoryMonth | null
+  category: TagPart | null
   /** What a folded slice holds, biggest first. */
-  folded: Array<CategoryMonth>
+  folded: Array<TagPart>
   /** Its place among the Categories shown on their own, biggest 0; null when folded. */
   rank: number | null
 }
@@ -34,7 +34,7 @@ export interface Rings {
 
 /** `top`: how many Categories may have a slice of their own (one per color). */
 export function everydayRings(view: MonthView, top: number): Rings {
-  const spent = view.everyday
+  const spent = view.tagged
     .filter((c) => c.spent > 0)
     .sort((a, b) => b.spent - a.spent || a.name.localeCompare(b.name))
   const total = spent.reduce((n, c) => n + c.spent, 0)

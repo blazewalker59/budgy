@@ -7,7 +7,7 @@
 
 import { useMemo, useState } from 'react'
 import { ChevronLeft } from 'lucide-react'
-import type { CategoryMonth, MonthView } from '@/lib/model/month'
+import type { MonthView, TagPart } from '@/lib/model/month'
 import type { RingSlice } from '@/lib/model/rings'
 import { everydayRings } from '@/lib/model/rings'
 import { TAG_LABELS } from '@/lib/model/types'
@@ -22,7 +22,7 @@ const DONUT = 260
 const percent = (part: number, whole: number) =>
   whole ? `${Math.round((part / whole) * 100)}%` : '0%'
 
-function storesOf(c: CategoryMonth) {
+function storesOf(c: TagPart) {
   const by = new Map<string, number>()
   for (const t of c.txns) by.set(t.store, (by.get(t.store) ?? 0) + t.amount)
   return [...by]
@@ -30,14 +30,14 @@ function storesOf(c: CategoryMonth) {
     .sort((a, b) => b.value - a.value || a.store.localeCompare(b.store))
 }
 
-const isOver = (c: CategoryMonth | null) =>
-  !!c && c.target !== null && c.spent > c.target
+const isOver = (c: TagPart | null) =>
+  !!c && c.target !== null && c.of.spent > c.target
 
 export function WhereItWent({ view }: { view: MonthView }) {
   const rings = useMemo(() => everydayRings(view, MIX_COLORS.length), [view])
   /** The slice tapped, and a Category tapped within a folded one. */
   const [open, setOpen] = useState<RingSlice | null>(null)
-  const [inner, setInner] = useState<CategoryMonth | null>(null)
+  const [inner, setInner] = useState<TagPart | null>(null)
   const [hover, setHover] = useState<string | null>(null)
 
   // The biggest Categories a color each, by rank; the rest gray.
@@ -203,13 +203,7 @@ function rankedSlices(slices: Array<RingSlice>): Array<RingSlice> {
 }
 
 /** A Category's Stores, each with its share of the Category. */
-function Stores({
-  category,
-  color,
-}: {
-  category: CategoryMonth
-  color: string
-}) {
+function Stores({ category, color }: { category: TagPart; color: string }) {
   const stores = storesOf(category)
   const top = stores[0]?.value ?? 1
   return (

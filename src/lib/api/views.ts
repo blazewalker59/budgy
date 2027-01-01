@@ -162,7 +162,9 @@ export function overviewView(
         value: r.value,
         color: r.rank === null ? MIX_REST : MIX_COLORS[r.rank]!,
         /** The Categories in it: itself, or the small ones together. */
-        holds: r.category ? [r.category.name] : r.folded.map((c) => c.name),
+        holds: r.category
+          ? [r.category.of.name]
+          : [...new Set(r.folded.map((c) => c.of.name))],
       })),
     },
     flow: monthFlow(view, pay?.amount ?? null, { compact: true }),

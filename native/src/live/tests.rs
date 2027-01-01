@@ -792,7 +792,10 @@ fn what_is_missing_comes_when_it_can_and_what_was_there_stays() {
 fn the_charts_are_asked_for_once_and_their_trouble_is_theirs() {
     let (mut s, _) = ready();
     let whole = crate::demo::spend(&State::demo().exploring()).unwrap();
-    s.open_charts(&mut Tx::at(1.0));
+    s.tab = crate::state::Tab::Spending;
+    s.explore.got.clear();
+    s.explore.asked = None;
+    s.look_again(&mut Tx::at(1.0));
     let take = |s: &mut State| s.live.asked.iter().position(|j| matches!(j, Job::Explore(_))).map(|i| s.live.asked.remove(i));
     let Some(Job::Explore(ask)) = take(&mut s) else { panic!("not asked") };
     s.live_poll(&mut Tx::at(1.1));
@@ -808,4 +811,63 @@ fn the_charts_are_asked_for_once_and_their_trouble_is_theirs() {
     let tag = s.live.tag.clone();
     s.hear(Answer::Explore(ask, Ok(Box::new((whole, tag)))), &mut Tx::at(1.5));
     assert!(s.spend().unwrap().1 && s.unexplored().is_none() && take(&mut s).is_none());
+}
+
+/// Every bar there is, tapped: what's listed is what the server counted and added up.
+#[test]
+#[ignore = "needs a local server"]
+fn every_bar_lists_what_it_says() {
+    use crate::explore::Chart;
+    let get = |k: &str| std::env::var(k).unwrap();
+    let clients = [Client::new(&get("BUDGY_TEST_URL"), &get("BUDGY_TEST_A")), Client::new(&get("BUDGY_TEST_URL"), &get("BUDGY_TEST_B"))];
+    let mut now = 0.0;
+    let mut phones = clients.clone().map(|c| {
+        let mut s = State::empty();
+        s.open(c, 1, store::Copy::default(), &mut Tx::at(0.0));
+        s
+    });
+    settled(&mut phones, &clients, &mut now);
+    assert!(phones[0].spend().is_some_and(|x| x.1), "had before it's opened");
+    phones[0].tab = crate::state::Tab::Spending;
+    let mut bars = 0;
+    for (chart, _) in Chart::ALL {
+        phones[0].use_chart(chart, &mut Tx::at(now));
+        settled(&mut phones, &clients, &mut now);
+        let (x, fresh) = phones[0].spend().map(|(x, f)| (x.clone(), f)).unwrap();
+        assert!(fresh);
+        let planned = |s: &State| s.lines.iter().any(|l| s.purchases.items[l.at].planned);
+        // Each, and what it says: a month, or all of it.
+        let months = x.months.len() as i64;
+        let all: Vec<(String, i64, i64)> = match chart {
+            Chart::Categories => x.categories.iter().map(|c| (c.name.clone(), c.total, months)).collect(),
+            Chart::Accounts => x.sources.iter().map(|a| (a.account.clone(), a.amount, months)).collect(),
+            Chart::Stores => x.stores.iter().map(|a| (a.store.clone(), a.amount, 1)).collect(),
+            Chart::Months => x.trend.iter().map(|m| (m.month.clone(), m.total, 1)).collect(),
+        };
+        for (id, amount, over) in all {
+            phones[0].tap_bar(&id, &mut Tx::at(now));
+            settled(&mut phones, &clients, &mut now);
+            let s = &phones[0];
+            assert!(s.spend().is_some_and(|(y, f)| f && y.trend.len() == x.trend.len() && y.categories.len() == x.categories.len()), "{id}: the others stay");
+            let f = s.figures().unwrap();
+            assert!(f.fresh, "{id}");
+            // Everyday spending leaves out housing and what's planned; a Store's sum leaves out nothing.
+            if chart == Chart::Stores {
+                assert_eq!(s.listed.1, amount, "{id}");
+            } else if chart == Chart::Categories && !planned(s) {
+                assert!((s.listed.1 - amount * over).abs() <= over, "{id}: {} and {amount} over {over}", s.listed.1);
+            }
+            if chart != Chart::Stores {
+                assert!((f.spent - amount).abs() <= 1, "{id}: {} and {amount}", f.spent);
+            }
+            if let Some(y) = s.explore.got.iter().rev().find(|g| g.0 == s.exploring()) {
+                assert_eq!(s.listed.0 as u32, y.2.count, "{id}");
+            }
+            phones[0].tap_bar(&id, &mut Tx::at(now));
+            assert!(phones[0].lens.is_empty() && phones[0].explore.zoom.is_none());
+            bars += 1;
+        }
+    }
+    println!("{bars} bars, {} purchases", phones[0].purchases.items.len());
+    assert!(bars > 20);
 }

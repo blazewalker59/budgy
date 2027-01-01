@@ -234,8 +234,8 @@ impl State {
         self.back(tx);
         (self.tab, self.lens) = (Tab::Spending, Default::default());
         self.query = TextEdit::new(store);
-        self.relist();
-        tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
+        self.from_elsewhere();
+        self.look_again(tx);
     }
 }
 

@@ -396,10 +396,12 @@ impl State {
             };
             let session = store::begin();
             let (copy, chart, by_date) = (store::load(), store::chart(), store::flag("bills-by-date"));
+            let (bars, size) = (store::small("spending-chart"), store::small("spending-size"));
             on_ui(move |s, tx| {
                 s.card.tab = chart;
                 s.open(Client::new(&base, &token), session, copy, tx);
                 s.by_date = by_date;
+                s.recall(bars, size);
                 tx.instant();
             });
         });
@@ -422,6 +424,7 @@ impl State {
         self.live.tag = if whole { v.tag } else { String::new() };
         (self.months, self.views, self.choices, self.rules, self.plan, self.accounts) = (v.months, v.overviews, v.choices, v.rules, v.plan, v.accounts);
         (self.house, self.lenses, self.banks) = (v.house, v.lenses, v.banks);
+        self.explore.got = v.spent;
         if let Some(o) = self.views.values().next() {
             self.today = o.today.clone();
         }
@@ -540,6 +543,7 @@ impl State {
             house: self.house.clone(),
             banks: self.banks.clone(),
             lenses: self.lenses.clone(),
+            spent: self.plain_spend(),
         };
         let session = self.live.session;
         std::thread::spawn(move || store::keep_views(session, &v));
@@ -668,7 +672,11 @@ impl State {
                         if tag != self.live.tag {
                             self.sooner(tx);
                         }
+                        let plain = ask.lens == crate::lens::Lens::default();
                         self.explored(*ask, tag, x);
+                        if plain {
+                            self.keep_views();
+                        }
                         tx.animated();
                     }
                     // Only the charts: the rest of Budgy is as it was.

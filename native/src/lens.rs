@@ -262,14 +262,13 @@ impl State {
     /// Only these purchases, in Spending, from a line or a page of their own.
     pub fn show_only(&mut self, lens: Lens, tx: &mut Tx) {
         self.tab = Tab::Spending;
+        self.from_elsewhere();
         self.use_lens(lens, tx);
     }
 
     pub fn use_lens(&mut self, mut lens: Lens, tx: &mut Tx) {
         self.query = TextEdit::new(lens.q.take().unwrap_or_default());
         self.lens = lens;
-        self.relist();
-        tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
         self.look_again(tx);
     }
 
@@ -278,9 +277,7 @@ impl State {
             (form.min, form.max) = (TextEdit::new(""), TextEdit::new(""));
         }
         self.lens.toggle(f);
-        self.relist();
         tx.haptic(Haptic::Selection);
-        tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
         self.look_again(tx);
     }
 
@@ -300,8 +297,6 @@ impl State {
             return self.use_glance(lens, tx);
         }
         (self.lens.min, self.lens.max) = (min, max);
-        self.relist();
-        tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
         self.look_again(tx);
     }
 
@@ -343,9 +338,9 @@ impl State {
         }
     }
 
-    /// How many are listed and what they come to: Transfers aren't spending.
-    pub fn found(&self) -> (usize, i64) {
-        self.lines.iter().filter_map(|l| self.purchases.items.get(l.at)).fold((0, 0), |(n, sum), p| (n + 1, if p.category == "Transfer" { sum } else { sum + p.amount }))
+    /// How many it finds, at any time.
+    pub fn found(&self) -> usize {
+        self.lines.len() + self.others
     }
 }
 
@@ -364,16 +359,16 @@ mod tests {
             (Filter::Person("Sam".into()), count(&s, &|p| ["Groceries", "Kids"].contains(&p.category.as_str()) && p.owner == "Sam")),
         ] {
             s.filter(f, tx);
-            assert_eq!(s.found().0, want);
+            assert_eq!(s.found(), want);
             assert!(want > 0);
         }
         s.filter(Filter::Category("Kids".into()), tx);
         s.filter(Filter::Category("Groceries".into()), tx);
         s.filter(Filter::Person("Sam".into()), tx);
-        assert!(s.lens.is_empty() && s.found().0 == s.purchases.items.len());
+        assert!(s.lens.is_empty() && s.found() == s.purchases.items.len());
         for f in Flag::ALL {
             s.use_lens(Lens { flags: vec![f], ..Lens::default() }, tx);
-            assert_eq!(s.found().0, count(&s, &|p| match f {
+            assert_eq!(s.found(), count(&s, &|p| match f {
                 Flag::Refunds => p.amount < 0,
                 Flag::Planned => p.planned,
                 Flag::Uncategorized => p.category == UNSORTED,

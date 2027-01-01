@@ -42,8 +42,6 @@ impl Was {
 pub enum Page {
     Tabs,
     Rules,
-    /// Spending over time.
-    Charts,
     /// One Category, one bill, or the pay, from Plan.
     Category,
     Bill,
@@ -154,6 +152,19 @@ pub struct Line {
     pub dated: bool,
     /// What its day comes to here, on the second of two or more.
     pub sum: Option<i64>,
+    /// Over it: what these and the ones after it are, when the list has more than one part.
+    pub head: Option<Head>,
+}
+
+/// A part of Spending's list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Head {
+    /// This month so far, which the charts' whole months leave out, and what it comes to.
+    Now(i64),
+    /// The charts' own months.
+    Asked,
+    /// Any other time.
+    Others,
 }
 
 pub struct State {
@@ -239,6 +250,10 @@ pub struct State {
     /// The list of orders is open.
     pub ordering: bool,
     pub lines: Vec<Line>,
+    /// How many of them are in the charts' months, and what they come to.
+    pub listed: (usize, i64),
+    /// How many more it finds at other times.
+    pub others: usize,
     /// A date in the list says its year.
     pub dated_far: bool,
     /// Counts the changes to `lines`.
@@ -330,6 +345,8 @@ impl State {
             order: Order::Newest,
             ordering: false,
             lines: vec![],
+            listed: (0, 0),
+            others: 0,
             dated_far: false,
             lines_rev: 0,
             sheet: None,
@@ -368,6 +385,10 @@ impl State {
         s.pager.from = at;
         s.requeue();
         s.relist();
+        let ask = s.exploring();
+        if let Some(x) = crate::demo::spend(&ask) {
+            s.explored(ask, String::new(), x);
+        }
         s
     }
 
@@ -703,16 +724,55 @@ impl State {
         self.lines_rev += 1;
         let items = &self.purchases.items;
         let kinds = self.kinds();
-        let mut found: Vec<usize> =
+        let found: Vec<usize> =
             (0..items.len()).filter(|i| self.lens.finds(&items[*i], &kinds) && crate::lens::says(&items[*i], &q)).collect();
-        // They come newest first, and stay so where the order says nothing. Money back is as large as it is.
-        match self.order {
-            Order::Newest => {}
-            Order::Oldest => found.reverse(),
-            Order::Largest => found.sort_by_key(|i| std::cmp::Reverse(items[*i].amount.abs())),
-            Order::Smallest => found.sort_by_key(|i| items[*i].amount.abs()),
-            Order::Store => found.sort_by_cached_key(|i| items[*i].store.to_lowercase()),
+        let sum = |all: &[usize]| all.iter().map(|i| &items[*i]).filter(|p| p.category != "Transfer").map(|p| p.amount).sum::<i64>();
+        // The charts' months, this one so far if they leave it out, and any other time.
+        let (mut here, mut now, mut others) = (vec![], vec![], vec![]);
+        if let Some((a, b)) = self.asked_months() {
+            let this = self.today.get(..7).filter(|m| a != b && *m > b.as_str());
+            for i in found {
+                let month = items[i].date.get(..7).unwrap_or("");
+                if (a.as_str()..=b.as_str()).contains(&month) {
+                    here.push(i)
+                } else if this == Some(month) {
+                    now.push(i)
+                } else {
+                    others.push(i)
+                }
+            }
+        } else {
+            here = found;
         }
+        self.listed = (here.len(), sum(&here));
+        // With none in the months asked for, the others are the answer.
+        if !self.explore.others && self.query.text.trim().is_empty() && !(here.is_empty() && now.is_empty()) {
+            self.others = others.len();
+            others.clear();
+        } else {
+            self.others = 0;
+        }
+        let mut parts = vec![(Head::Now(sum(&now)), now), (Head::Asked, here)];
+        // Earlier ones come first where the oldest do.
+        let before = self.order == Order::Oldest && self.explore.zoom.is_none() && self.explore.period != crate::model::Period::Month;
+        parts.push((Head::Others, others));
+        if before {
+            parts.reverse();
+        }
+        parts.retain(|p| !p.1.is_empty());
+        let heads = parts.len() > 1 || parts.first().is_some_and(|p| p.0 != Head::Asked);
+        for (_, part) in &mut parts {
+            // They come newest first, and stay so where the order says nothing. Money back is as large as it is.
+            match self.order {
+                Order::Newest => {}
+                Order::Oldest => part.reverse(),
+                Order::Largest => part.sort_by_key(|i| std::cmp::Reverse(items[*i].amount.abs())),
+                Order::Smallest => part.sort_by_key(|i| items[*i].amount.abs()),
+                Order::Store => part.sort_by_cached_key(|i| items[*i].store.to_lowercase()),
+            }
+        }
+        let starts: Vec<(usize, Head)> = parts.iter().scan(0, |at, (h, p)| Some((std::mem::replace(at, *at + p.len()), *h))).filter(|_| heads).collect();
+        let found: Vec<usize> = parts.into_iter().flat_map(|p| p.1).collect();
         let by_day = self.order.by_day();
         self.dated_far = found.iter().any(|i| !crate::model::near(&items[*i].date, &self.today));
         let mut from = 0;
@@ -720,8 +780,11 @@ impl State {
             let day = &items[found[from]].date;
             let n = if by_day { found[from..].iter().take_while(|i| items[**i].date == *day).count() } else { 1 };
             let sum = found[from..from + n].iter().map(|i| items[*i].amount).sum();
-            self.lines.extend(found[from..from + n].iter().enumerate().map(|(k, at)| Line { at: *at, dated: k == 0, sum: (k == 1).then_some(sum) }));
+            self.lines.extend(found[from..from + n].iter().enumerate().map(|(k, at)| Line { at: *at, dated: k == 0, sum: (k == 1).then_some(sum), head: None }));
             from += n;
+        }
+        for (at, head) in starts {
+            self.lines[at].head = Some(head);
         }
     }
 
@@ -877,11 +940,13 @@ mod tests {
         s.relist();
         let found = shown(&s);
         assert!(found.len() > 2 && found.iter().all(|p| p.category == "Groceries"));
-        assert!(found.windows(2).all(|w| w[0].amount.abs() >= w[1].amount.abs()));
+        let part = s.lines.iter().skip(1).take_while(|l| l.head.is_none()).count() + 1;
+        assert!(part > 2 && found[..part].windows(2).all(|w| w[0].amount.abs() >= w[1].amount.abs()), "in each part");
         s.order_by(Order::Oldest, &mut Tx::at(1.0));
         assert!(shown(&s).windows(2).all(|w| w[0].date <= w[1].date)  && s.lines[0].dated);
         s.order_by(Order::Store, &mut Tx::at(1.0));
-        assert!(shown(&s).windows(2).all(|w| (w[0].store.to_lowercase(), &w[1].date) <= (w[1].store.to_lowercase(), &w[0].date)));
+        let part = s.lines.iter().skip(1).take_while(|l| l.head.is_none()).count() + 1;
+        assert!(shown(&s)[..part].windows(2).all(|w| (w[0].store.to_lowercase(), &w[1].date) <= (w[1].store.to_lowercase(), &w[0].date)));
     }
 
     #[test]

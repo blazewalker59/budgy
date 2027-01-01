@@ -12,43 +12,43 @@ use crate::model::{Tag, month_title};
 use crate::plan::Form;
 use crate::state::State;
 
+/// One that's on.
+pub fn chip(words: String, f: Frame) -> El {
+    let t = f.t;
+    row()
+        .key(format!("chip-{words}"))
+        .role("button")
+        .label(format!("Only {words}. Take it off"))
+        .focusable(true)
+        .h(TOUCH)
+        .center_y()
+        .press_scale(motion::PRESS_PILL)
+        .child(
+            row()
+                .h(34.0)
+                .max_w(f.width * 0.46)
+                .pl(12.0)
+                .pr(8.0)
+                .gap(5.0)
+                .center_y()
+                .radius(17.0)
+                .fill(t.accent_soft)
+                .child(text(words).font(WORDS).color(t.accent).truncate().shrink().min_w(0.0))
+                .child(icon(&icons::CROSS, 14.0).color(t.accent)),
+        )
+}
+
 /// What's on, each a tap from off, and the words looked for.
 pub fn chips(s: &State, on: Vec<Filter>, said: String, month: bool, f: Frame) -> El {
-    let t = f.t;
-    let chip = |words: String| {
-        row()
-            .key(format!("chip-{words}"))
-            .role("button")
-            .label(format!("Only {words}. Take it off"))
-            .focusable(true)
-            .h(TOUCH)
-            .center_y()
-            .press_scale(motion::PRESS_PILL)
-            .child(
-                row()
-                    .h(34.0)
-                    .max_w(f.width * 0.6)
-                    .pl(12.0)
-                    .pr(8.0)
-                    .gap(5.0)
-                    .center_y()
-                    .radius(17.0)
-                    .fill(t.accent_soft)
-                    .child(text(words).font(WORDS).color(t.accent).truncate().shrink().min_w(0.0))
-                    .child(icon(&icons::CROSS, 14.0).color(t.accent)),
-            )
-    };
     let mut r = row().gap(6.0);
     if !said.is_empty() {
-        r = r.child(chip(format!("“{said}”")).on_press(|s: &mut State, tx: &mut Tx| {
+        r = r.child(chip(format!("“{said}”"), f).on_press(|s: &mut State, tx: &mut Tx| {
             s.query = TextEdit::new("");
-            s.relist();
-            tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
             s.look_again(tx);
         }));
     }
     for x in on {
-        r = r.child(chip(x.words(&s.today)).on_press(move |s: &mut State, tx: &mut Tx| if month { s.filter_month(x.clone(), tx) } else { s.filter(x.clone(), tx) }));
+        r = r.child(chip(x.words(&s.today), f).on_press(move |s: &mut State, tx: &mut Tx| if month { s.filter_month(x.clone(), tx) } else { s.filter(x.clone(), tx) }));
     }
     r
 }
@@ -219,11 +219,7 @@ pub fn foot(s: &State, form: &Form, f: Frame) -> Option<El> {
         let m = s.months.get(s.at).map_or(String::new(), |m| month_title(m, &s.today));
         return Some(main_action("show-lens", format!("Show {m}"), true, false, f).on_press(done));
     }
-    // Over the charts, the filter shows there, for their own months.
-    if *s.nav.top() == crate::state::Page::Charts {
-        return Some(main_action("show-lens", "Done", true, false, f).on_press(done));
-    }
-    let n = s.found().0;
+    let n = s.found();
     let show = match n {
         0 => "Nothing found".to_string(),
         1 => "Show 1 purchase".into(),

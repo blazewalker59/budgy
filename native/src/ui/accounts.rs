@@ -377,9 +377,9 @@ fn review(x: &Money, a: &Accounts, f: Frame) -> El {
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()
-                .child(answer("offset", "Pays us back").on_press(move |s: &mut State| s.money_form(&id, true)))
-                .child(answer("income", "Income").on_press(file(Use::Income)))
-                .child(answer("transfer", "Transfer").on_press(file(Use::Transfer))),
+                .child(answer("offset", "Pays us back").label(format!("{} pays us back", x.store)).on_press(move |s: &mut State| s.money_form(&id, true)))
+                .child(answer("income", "Income").label(format!("{} is income", x.store)).on_press(file(Use::Income)))
+                .child(answer("transfer", "Transfer").label(format!("{} is a transfer", x.store)).on_press(file(Use::Transfer))),
         )
 }
 

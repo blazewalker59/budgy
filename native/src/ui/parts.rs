@@ -100,6 +100,9 @@ pub struct Against<'a> {
 /// Months as a row of small marks, those past the Target in its colour.
 fn spark(all: &[i64], strong: usize, target: Option<i64>, t: &super::theme::Theme) -> El {
     let all = &all[all.len().saturating_sub(12)..];
+    if all.iter().all(|v| *v == 0) {
+        return el().h(18.0);
+    }
     let most = all.iter().copied().chain(target).max().unwrap_or(0).max(1) as f32;
     let bars = all.iter().enumerate().map(|(i, v)| {
         let ink = if target.is_some_and(|x| *v > x) { t.over } else { t.accent };
@@ -196,6 +199,7 @@ pub fn words(key: impl Into<String>, name: impl Into<String>, before: Option<&'s
         .label(name.clone())
         .focusable(true)
         .min_h(TOUCH)
+        .min_w(TOUCH)
         .gap(6.0)
         .center_y()
         .press_scale(motion::PRESS_WORDS)

@@ -9,6 +9,7 @@ use crate::banks::{BankAsk, Banks, Connection, Found, Source, Status, Synced, Tr
 use crate::model::{CategoryRow, Fields, Kind, Overview, Plan, PlanCategory, Purchase, Tag, Use};
 use crate::house::{Ask, House, Invite, Member, Phone, Setup, Told, Zone};
 use crate::plan::Edit;
+use crate::setup::{Agents, Own, Step, Token};
 use crate::state::State;
 use crate::updates::{FileView, Shortcut, Tone, UpdateAsk, Updates};
 use rune::Tx;
@@ -202,6 +203,9 @@ pub fn house(s: &mut State, ask: &Ask, tx: &mut Tx) {
     if let Ask::Updates(ask) = ask {
         return updates(s, ask, tx);
     }
+    if let Ask::Own(own) = ask {
+        return own_of(s, own, tx);
+    }
     let Some(mut h) = s.house.clone() else { return };
     match ask {
         Ask::SignOut { phone } => h.phones.retain(|p| p.id != *phone),
@@ -221,7 +225,7 @@ pub fn house(s: &mut State, ask: &Ask, tx: &mut Tx) {
             s.asking.zones = some.map(|(id, name)| Zone { id: id.into(), name: name.into() }).into();
             return;
         }
-        Ask::Look | Ask::Banks(_) | Ask::Updates(_) | Ask::Invited { .. } | Ask::Join { .. } => return,
+        Ask::Look | Ask::Banks(_) | Ask::Updates(_) | Ask::Own(_) | Ask::Invited { .. } | Ask::Join { .. } => return,
     }
     s.heard_house(ask, Ok(Told::House(Box::new(h))), tx);
 }
@@ -255,6 +259,43 @@ pub fn first_banks() -> Banks {
 
 pub fn first_updates() -> Updates {
     serde_json::from_str(&crate::screens::data("updates", include_str!("demo/updates.json"))).expect("the demo's updates")
+}
+
+pub fn first_setup() -> crate::setup::Setup {
+    let step = |id: &str| Step { id: id.into(), done: !matches!(id, "targets" | "categories"), skipped: false };
+    crate::setup::Setup { steps: ["household", "partner", "categories", "connect", "history", "sort", "pay", "targets", "bills"].map(step).into(), finished: false, dismissed: true }
+}
+
+pub fn first_agents() -> Agents {
+    let token = Token { id: "digest".into(), name: "Daily digest".into(), used: Some("2026-12-18T12:00:00Z".into()), edits: false };
+    Agents { url: "https://budgy.example/mcp".into(), daily: "Every morning: call get_daily_digest for yesterday and send me a short summary.".into(), tokens: vec![token] }
+}
+
+fn own_of(s: &mut State, own: &Own, tx: &mut Tx) {
+    let (Some(mut x), Some(mut a)) = (s.setup.clone(), s.agents.clone()) else { return };
+    let told = match own {
+        Own::Setup | Own::Agents | Own::Start { .. } => return,
+        Own::PutAway => {
+            x.dismissed = true;
+            Told::Setup(x)
+        }
+        Own::Mark { step, mark } => {
+            for p in x.steps.iter_mut().filter(|p| p.id == *step) {
+                (p.done, p.skipped) = (p.done || *mark == Some("done"), *mark == Some("skipped"));
+            }
+            x.finished = x.steps.iter().all(|p| p.done || p.skipped);
+            Told::Setup(x)
+        }
+        Own::Agent { name, edits } => {
+            a.tokens.insert(0, Token { id: "demo-new".into(), name: name.clone(), used: None, edits: *edits });
+            Told::Agents(Box::new(a), Some("bgy_only-a-demo-this-token-opens-nothing".into()))
+        }
+        Own::Stop { id } => {
+            a.tokens.retain(|k| k.id != *id);
+            Told::Agents(Box::new(a), None)
+        }
+    };
+    s.heard_house(&Ask::Own(own.clone()), Ok(told), tx);
 }
 
 /// Any file is this one.

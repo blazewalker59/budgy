@@ -1077,6 +1077,9 @@ pub struct Me {
     /// The server takes an invitation from a phone.
     #[serde(default)]
     pub joins: bool,
+    /// This person may start one from here.
+    #[serde(default)]
+    pub starts: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

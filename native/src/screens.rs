@@ -156,6 +156,23 @@ pub const ALL: &[(&str, Show)] = &[
         s.open_house(tx);
         s.house_form(tx)
     }),
+    ("setup-card", |s, _| s.setup.as_mut().unwrap().dismissed = false),
+    ("setup", |s, tx| {
+        s.setup.as_mut().unwrap().dismissed = false;
+        s.open_setup(tx)
+    }),
+    ("setup-categories", |s, tx| s.open_page(Page::Tidy, "", tx)),
+    ("first-targets", |s, tx| s.open_firsts(tx)),
+    ("agents", |s, tx| s.open_agents(tx)),
+    ("agent", |s, tx| {
+        s.open_agents(tx);
+        s.agent_form()
+    }),
+    ("agent-token", |s, tx| {
+        s.open_agents(tx);
+        s.agent_form();
+        s.ask_house(crate::house::Ask::Own(crate::setup::Own::Agent { name: "Daily digest".into(), edits: false }), tx)
+    }),
     ("invite", |s, tx| {
         s.open_house(tx);
         s.form = Some(Form::Invite { email: TextEdit::new(""), link: None })

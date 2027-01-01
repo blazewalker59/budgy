@@ -24,8 +24,7 @@ const PAGE: usize = 1000;
 pub enum Error {
     /// The token is spent, or the person is no longer admitted: forget what's on the phone.
     SignedOut(String),
-    /// And whether an invitation can be taken here.
-    NoHousehold(bool),
+    NoHousehold(Box<Homeless>),
     /// Someone else changed it first, to this. Nothing was saved.
     Changed(Option<String>, String),
     /// It answered, but not with anything this app can use: "S503" its status, "D" an answer it can't read, "T" parts
@@ -35,6 +34,16 @@ pub enum Error {
     Offline,
     /// The server's words for the person.
     Refused(String),
+}
+
+/// Someone in no Household, and what they can do about it from here.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Homeless {
+    pub name: String,
+    /// Take an invitation.
+    pub joins: bool,
+    /// Start one of their own.
+    pub starts: bool,
 }
 
 /// An answer, unless it's the one the phone already has.
@@ -342,7 +351,7 @@ fn answer(sent: Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, E
     Err(match (status, error["code"].as_str().unwrap_or("")) {
         // Only Budgy's own word for it clears the phone: anything between could answer 401 or 403.
         (401, "signed_out") | (403, "not_allowed") => Error::SignedOut(said),
-        (403, "no_household") => Error::NoHousehold(false),
+        (403, "no_household") => Error::NoHousehold(Box::default()),
         (409, "changed") => Error::Changed(
             // Money comes as cents.
             error["now"].as_str().map(Into::into).or_else(|| error["now"].as_i64().map(|n| n.to_string())),

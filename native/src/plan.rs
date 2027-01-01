@@ -282,6 +282,9 @@ pub enum Form {
     Shortcut(Box<crate::updates::ShortcutForm>),
     /// A Shortcut to stop.
     Unshortcut { id: String },
+    /// A new token for an Agent, or one to stop.
+    Agent(Box<crate::setup::AgentForm>),
+    Unagent { id: String },
     /// Whether to delete an Account, which can't be undone.
     Sure { account: String },
     /// Nor can removing what came with the first import.
@@ -457,7 +460,7 @@ impl State {
             form @ (Form::Balance(_) | Form::Account(_) | Form::Money(_) | Form::Start { .. } | Form::Label { .. } | Form::Sure { .. } | Form::Starting { .. }) => Edit::Held(self.held_edit(form)?),
             Form::House(h) => self.house_edit(h)?,
             Form::Lens(l) => self.lens_edit(l)?,
-            Form::Connect { .. } | Form::Disconnect { .. } | Form::Feed { .. } | Form::File(_) | Form::Shortcut(_) | Form::Unshortcut { .. } | Form::Add(_) | Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } | Form::Name { .. } => return None,
+            Form::Connect { .. } | Form::Disconnect { .. } | Form::Feed { .. } | Form::File(_) | Form::Shortcut(_) | Form::Unshortcut { .. } | Form::Agent(_) | Form::Unagent { .. } | Form::Add(_) | Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } | Form::Name { .. } => return None,
             Form::Target { category, amount, from } => {
                 let to = if amount.text.trim().is_empty() { None } else { Some(parse_dollars(&amount.text)?) };
                 let was = self.plan_category(category)?.targets.iter().find(|t| t.starts_month == *from).map(|t| t.amount);

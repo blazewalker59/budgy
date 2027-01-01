@@ -233,8 +233,8 @@ fn twin(x: &Twin, s: &State, f: Frame) -> El {
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()
-                .child(tool(format!("merge-{}", x.key), "Keep one", None, f).on_press(move |s: &mut State, tx: &mut Tx| s.settle_twin(&one, true, tx)))
-                .child(tool(format!("both-{}", x.key), "Keep both", None, f).on_press(move |s: &mut State, tx: &mut Tx| s.settle_twin(&both, false, tx))),
+                .child(tool(format!("merge-{}", x.key), "Keep one", None, f).label(format!("Keep one {}", x.stays.store)).on_press(move |s: &mut State, tx: &mut Tx| s.settle_twin(&one, true, tx)))
+                .child(tool(format!("both-{}", x.key), "Keep both", None, f).label(format!("Keep both {}", x.stays.store)).on_press(move |s: &mut State, tx: &mut Tx| s.settle_twin(&both, false, tx))),
         )
 }
 

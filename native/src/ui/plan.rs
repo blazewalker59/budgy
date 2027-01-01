@@ -88,7 +88,9 @@ fn budget(p: &Plan, s: &State, f: Frame) -> El {
         None => take_home(p, &span.budget, &span.spends, f),
     };
     let mut c = col().key("the-budget").child(top);
-    let busy = |c: &&PlanCategory| !c.hidden && (c.target.is_some() || c.typical.iter().any(|x| *x != 0));
+    // A new Household's Plan: every one is there to give a Target.
+    let new = !p.categories.iter().any(|c| c.target.is_some() || c.typical.iter().any(|x| *x != 0));
+    let busy = |c: &&PlanCategory| !c.hidden && (new || c.target.is_some() || c.typical.iter().any(|x| *x != 0));
     for housing in [false, true] {
         let list: Vec<&PlanCategory> = p.categories.iter().filter(busy).filter(|c| c.housing == housing).collect();
         if list.is_empty() {
@@ -325,11 +327,12 @@ fn picked_line(month: String, amount: String, ink: Color, f: Frame) -> El {
     row()
         .key("picked")
         .role("status")
+        .label(format!("{month} {amount}"))
         .w_full()
         .gap(12.0)
         .justify_between()
-        .child(text(month).font(BODY).color(f.t.muted).shrink().min_w(0.0).truncate())
-        .child(text(amount).font(BODY_BOLD).color(ink))
+        .child(text(month).font(BODY).color(f.t.muted).a11y_hidden().shrink().min_w(0.0).truncate())
+        .child(text(amount).font(BODY_BOLD).color(ink).a11y_hidden())
 }
 
 /// A page's figure, what it is, and what changes it, on one line.

@@ -4,13 +4,14 @@ use rune::{El, EnterKeyHint, TextEdit, Tx, col, el, row, text, text_input};
 
 use super::door::wide;
 use super::forms::{fact as opens, field, head, save};
-use super::parts::{above, act, action, boxed, choice, danger, fact, main_action, page, part, round, rows, thing, tool};
+use super::parts::{above, act, action, boxed, choice, choose, danger, fact, heading, main_action, page, part, round, rows, thing, tool};
 use super::theme::{shape, *};
 use super::{Frame, TOUCH, icons};
 use crate::house::{Ask, HouseForm, MOST_PEOPLE};
 use crate::live::Auth;
 use crate::model::day;
 use crate::plan::Form;
+use crate::setup::Shade;
 use crate::state::State;
 
 pub fn view(s: &State, f: Frame) -> El {
@@ -54,6 +55,20 @@ pub fn view(s: &State, f: Frame) -> El {
             }
             c = c.child(part("Your iPhones", None, phones, f));
         }
+    }
+    // Light, dark, or as the iPhone is.
+    let shades = [(Shade::Auto, "Automatic", t.accent), (Shade::Light, "Light", t.accent), (Shade::Dark, "Dark", t.accent)];
+    let shade = choose("shade", &shades, crate::setup::shade(), |_, to, tx| {
+        crate::setup::set_shade(to);
+        tx.haptic(rune::Haptic::Selection);
+    }, f);
+    c = c.child(col().w_full().gap(10.0).child(heading("Light or dark", None, f)).child(shade));
+    if s.house.is_some() {
+        let more = [
+            act("open-agents", "Agents", f).on_press(|s: &mut State, tx: &mut Tx| s.open_agents(tx)),
+            act("open-setup", "Setup steps", f).on_press(|s: &mut State, tx: &mut Tx| s.open_setup(tx)),
+        ];
+        c = c.child(part("More", None, more, f));
     }
     let mut out = col().w_full().gap(12.0);
     if s.is_live() {

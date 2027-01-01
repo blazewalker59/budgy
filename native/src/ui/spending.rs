@@ -83,7 +83,9 @@ pub fn view(s: &State, f: Frame) -> El {
     }
     let t = f.t;
     let said = Said::by(s);
-    let list = if s.lines.is_empty() {
+    let list = if s.purchases.items.is_empty() {
+        col().w_full().pt(80.0).center().gap(4.0).child(text("No purchases yet").font(BODY).color(t.muted)).child(super::parts::action("first-purchases", "Connect a bank or add a file", f).on_press(|s: &mut State| (s.tab, s.on_money) = (crate::state::Tab::Accounts, false)))
+    } else if s.lines.is_empty() {
         col().w_full().pt(80.0).center().child(text("Nothing found").font(BODY).color(t.muted))
     } else {
         let count = s.lines.len();

@@ -19,6 +19,7 @@ pub mod model;
 pub mod plan;
 pub mod rules;
 mod screens;
+pub mod setup;
 pub mod search;
 #[cfg(target_os = "ios")]
 mod share;
@@ -58,6 +59,11 @@ fn first() -> State {
         // Signed in, in no Household.
         if std::env::var("BUDGY_DOOR").is_ok_and(|d| d == "join") {
             (s.live.auth, s.live.homeless, s.live.joins) = (live::Auth::In, true, true);
+        }
+        // And may start one.
+        if std::env::var("BUDGY_DOOR").is_ok_and(|d| d == "start") {
+            (s.live.auth, s.live.homeless, s.live.joins, s.live.starts) = (live::Auth::In, true, true, true);
+            s.begin_start("Sam Example");
         }
         // Signed in, with nothing to show: Budgy's doing, or the connection's.
         if let Ok(why @ ("stuck" | "offline")) = std::env::var("BUDGY_DOOR").as_deref() {
@@ -105,6 +111,7 @@ pub fn build() -> App<State> {
 }
 
 pub fn run() {
+    setup::load_shade();
     let app = build();
     live::install(app.handle());
     app.run();

@@ -173,7 +173,7 @@ fn account(s: &State, a: &AccountForm, f: Frame) -> El {
                     .w(0.0)
                     .grow(1.0)
                     .min_w(0.0)
-                    .min_h(52.0)
+                    .min_h(TOUCH)
                     .gap(10.0)
                     .center_y()
                     .child(chip(s, &l.name, f))
@@ -245,7 +245,7 @@ fn filing(s: &State, m: &MoneyForm, f: Frame) -> El {
         let mut names = tiles::all(s, &[]);
         names.retain(|n| n != UNSORTED);
         let quick = m.quick;
-        let grid = tiles::grid(s, &names, m.to.category.as_deref(), f, |name| {
+        let grid = tiles::grid(s, &names, m.to.category.as_deref(), None, f, |name| {
             move |s: &mut State, tx: &mut Tx| {
                 if let Some(m) = s.form.as_mut().and_then(money_of) {
                     m.to.category = Some(name.clone());

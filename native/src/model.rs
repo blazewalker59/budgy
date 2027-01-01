@@ -28,6 +28,8 @@ impl Tag {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
+    #[serde(default)]
+    pub person: Option<String>,
     pub month: String,
     pub today: String,
     pub months: Vec<String>,
@@ -41,6 +43,75 @@ pub struct Overview {
     pub coming_up: Vec<Coming>,
     pub behind: Vec<Behind>,
     pub to_sort: ToSort,
+    pub rings: Rings,
+    pub flow: Flow,
+    /// Days pay lands in the month.
+    pub paydays: Vec<String>,
+    /// Bills due in the month, paid or not.
+    pub due: Vec<MonthDue>,
+}
+
+/// Where it went, as two rings: Tags outside, their Categories inside.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rings {
+    pub total: i64,
+    pub tags: Vec<RingTag>,
+    pub slices: Vec<RingSlice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RingTag {
+    pub tag: Tag,
+    pub value: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RingSlice {
+    pub name: String,
+    pub tag: Tag,
+    pub value: i64,
+    /// The web's, "#2f7fc1".
+    pub color: String,
+    /// The Categories in it: itself, or the small ones together.
+    pub holds: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Flow {
+    pub nodes: Vec<FlowNode>,
+    pub links: Vec<FlowLink>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlowNode {
+    pub id: String,
+    pub column: usize,
+    pub value: i64,
+    pub label: String,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlowLink {
+    pub from: String,
+    pub to: String,
+    pub value: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MonthDue {
+    pub plan: String,
+    pub name: String,
+    pub category: String,
+    pub due: String,
+    pub amount: i64,
+    pub paid: Option<DuePaid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DuePaid {
+    pub amount: i64,
+    pub date: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -60,6 +131,16 @@ pub struct Pace {
     pub today: Option<i64>,
     pub usual: Option<Vec<f64>>,
     pub vs_usual: Option<f64>,
+    /// What most of the months before had spent by each day.
+    pub low: Option<Vec<f64>>,
+    pub high: Option<Vec<f64>>,
+    /// How many months that's from.
+    pub months: u32,
+    pub target: i64,
+    /// Over the Budget's even pace, or under it, by today.
+    pub over_pace: i64,
+    /// Each day's step of shade, 0 to 5.
+    pub levels: Vec<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -72,6 +153,16 @@ pub struct CategoryRow {
     pub purchases: u32,
     pub planned_paid: i64,
     pub planned_left: i64,
+    /// What it's made of, biggest first.
+    pub stores: Vec<CategoryStore>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryStore {
+    pub store: String,
+    pub amount: i64,
+    /// Its purchases.
+    pub ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -85,6 +176,16 @@ pub struct StoreRow {
 pub struct Bills {
     pub paid: i64,
     pub expected: i64,
+    pub lines: Vec<MonthBill>,
+}
+
+/// A bill or Housing in the month: `status` is "paid", "due", or "usual" when it only usually posts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MonthBill {
+    pub name: String,
+    pub amount: i64,
+    pub date: Option<String>,
+    pub status: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,6 +193,8 @@ pub struct Pay {
     pub amount: i64,
     pub left: i64,
     pub next: Option<String>,
+    #[serde(default)]
+    pub paychecks: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -770,6 +873,17 @@ pub fn serial(d: &str) -> Option<i64> {
     Some(era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468)
 }
 
+/// The day with that number.
+pub fn day_of(n: i64) -> String {
+    let z = n + 719_468;
+    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{:04}-{m:02}-{:02}", yoe + era * 400 + i64::from(m <= 2), doy - (153 * mp + 2) / 5 + 1)
+}
+
 /// `2026-12` moved by `n` months.
 pub fn next_month(month: &str, n: i64) -> String {
     let at = |a: std::ops::Range<usize>| month.get(a).and_then(|x| x.parse::<i64>().ok()).unwrap_or(1);
@@ -853,6 +967,20 @@ pub fn month_title(month: &str, today: &str) -> String {
 /// "Dec 18", or "Dec 18, 2025" once that's another year.
 pub fn day_year(date: &str, today: &str) -> String {
     if date.get(..4) == today.get(..4) { day(date) } else { format!("{}, {}", day(date), date.get(..4).unwrap_or("")) }
+}
+
+/// "Sat".
+pub fn weekday(date: &str) -> &'static str {
+    ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][serial(date).unwrap_or(0).rem_euclid(7) as usize]
+}
+
+/// The same where there's little room: another year's has it, in figures.
+pub fn short_day(date: &str, today: &str) -> String {
+    if date.get(..4) == today.get(..4) {
+        return day(date);
+    }
+    let n = |r: std::ops::Range<usize>| date.get(r).map_or("", |x| x.trim_start_matches('0'));
+    format!("{}/{}/{}", n(5..7), n(8..10), date.get(2..4).unwrap_or(""))
 }
 
 /// "Dec 18" of `2026-12-18`.

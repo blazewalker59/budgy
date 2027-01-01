@@ -17,7 +17,7 @@ pub fn view(s: &State, f: Frame) -> El {
     let t = f.t;
     let me = s.live.me.as_ref();
     let name = s.house.as_ref().map(|h| h.basics.name.clone()).or_else(|| me?.household.as_ref().map(|h| h.name.clone())).unwrap_or_else(|| "Your Household".into());
-    let mut c = col().key("house").w_full().gap(space::PAGE_PARTS).child(text(name).role("heading").font(TITLE).color(t.ink).wrap());
+    let mut c = col().key("house").w_full().gap(space::PAGE_PARTS);
     let mut edit = el();
     if let Some(h) = &s.house {
         edit = tool("edit-house", "Edit", None, f).on_press(|s: &mut State, tx: &mut Tx| s.house_form(tx));
@@ -75,7 +75,7 @@ pub fn view(s: &State, f: Frame) -> El {
             }))
             .child(wide("restart", "Restart demo", false, None, f).on_press(|s: &mut State, tx: &mut Tx| s.start_over(tx)));
     }
-    page("house-page", edit, c.child(out), f)
+    page("house-page", name, None, edit, c.child(out), f)
 }
 
 fn open(s: &mut State, form: Form) {

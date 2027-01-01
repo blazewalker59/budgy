@@ -30,12 +30,12 @@ fn open(s: &mut State, form: Form) {
 pub fn note(s: &State, f: Frame) -> Option<El> {
     let (words, bad) = s.banks.as_ref()?.note()?;
     let ink = if bad { f.t.over } else { f.t.nice };
-    Some(super::parts::action_in("banks-note", words, ink).on_press(|s: &mut State, tx: &mut Tx| s.open_banks(tx)))
+    Some(super::parts::action_in("banks-note", words, ink).my(-12.0).on_press(|s: &mut State, tx: &mut Tx| s.open_banks(tx)))
 }
 
 pub fn view(s: &State, f: Frame) -> El {
     let t = f.t;
-    let Some(b) = &s.banks else { return page("banks-page", row(), col(), f) };
+    let Some(b) = &s.banks else { return page("banks-page", "Banks".into(), None, row(), col(), f) };
     let busy = s.asking.busy.as_ref().and_then(|a| if let Ask::Banks(b) = a { Some(b) } else { None });
     let linked = b.linked();
     let mut tool = row();
@@ -43,7 +43,7 @@ pub fn view(s: &State, f: Frame) -> El {
         let on = matches!(busy, Some(BankAsk::Sync(_)));
         tool = head_tool("sync-now", if on { "Syncing…" } else { "Sync now" }, None, f).disabled(busy.is_some()).on_press(move |s: &mut State, tx: &mut Tx| s.ask_banks(BankAsk::Sync(linked.clone()), tx));
     }
-    let mut c = col().key("banks").w_full().gap(space::PAGE_PARTS).child(text("Banks").role("heading").font(TITLE).color(t.ink));
+    let mut c = col().key("banks").w_full().gap(space::PAGE_PARTS);
     if s.form.is_none() {
         c = c.children(why(s, f));
     }
@@ -64,7 +64,7 @@ pub fn view(s: &State, f: Frame) -> El {
     } else if b.connections.is_empty() {
         c = c.child(text("This Budgy server isn't set up for banks yet.").font(BODY).color(t.muted).wrap());
     }
-    page("banks-page", tool, c, f)
+    page("banks-page", "Banks".into(), None, tool, c, f)
 }
 
 /// What the last sync brought.
@@ -151,7 +151,7 @@ fn connection(x: &Connection, busy: Option<&BankAsk>, f: Frame) -> El {
         let still = a.feeds.is_none() && !a.usable;
         let mut r = thing(Thing::Phone, a.name.clone()).quiet(still).still(still).under(if let Some(n) = &a.feeds { format!("{} → {n}", a.bank) } else { a.bank.clone() }, t.muted);
         if a.feeds.is_none() {
-            r = r.end(text(feeds).font(WORDS).color(ink));
+            r = r.end(text(feeds.clone()).font(WORDS).color(ink), &feeds, f);
         }
         let r = r.build(Some(format!("bank-{}", a.id)), said, f);
         let (to, key) = (a.feeds.clone(), from(x, a));

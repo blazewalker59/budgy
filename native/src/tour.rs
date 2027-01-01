@@ -59,7 +59,7 @@ fn steps() -> &'static [Step] {
             (9.0, |s, _| s.tab = Tab::Spending),
             (12.0, |s, tx| s.open_sheet("demo00473", tx)),
             (15.0, |s, tx| s.close_sheet(tx)),
-            (15.5, |s, _| s.lens_form()),
+            (15.5, |s, _| s.lens_form(false)),
             (18.0, |s, _| s.form = None),
             (18.5, |s, tx| s.open_rules(tx)),
             (21.0, |s, tx| s.back(tx)),

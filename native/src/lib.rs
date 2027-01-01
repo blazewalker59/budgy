@@ -6,13 +6,16 @@ mod api;
 pub mod auth_sheet;
 pub mod connect;
 pub mod demo;
-pub mod house;
+pub mod glance;
+mod house;
 pub mod banks;
+pub mod card;
 pub mod lens;
 pub mod live;
 pub mod model;
 pub mod plan;
 pub mod rules;
+pub mod search;
 #[cfg(target_os = "ios")]
 mod share;
 pub mod state;
@@ -34,7 +37,9 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     };
     #[cfg(not(feature = "tour"))]
     let toured = false;
-    s.poll(tx) || toured
+    let changed = s.poll(tx) || toured;
+    ui::stage::poll(tx);
+    changed
 }
 
 /// The demo without a window (screenshots) and in recordings; the person's own budget in the app.
@@ -55,6 +60,21 @@ fn first() -> State {
         if let Some(n) = std::env::var("BUDGY_MANY").ok().and_then(|n| n.parse::<usize>().ok()) {
             let some = s.purchases.items.clone();
             s.purchases.items = (0..n).map(|i| model::Purchase { id: format!("many{i}"), ..some[i * some.len() / n].clone() }).collect();
+            s.relist();
+        }
+        // A phone that hasn't had its Plan or Accounts yet.
+        if std::env::var("BUDGY_BARE").is_ok() {
+            (s.plan, s.accounts) = (None, None);
+        }
+        // One Store, one purchase most days: a real list's shape, made up.
+        if std::env::var("BUDGY_ONE").is_ok() {
+            let (kind, other) = (s.purchases.items.iter().find(|p| p.category == "Groceries").cloned().unwrap(), s.purchases.items.clone());
+            let mut days: Vec<String> = (1..=17).rev().map(|d| format!("2026-12-{d:02}")).chain((1..=30).rev().map(|d| format!("2026-11-{d:02}"))).collect();
+            days.retain(|d| !d.ends_with('4'));
+            let shop = days.into_iter().enumerate().map(|(i, date)| model::Purchase { id: format!("one{i}"), date, store: "Corner Pantry".into(), category: "Groceries".into(), amount: [1843, 6210, 942, 12784, 3115, 2260, 7431][i % 7], note: (i % 6 == 2).then(|| "Birthday dinner".into()), ..kind.clone() });
+            s.purchases.items = shop.chain(other.into_iter().filter(|p| p.category != "Groceries")).collect();
+            s.purchases.items.sort_by(|a, b| b.date.cmp(&a.date));
+            s.lens = lens::Lens::category("Groceries");
             s.relist();
         }
         s

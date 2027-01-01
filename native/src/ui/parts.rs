@@ -5,7 +5,7 @@
 use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::theme::{motion, rule, shape, space, *};
-use super::{Frame, TOUCH, figure, icons, tiles};
+use super::{Frame, TOUCH, figure, icons};
 use crate::model::dollars;
 use crate::state::State;
 
@@ -24,19 +24,20 @@ pub fn hero(value: &str, f: Frame) -> rune::TextStyle {
 
 // ------------------------------------------------------------ Parts and their rows
 
-/// A part's name over the line that holds it, and what's at the line's end: its total, or what to change.
+/// A part's name over the line that holds it, and what's at the line's end: its total, its columns, or what to change.
 pub fn heading(name: &str, end: Option<El>, f: Frame) -> El {
     let name = text(name.to_string()).role("heading").font(HEAD).color(f.t.ink).wrap();
     row()
         .w_full()
-        .min_h(TOUCH)
-        .pb(4.0)
+        .min_h(34.0)
+        .pb(3.0)
         .gap(12.0)
-        .center_y()
+        .items_end()
         .justify_between()
         .border_sides([0.0, 0.0, rule::HEAD, 0.0], f.t.ink)
         .child(name.w(0.0).grow(1.0).min_w(0.0))
-        .children(end)
+        // Taller to a finger than it looks.
+        .children(end.map(|e| row().h(TOUCH).my(-8.0).center_y().child(e)))
 }
 
 /// Rows with a line between each and the next.
@@ -60,12 +61,7 @@ pub fn part(name: &str, end: Option<El>, all: impl IntoIterator<Item = El>, f: F
 
 /// A name and what it is, on a page. They go in `rows`.
 pub fn fact(name: &'static str, value: String, f: Frame) -> El {
-    row().w_full().min_h(48.0).py(8.0).gap(16.0).center_y().justify_between().child(text(name).font(BODY).color(f.t.muted)).child(text(value).font(BODY).color(f.t.ink).wrap().shrink().min_w(0.0))
-}
-
-/// The arrow at the end of a row that opens.
-pub fn arrow(ink: Color) -> El {
-    icon(&icons::RIGHT, space::ARROW).color(ink)
+    row().w_full().min_h(38.0).py(6.0).gap(16.0).center_y().justify_between().child(text(name).font(BODY).color(f.t.muted)).child(text(value).font(BODY).color(f.t.ink).wrap().shrink().min_w(0.0))
 }
 
 /// A mark before a name.
@@ -90,24 +86,17 @@ pub struct Against<'a> {
     pub none: &'static str,
 }
 
-/// What the columns under it are. Large text has no columns: each row says it instead.
-pub fn columns(word: &'static str, f: Frame) -> Option<El> {
-    let t = f.t;
-    let over = |w: &'static str, least: f32| row().min_w(least).justify_end().child(text(w).font(FINE).color(t.muted));
-    (!f.tight()).then(|| {
-        row()
-            .w_full()
-            .h(37.0)
-            .gap(space::COLUMN)
-            .center_y()
-            .a11y_hidden()
-            .child(text("Category").font(FINE).color(t.muted).w(0.0).grow(1.0))
-            .child(over(word, space::NOW))
-            .child(over("Target", space::TARGET))
-            .child(el().w(space::ARROW))
-    })
+/// What the columns under it are, at the end of their part's own line. Large text has no columns: each row says it
+/// instead. `first` is the first one's name, or what changes it.
+pub fn columns(first: El, f: Frame) -> Option<El> {
+    (!f.tight()).then(|| row().h(TOUCH).gap(space::COLUMN).center_y().child(first).child(row().min_w(space::TARGET).justify_end().a11y_hidden().child(text("Target").font(FINE).color(f.t.muted))))
 }
 
+pub fn column(name: &'static str, f: Frame) -> El {
+    text(name).font(FINE).color(f.t.muted).a11y_hidden()
+}
+
+/// One line, standing on its own bar: no rule, no gap. Past its Target the bar is full, with a notch where the Target was.
 pub fn against(x: &Against, f: Frame) -> El {
     let t = f.t;
     let over = x.target.filter(|to| x.now > *to).map(|to| x.now - to);
@@ -123,7 +112,7 @@ pub fn against(x: &Against, f: Frame) -> El {
         (Some(to), None) => format!("{}. {} {now} of {}", x.name, x.word, dollars(to, false)),
         (None, _) => format!("{}. {} {now}. {}", x.name, x.word, if x.none == "–" { "No Target" } else { x.none }),
     };
-    let mut c = col().key(x.key.clone()).role("button").label(said).focusable(true).w_full().py(14.0).gap(9.0).press_scale(motion::PRESS_ROW);
+    let mut c = col().key(x.key.clone()).role("button").label(said).focusable(true).w_full().min_h(TOUCH).pt(12.0).gap(5.0).justify_end().press_scale(motion::PRESS_ROW);
     c = if f.tight() {
         // The name has a line to itself, and the figures the next, each with its word.
         let figures = row()
@@ -132,7 +121,7 @@ pub fn against(x: &Against, f: Frame) -> El {
             .justify_between()
             .child(row().gap(5.0).child(text(x.word).font(SMALL).color(now_ink)).child(figure(format!("{}-now", x.figures), now, SMALL, now_ink, f)))
             .child(row().gap(5.0).children(x.target.map(|_| text("of").font(SMALL).color(t.muted))).child(target(SMALL_BOLD)));
-        c.child(row().w_full().gap(8.0).center_y().child(name).child(arrow(t.muted))).child(figures)
+        c.child(name).child(figures)
     } else {
         c.child(
             row()
@@ -141,15 +130,16 @@ pub fn against(x: &Against, f: Frame) -> El {
                 .center_y()
                 .child(name)
                 .child(row().min_w(space::NOW).justify_end().child(figure(format!("{}-now", x.figures), now, BODY, now_ink, f)))
-                .child(row().min_w(space::TARGET).justify_end().child(target(BODY_BOLD)))
-                .child(arrow(t.muted)),
+                .child(row().min_w(space::TARGET).justify_end().child(target(BODY_BOLD))),
         )
     };
-    let end = if f.tight() { 0.0 } else { space::ARROW + space::COLUMN };
-    if let Some(to) = x.target.filter(|to| *to > 0) {
-        c = c.child(row().w_full().pr(end).child(tiles::bar(x.now, to, if over.is_some() { t.over } else { t.accent }, 5.0, t.border)));
+    let to = x.target.filter(|to| *to > 0);
+    let share = to.map_or(0.0, |to| (x.now as f32 / to as f32).clamp(0.0, 1.0));
+    let mut bar = el().w_full().h(3.0).fill(t.border).a11y_hidden().child(el().key("fill").absolute(0.0, 0.0).h_full().w_frac(share).fill(if over.is_some() { t.over } else { t.accent }));
+    if let (Some(to), Some(_)) = (to, over) {
+        bar = bar.child(el().key("notch").absolute_frac(to as f32 / x.now.max(1) as f32, 0.0).ml(-1.5).mt(-1.0).size(3.0, 5.0).fill(t.background));
     }
-    c.children(over.map(|by| row().w_full().pr(end).justify_end().child(text(format!("{} over", dollars(by, false))).font(FINE_BOLD).color(t.over))))
+    c.child(bar)
 }
 
 // ------------------------------------------------------------ Actions
@@ -182,7 +172,7 @@ pub fn words(key: impl Into<String>, name: impl Into<String>, before: Option<&'s
 
 /// What a page can do, a row each. They go in `rows`.
 pub fn act(key: impl Into<String>, name: impl Into<String>, f: Frame) -> El {
-    line(key, name, None, f.t.accent).child(arrow(f.t.accent))
+    line(key, name, None, f.t.accent)
 }
 
 /// One that happens here and now: nothing opens.
@@ -203,7 +193,7 @@ fn line(key: impl Into<String>, name: impl Into<String>, glyph: Option<&'static 
         .label(name.clone())
         .focusable(true)
         .w_full()
-        .min_h(52.0)
+        .min_h(TOUCH)
         .gap(10.0)
         .center_y()
         .press_scale(motion::PRESS_ROW)
@@ -214,20 +204,10 @@ fn line(key: impl Into<String>, name: impl Into<String>, glyph: Option<&'static 
 /// What a screen can do from its top: its words, in a line of their own.
 pub fn tool(key: impl Into<String>, name: impl Into<String>, glyph: Option<&'static Icon>, f: Frame) -> El {
     let (t, name) = (f.t, name.into());
-    row()
-        .key(key.into())
-        .role("button")
-        .label(name.clone())
-        .focusable(true)
-        .h(TOUCH)
-        .px(13.0)
-        .gap(6.0)
-        .center()
-        .radius(shape::TOOL)
-        .border(1.0, t.outline)
-        .press_scale(motion::PRESS_PILL)
-        .children(glyph.map(|g| icon(g, 18.0).color(t.accent)))
-        .child(text(name).font(TILE).color(t.accent))
+    // Taller to a finger than it looks.
+    row().key(key.into()).role("button").label(name.clone()).focusable(true).h(TOUCH).center_y().press_scale(motion::PRESS_PILL).child(
+        row().h(34.0).px(11.0).gap(6.0).center().radius(shape::TOOL).border(1.0, t.outline).children(glyph.map(|g| icon(g, 17.0).color(t.accent))).child(text(name).font(WORDS).color(t.accent)),
+    )
 }
 
 /// The one thing a sheet or a page does, all the way across; dim until it can.
@@ -245,7 +225,7 @@ pub fn main_action(key: &'static str, name: impl Into<String>, on: bool, takes_a
         .disabled(!on)
         .focusable(true)
         .w_full()
-        .min_h(52.0)
+        .min_h(48.0)
         .px(14.0)
         .py(8.0)
         .center()
@@ -270,19 +250,21 @@ pub fn boxed(input: El, f: Frame) -> El {
 /// One of a few answers, in its own shape: filled once it's the one.
 pub fn answer(key: String, name: &str, on: Option<Color>, px: f32, f: Frame) -> El {
     let t = f.t;
-    let r = row().key(key).role("button").label(name.to_string()).focusable(true).h(TOUCH).px(px).center().radius(shape::PILL).press_scale(motion::PRESS_PILL);
-    match on {
-        Some(ground) => r.fill(ground).child(text(name.to_string()).font(TILE).color(if t.dark { t.background } else { Color::WHITE })),
-        None => r.border(1.0, t.rim).child(text(name.to_string()).font(TILE).color(t.ink)),
-    }
+    let face = row().h(34.0).px(px).center().radius(17.0).max_w_full();
+    let words = text(name.to_string()).font(WORDS).truncate();
+    let face = match on {
+        Some(ground) => face.fill(ground).child(words.color(if t.dark { t.background } else { Color::WHITE })),
+        None => face.border(1.0, t.rim).child(words.color(t.ink)),
+    };
+    row().key(key).role("button").label(name.to_string()).focusable(true).h(TOUCH).center_y().press_scale(motion::PRESS_PILL).child(face)
 }
 
 /// One of a few, side by side. `press` gets which.
 pub fn choose<T: Copy + PartialEq + 'static>(key: &str, all: &[(T, &str, Color)], now: T, press: fn(&mut State, T, &mut Tx), f: Frame) -> El {
-    let mut r = row().key(key.to_string()).role("radiogroup").w_full().gap(8.0).flex_wrap();
+    let mut r = row().key(key.to_string()).role("radiogroup").w_full().gap(7.0).flex_wrap();
     for (v, name, mark) in all {
         let (v, on) = (*v, *v == now);
-        r = r.child(answer(format!("{key}-{name}"), name, on.then_some(*mark), 15.0, f).role("radio").checked(on).on_press(move |s: &mut State, tx: &mut Tx| {
+        r = r.child(answer(format!("{key}-{name}"), name, on.then_some(*mark), 13.0, f).role("radio").checked(on).my(-3.0).on_press(move |s: &mut State, tx: &mut Tx| {
             tx.haptic(rune::Haptic::Selection);
             press(s, v, tx)
         }));
@@ -307,8 +289,8 @@ pub fn choice(key: String, name: String, under: Option<String>, on: bool, f: Fra
         .checked(on)
         .focusable(true)
         .w_full()
-        .min_h(52.0)
-        .py(7.0)
+        .min_h(TOUCH)
+        .py(4.0)
         .gap(12.0)
         .center_y()
         .child(names)
@@ -354,7 +336,7 @@ pub fn pairs(all: Vec<El>, gap: f32, f: Frame) -> El {
 
 /// The parts of a screen, named at its top, and what it can make.
 pub fn subtabs(all: Vec<El>, new: Option<El>, f: Frame) -> El {
-    let r = row().role("tablist").w_full().px(space::EDGE).pt(f.top + 4.0).pb(8.0).center_y().gap(if f.width < 350.0 { 13.0 } else { 18.0 });
+    let r = row().role("tablist").w_full().px(space::EDGE).pt(f.top).pb(4.0).center_y().gap(if f.width < 350.0 { 13.0 } else { 18.0 });
     let r = if f.narrow() { r.flex_wrap() } else { r };
     r.children(all).children(new.map(|n| row().grow(1.0).justify_end().child(n)))
 }
@@ -371,47 +353,40 @@ pub fn subtab(key: &'static str, name: &'static str, on: bool, badge: u32, f: Fr
 
 // ------------------------------------------------------------ A row for one of a kind of thing
 
-/// Its name, a line under it, and what's at its end.
+/// Its name, the next thing about it, and what's at its end: on one line where they fit.
 pub struct Row {
     thing: Thing,
     title: String,
     /// Before it all.
     lead: Option<El>,
     /// Before its name.
-    chip: Option<El>,
+    chip: Option<(El, usize)>,
     quiet: bool,
     still: bool,
-    /// Before the line under it.
-    mark: Option<(&'static Icon, Color)>,
     under: Option<(String, Color)>,
     end: Option<El>,
+    /// About how wide `end` is.
+    end_w: f32,
 }
 
 pub fn thing(thing: Thing, title: impl Into<String>) -> Row {
-    Row { thing, title: title.into(), lead: None, chip: None, quiet: false, still: false, mark: None, under: None, end: None }
+    Row { thing, title: title.into(), lead: None, chip: None, quiet: false, still: false, under: None, end: None, end_w: 0.0 }
 }
 
-/// How tall every purchase is: in large text what it cost goes under it.
-pub fn even_row(f: Frame) -> f32 {
-    f.t.look(Thing::Purchase).row + if f.narrow() { 26.0 } else { 0.0 }
+/// About how wide words are, in a size of type.
+fn wide(words: &str, size: f32) -> f32 {
+    words.chars().map(|c| if "iljtfr.,:' I".contains(c) { 0.33 } else if c.is_uppercase() || "mw&@".contains(c) { 0.74 } else { 0.56 }).sum::<f32>() * size
 }
 
 impl Row {
-    /// The day it's due, at the row's start.
-    pub fn due(mut self, day: &str, f: Frame) -> Row {
-        let (month, n) = day.split_once(' ').unwrap_or(("", day));
-        let ink = f.t.planned;
-        self.lead = Some(
-            col()
-                .w(44.0)
-                .border_sides([0.0, 2.0, 0.0, 0.0], ink)
-                .child(text(month.to_string()).font(FINE_BOLD).color(ink))
-                .child(text(n.to_string()).font(MONEY).color(ink)),
-        );
+    /// The day it's due, in the days' own column.
+    pub fn due(mut self, day: &str, ink: Color) -> Row {
+        self.lead = Some(row().w(space::DATE - 10.0).child(text(day.to_string()).font(SMALL_BOLD).color(ink)));
         self
     }
 
-    pub fn chip(mut self, chip: Option<El>) -> Row {
+    /// A label's own words, and how many letters they are.
+    pub fn chip(mut self, chip: Option<(El, usize)>) -> Row {
         self.chip = chip;
         self
     }
@@ -428,17 +403,14 @@ impl Row {
         self
     }
 
-    pub fn mark(mut self, mark: Option<(&'static Icon, Color)>) -> Row {
-        self.mark = mark;
-        self
-    }
-
     pub fn under(mut self, words: impl Into<String>, ink: Color) -> Row {
         self.under = Some((words.into(), ink));
         self
     }
 
-    pub fn end(mut self, end: El) -> Row {
+    /// `words` is what it says, to know its width by.
+    pub fn end(mut self, end: El, words: &str, f: Frame) -> Row {
+        self.end_w = wide(words, f.t.look(self.thing).end.size);
         self.end = Some(end);
         self
     }
@@ -446,57 +418,54 @@ impl Row {
     /// Plain words at its end, in its kind's own type.
     pub fn amount(self, words: String, ink: Color, f: Frame) -> Row {
         let font = f.t.look(self.thing).end;
-        self.end(text(words).font(font).color(ink))
+        self.end(text(words.clone()).font(font).color(ink), &words, f)
     }
 
     /// `said` is all of it, aloud.
     pub fn build(self, key: Option<String>, said: String, f: Frame) -> El {
-        let (t, look) = (f.t, f.t.look(self.thing));
-        // A long list's rows are all one height, and light from side to side.
-        let even = self.thing == Thing::Purchase;
-        let fit = |x: El| if even { x.truncate() } else { x.wrap() };
-        let name = fit(text(self.title).font(BODY_BOLD).color(if self.quiet { t.muted } else { t.ink }));
-        let name = match self.chip {
-            Some(chip) => row().w_full().gap(8.0).center_y().flex_wrap().min_w(0.0).child(chip).child(name.shrink().min_w(0.0)),
-            None => name,
+        let t = f.t;
+        let room = f.width - 2.0 * space::EDGE - self.lead.as_ref().map_or(0.0, |_| space::DATE) - self.end_w - 10.0 - self.chip.as_ref().map_or(0.0, |c| c.1 as f32 * 8.0 + 26.0);
+        let one = !f.tight() && self.under.as_ref().is_none_or(|(u, _)| wide(&self.title, 17.0) + wide(u, 14.0) + 12.0 < room);
+        let name = text(self.title).font(BODY_BOLD).color(if self.quiet { t.muted } else { t.ink }).wrap().shrink().min_w(0.0);
+        let under = self.under.map(|(words, ink)| text(words).font(SMALL).color(ink));
+        let chip = self.chip.map(|c| c.0);
+        let names = if one {
+            row().gap(8.0).center_y().children(chip).child(row().gap(8.0).items_baseline().shrink().min_w(0.0).child(name).children(under))
+        } else {
+            let name = match chip {
+                Some(chip) => row().w_full().gap(8.0).center_y().flex_wrap().min_w(0.0).child(chip).child(name),
+                None => name,
+            };
+            col().gap(1.0).child(name).children(under.map(|u| u.wrap()))
         };
-        let under = self.under.map(|(words, ink)| {
-            let words = fit(text(words).font(SMALL).color(ink));
-            match self.mark {
-                Some(m) => row().w_full().gap(5.0).center_y().child(mark(m, 15.0)).child(words.w(0.0).grow(1.0).min_w(0.0)),
-                None => words,
-            }
-        });
-        let names = col().gap(4.0).child(name).children(under);
         let mut r = row();
         if let Some(key) = key {
             r = r.key(key);
         }
-        r = r.label(said).w_full().gap(10.0).center_y();
-        r = if self.still { r.role("group") } else { r.role("button").focusable(true) };
-        r = match (even, self.still) {
-            (true, _) => r.h(even_row(f)).px(space::EDGE).press_fill(t.sunken),
-            (_, true) => r.min_h(look.row).py(10.0),
-            (_, false) => r.min_h(look.row).py(10.0).press_scale(motion::PRESS_ROW),
-        };
-        let open = (!self.still).then(|| arrow(t.accent));
-        // Large text: what's at the end of a rule or an Account goes under its name, so neither is cut short.
+        r = r.label(said).w_full().gap(10.0).center_y().min_h(TOUCH).py(5.0);
+        r = if self.still { r.role("group") } else { r.role("button").focusable(true).press_scale(motion::PRESS_ROW) };
+        // Large text: what's at the end goes under the name, so neither is cut short.
         if f.narrow() && self.thing != Thing::Bill {
-            return r.children(self.lead).child(names.children(self.end).w(0.0).grow(1.0).min_w(0.0)).children(open);
+            return r.children(self.lead).child(names.children(self.end).w(0.0).grow(1.0).min_w(0.0));
         }
-        // A rule's two sides are two columns.
-        let end = self.end.map(|e| if self.thing == Thing::Rule { e.w_frac(if f.tight() { 0.45 } else { 0.36 }) } else { e });
-        r.children(self.lead).child(names.w(0.0).grow(1.0).min_w(0.0)).children(end).children(open)
+        r.children(self.lead).child(names.w(0.0).grow(1.0).min_w(0.0)).children(self.end)
     }
 }
 
 // ------------------------------------------------------------ Pages
 
-/// A page over the tabs: back, one tool, and what's on it.
-pub fn page(key: &'static str, tool: El, inside: El, f: Frame) -> El {
+/// A tab whose part of the budget this phone hasn't had yet.
+pub fn on_its_way(s: &State, name: &str, f: Frame) -> El {
+    let said = if s.live.offline { format!("{name} shows once there's a connection") } else { format!("Getting {name}…") };
+    col().key("on-its-way").w_full().h_full().px(space::EDGE).center().child(text(said).role("status").font(BODY).color(f.t.muted).wrap())
+}
+
+/// A page over the tabs: back, its name and one tool on one line, then what's on it.
+pub fn page(key: &'static str, name: String, before: Option<El>, tool: El, inside: El, f: Frame) -> El {
     let back = round("back", "Back", &icons::LEFT, 22.0, f.t.accent).on_press(|s: &mut State, tx: &mut Tx| s.back(tx));
-    let bar = row().w_full().h(52.0).pl(8.0).pr(space::EDGE).center_y().justify_between().child(back).child(tool);
-    let feed = feed(format!("{key}-scroll"), inside.w_full().px(space::EDGE).pt(4.0).pb(f.end() + 60.0));
+    let name = text(name).role("heading").font(HEAD).color(f.t.ink).wrap().max_lines(2).w(0.0).grow(1.0).min_w(0.0);
+    let bar = row().w_full().min_h(46.0).pl(4.0).pr(space::EDGE).gap(7.0).center_y().child(row().ml(0.0).child(back)).children(before).child(name).child(tool);
+    let feed = feed(format!("{key}-scroll"), inside.w_full().px(space::EDGE).pt(4.0).pb(f.end()));
     col().key(key).w_full().h_full().child(col().w_full().pt(f.top).child(bar)).child(feed)
 }
 

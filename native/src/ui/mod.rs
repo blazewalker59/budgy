@@ -8,18 +8,21 @@ pub mod banks;
 pub mod icons;
 pub mod lens;
 pub mod chart;
+pub mod charts;
 pub mod forms;
 pub mod glyphs;
 pub mod overview;
 pub mod parts;
 pub mod plan;
 pub mod rules;
+pub mod search;
 pub mod sheet;
 pub mod spending;
+pub mod stage;
 pub mod theme;
 pub mod tiles;
 
-use rune::{Color, Cx, El, KeyboardDismissMode, ScrollSpec, Transition, Tx, col, el, icon, row, text};
+use rune::{BackdropBlur, Color, Cx, Drag, El, KeyboardDismissMode, Phase, ScrollSpec, Transition, Tx, col, el, icon, row, text};
 
 use rune_kit_core::shell::{NavigationPage, NavigationStack};
 use rune_kit_core::{Kit, RollingText};
@@ -29,7 +32,9 @@ use theme::{motion, shape, *};
 
 /// The smallest thing a finger is asked to hit.
 pub const TOUCH: f32 = 44.0;
-const BAR_H: f32 = 56.0;
+/// The glass bar: how tall, and how far in from the sides.
+const BAR_H: f32 = 60.0;
+const BAR_IN: f32 = 14.0;
 
 /// What a screen needs of this frame. Lengths are the phone's points over the text size.
 #[derive(Clone, Copy)]
@@ -43,6 +48,8 @@ pub struct Frame {
     pub keyboard: f32,
     /// Reduce Motion is on.
     pub still: bool,
+    /// Reduce Transparency is on: the glass is solid.
+    pub solid: bool,
 }
 
 impl Frame {
@@ -56,9 +63,19 @@ impl Frame {
         self.width < 350.0
     }
 
-    /// Room at a list's end, so its last row clears the tabs.
+    /// From the screen's bottom to the glass bar's: beside the home indicator, not above it.
+    pub fn bar_gap(&self) -> f32 {
+        (self.bottom - 10.0).max(10.0)
+    }
+
+    /// From the screen's bottom to just over the glass bar.
+    pub fn over_bar(&self) -> f32 {
+        self.bar_gap() + BAR_H + 10.0
+    }
+
+    /// Room at a list's end, so its last row clears the bar.
     pub fn end(&self) -> f32 {
-        self.bottom + BAR_H + 32.0
+        self.over_bar() + 14.0
     }
 }
 
@@ -71,9 +88,12 @@ pub fn figure(key: impl Into<String>, value: String, font: rune::TextStyle, ink:
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let zoom = cx.system_text_scale().clamp(0.9, 1.4);
     cx.zoom(zoom);
-    let [top, _, bottom, _] = cx.safe_area().map(|v| v / zoom);
+    // Without a window there's no phone around it: pictures can ask for the room one takes.
+    let safe = if rune::is_headless() && std::env::var("BUDGY_SAFE").is_ok() { [59.0, 0.0, 34.0, 0.0] } else { cx.safe_area() };
+    let [top, _, bottom, _] = safe.map(|v| v / zoom);
     let (width, height) = cx.window_size();
-    let f = Frame { t: theme(cx.system_dark()), width, height, top, bottom, keyboard: cx.keyboard_inset() / zoom, still: cx.is_reduced_motion() };
+    let f = Frame { t: theme(cx.system_dark()), width, height, top, bottom, keyboard: cx.keyboard_inset() / zoom, still: cx.is_reduced_motion(), solid: cx.system_reduced_transparency() };
+    stage::set_still(f.still);
     if let Some(door) = door::view(s, f) {
         return col().key("root").w_full().h_full().fill(f.t.background).child(door);
     }
@@ -100,7 +120,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             NavigationPage::new(key, "", page).hide_bar(true).background(f.t.background)
         })
         .build(&Kit::neutral(f.t.dark));
-    col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(asked(s, f).or_else(|| undo(s, f))).children(sheet::view(s, f)).children(rules::sheet(s, f)).children(forms::sheet(s, f))
+    col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(asked(s, f).or_else(|| undo(s, f))).children(search::view(s, f)).children(sheet::view(s, f)).children(rules::sheet(s, f)).children(forms::sheet(s, f))
 }
 
 /// The Store Rule there is to make of what was just done. Never made by itself, and it says what it does.
@@ -158,7 +178,7 @@ fn asked(s: &State, f: Frame) -> Option<El> {
         .child(keys)
         .transition(Transition::offset(0.0, 160.0))
         .motion(motion::BAR);
-    Some(el().key("asked-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar))
+    Some(el().key("asked-place").pin(Some(12.0), None, Some(12.0), Some(f.over_bar())).raise().child(bar))
 }
 
 /// What was just changed, and Undo.
@@ -180,7 +200,7 @@ fn done(key: &'static str, words: String, press: fn(&mut State, &mut Tx), f: Fra
         .child(undo.on_press(press))
         .transition(Transition::offset(0.0, 130.0))
         .motion(motion::BAR);
-    el().key("undo-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar)
+    el().key("undo-place").pin(Some(12.0), None, Some(12.0), Some(f.over_bar())).raise().child(bar)
 }
 
 /// A sheet from the bottom, as tall as it needs to be, clear of the keyboard.
@@ -255,61 +275,95 @@ fn undo(s: &State, f: Frame) -> Option<El> {
         .child(always(d, t.background, t.background.alpha(0.75)).border_sides([1.0, 0.0, 0.0, 0.0], t.background.alpha(0.2)))
         .transition(Transition::offset(0.0, 130.0))
         .motion(motion::BAR);
-    Some(el().key("undo-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar))
+    Some(el().key("undo-place").pin(Some(12.0), None, Some(12.0), Some(f.over_bar())).raise().child(bar))
 }
 
+/// Blurs what's under it, and tints it enough that words on it read over anything.
+pub fn glass(x: El, r: f32, f: Frame) -> El {
+    let t = f.t;
+    let (tint, rim) = if t.dark { (Color::srgb(0x1e2422), Color::WHITE.alpha(0.16)) } else { (Color::WHITE, Color::WHITE.alpha(0.95)) };
+    let x = x.radius(r).border(1.0, if f.solid { t.border } else { rim });
+    let x = if f.solid { x.fill(t.surface) } else { x.fill(tint.alpha(if t.dark { 0.74 } else { 0.7 })).backdrop_blur(BackdropBlur::new(18.0).saturate(1.7)) };
+    let ink = if t.dark { Color::BLACK } else { Color::srgb(0x141d18) };
+    let [near, far] = if t.dark { [0.4, 0.42] } else { [0.1, 0.16] };
+    x.shadow(1.0, 3.0, ink.alpha(near)).shadow(8.0, 24.0, ink.alpha(far))
+}
+
+const TABS: [(Tab, &str, &rune::Icon); 4] = [(Tab::Overview, "Overview", &icons::OVERVIEW), (Tab::Spending, "Spending", &icons::SPENDING), (Tab::Plan, "Plan", &icons::PLAN), (Tab::Accounts, "Accounts", &icons::ACCOUNTS)];
+
+/// The tab at a place along the bar.
+fn go(s: &mut State, i: usize, tx: &mut Tx) {
+    let (tab, ..) = TABS[i.min(TABS.len() - 1)];
+    if s.nav.can_pop() {
+        s.back(tx);
+        s.tab = tab;
+    } else if s.tab == tab {
+        let top = match tab {
+            Tab::Spending => "spending-scroll",
+            Tab::Accounts => "accounts-scroll",
+            Tab::Plan => "plan-scroll",
+            Tab::Overview => "overview-scroll",
+        };
+        tx.scroll_to_y(top, 0.0);
+    } else {
+        (s.tab, s.picked, s.held, s.all_held) = (tab, None, None, false);
+        tx.haptic(rune::Haptic::Selection);
+    }
+    stage::hold_pill(None, tx);
+}
+
+/// The glass bar and, apart, Search. A finger can slide along the bar: the light goes with it, and where it lets go
+/// is the tab.
 fn tabs(s: &State, f: Frame) -> El {
     let t = f.t;
-    let mut all = vec![(Tab::Overview, "Overview", &icons::OVERVIEW), (Tab::Spending, "Spending", &icons::SPENDING)];
-    if s.plan.is_some() {
-        all.push((Tab::Plan, "Plan", &icons::PLAN));
-    }
-    if s.accounts.is_some() {
-        all.push((Tab::Accounts, "Accounts", &icons::ACCOUNTS));
-    }
-    let mut r = row()
-        .key("tabs")
-        .role("tablist")
-        .pin(Some(0.0), None, Some(0.0), Some(0.0))
-        .h(BAR_H + f.bottom)
-        .pb(f.bottom)
-        .fill(t.surface)
-        .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
-        .raise();
-    for (tab, name, glyph) in all {
+    let n = TABS.len();
+    let wide = (f.width - 2.0 * BAR_IN - BAR_H - 8.0).min(440.0);
+    let cell = (wide - 10.0) / n as f32;
+    let at = TABS.iter().position(|x| x.0 == s.tab).unwrap_or(0);
+    let light = if t.dark { [t.accent.alpha(0.18), Color::WHITE.alpha(0.1)] } else { [Color::srgb(0x1f6f5c).alpha(0.13), Color::WHITE.alpha(0.7)] };
+    let mut keys = row().absolute(5.0, 0.0).size(wide - 10.0, BAR_H).child(stage::pill(cell, n, BAR_H, at, light));
+    for (i, (tab, name, glyph)) in TABS.into_iter().enumerate() {
         let on = s.tab == tab;
-        let ink = if on { t.accent } else { t.muted };
-        r = r.child(
+        let ink = if on { t.accent } else { t.ink.alpha(0.78) };
+        keys = keys.child(
             col()
                 .key(format!("tab-{name}"))
                 .role("tab")
                 .label(name)
                 .checked(on)
                 .focusable(true)
-                .w(0.0)
-                .grow(1.0)
+                .w(cell)
                 .h(BAR_H)
                 .center()
-                .gap(3.0)
-                .child(icon(glyph, 24.0).color(ink))
-                .child(text(name).font(TAB).color(ink))
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if s.nav.can_pop() {
-                        s.back(tx);
-                        s.tab = tab;
-                    } else if s.tab == tab {
-                        match tab {
-                            Tab::Spending => tx.scroll_to_y("spending-scroll", 0.0),
-                            Tab::Accounts => tx.scroll_to_y("accounts-scroll", 0.0),
-                            Tab::Plan => tx.scroll_to_y("plan-scroll", 0.0),
-                            Tab::Overview => tx.scroll_to_y("overview-scroll", 0.0),
-                        }
-                    } else {
-                        (s.tab, s.picked, s.held, s.all_held) = (tab, None, None, false);
-                        tx.haptic(rune::Haptic::Selection);
-                    }
-                }),
+                .gap(2.0)
+                .press_scale(motion::PRESS_ICON)
+                .child(icon(glyph, 23.0).color(ink))
+                .child(text(name).font(if cell < 62.0 { TAB_SMALL } else { TAB }).color(ink))
+                .on_press(move |s: &mut State, tx: &mut Tx| go(s, i, tx)),
         );
     }
-    r
+    let bar = glass(el().key("tabs").role("tablist").size(wide, BAR_H), BAR_H / 2.0, f)
+        .child(keys)
+        .claims_drag_axis(true)
+        .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            let to = ((d.x - 5.0) / cell - 0.5).clamp(0.0, n as f32 - 1.0);
+            match d.phase {
+                Phase::Up if d.cancelled() => stage::hold_pill(None, tx),
+                Phase::Up => {
+                    if TABS[to.round() as usize].0 == s.tab { stage::hold_pill(None, tx) } else { go(s, to.round() as usize, tx) }
+                }
+                _ => {
+                    if d.data as usize != to.round() as usize + 1 {
+                        d.data = to.round() + 1.0;
+                        tx.haptic(rune::Haptic::Selection);
+                    }
+                    stage::hold_pill(Some(to), tx);
+                }
+            }
+        });
+    let search = glass(el().key("search-open").role("button").label("Search").focusable(true).size(BAR_H, BAR_H).center(), BAR_H / 2.0, f)
+        .press_scale(motion::PRESS_ICON)
+        .child(icon(&icons::SEARCH, 23.0).color(t.ink))
+        .on_press(|s: &mut State, tx: &mut Tx| s.open_search(tx));
+    row().key("bar").pin(Some(BAR_IN), None, Some(BAR_IN), Some(f.bar_gap())).h(BAR_H).raise().justify_between().child(bar).child(search)
 }

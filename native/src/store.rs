@@ -47,6 +47,7 @@ pub struct Copy {
 
 const VIEWS: &str = "views.json";
 const PURCHASES: &str = "purchases.json";
+const CHART: &str = "chart";
 const SAVES: &str = "saves.json";
 
 /// The sign-in the copy belongs to. Work left over from an earlier one writes nothing.
@@ -92,6 +93,17 @@ fn load_in(dir: &Path) -> Copy {
         purchases: read(dir.join(PURCHASES)),
         saves: read(dir.join(SAVES)).unwrap_or_default(),
     }
+}
+
+/// Which of Overview's charts was last shown.
+pub fn keep_chart(tab: usize) {
+    if let Some(dir) = dir() {
+        let _ = write_in(&dir, CHART, tab.to_string().as_bytes());
+    }
+}
+
+pub fn chart() -> usize {
+    dir().and_then(|d| std::fs::read_to_string(d.join(CHART)).ok()).and_then(|x| x.parse().ok()).unwrap_or(0)
 }
 
 pub fn keep_views(session: u64, v: &Views) {

@@ -2,8 +2,8 @@
 
 use rune::{El, TextEdit, Tx, col, icon, row, text, text_input};
 
-use super::parts::{act, above, action, boxed, danger, feed, now as here, round, rows, thing, tool};
-use super::theme::{rule, space, *};
+use super::parts::{act, above, boxed, danger, now as here, page, round, rows, thing, tool};
+use super::theme::{space, *};
 use super::{Frame, TOUCH, icons, tiles};
 use crate::model::{Rule, Suggested};
 use crate::state::State;
@@ -14,50 +14,37 @@ fn count(n: u32) -> String {
 
 pub fn view(s: &State, f: Frame) -> El {
     let t = f.t;
-    let bar = row()
-        .w_full()
-        .h(52.0)
-        .pl(8.0)
-        .pr(space::EDGE)
-        .center_y()
-        .justify_between()
-        .child(round("back", "Back", &icons::LEFT, 22.0, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.back(tx)))
-        .child(tool("new-rule", "New rule", None, f).on_press(|s: &mut State| s.new_rule()));
-    let mut body = col().w_full().px(space::EDGE).pt(4.0).pb(f.end() + 60.0).gap(18.0).child(text("Rules").role("heading").font(TITLE).color(t.ink));
+    let new = tool("new-rule", "New rule", None, f).on_press(|s: &mut State| s.new_rule());
+    let mut body = col().gap(space::PAGE_PARTS);
     if let Some(list) = &s.rules {
         if !list.suggestions.is_empty() {
             body = body.child(rows(list.suggestions.iter().map(|x| suggested(x, f)), f).key("suggested"));
         }
         if list.rules.is_empty() {
             body = body.child(text("A rule puts everything from a Store in one Category.").font(BODY).color(t.muted).wrap());
-        }
-        if !list.rules.is_empty() {
-            body = body.child(rows(list.rules.iter().map(|r| line(r, f)), f).key("rules").border_sides([rule::HEAD, 0.0, 0.0, 0.0], t.ink));
+        } else {
+            body = body.child(above(rows(list.rules.iter().map(|r| line(r, f)), f).key("rules"), f));
         }
     }
-    let feed = feed("rules-scroll", body);
-    col().key("rules-page").w_full().h_full().child(col().w_full().pt(f.top).child(bar)).child(feed)
+    page("rules-page", "Rules".into(), None, new, body, f)
 }
 
 fn suggested(x: &Suggested, f: Frame) -> El {
     let t = f.t;
     let (yes, no) = (x.clone(), x.clone());
-    col()
-        .key(format!("suggested-{}", x.store))
-        .w_full()
-        .py(12.0)
-        .gap(4.0)
-        .child(text(format!("Always put {} in {}?", x.store, x.category)).font(BODY_BOLD).color(t.ink).wrap())
-        .child(text(format!("{} of {} purchases moved there", x.moved, x.purchases)).font(SMALL).color(t.muted).wrap())
-        .child(
-            row()
-                .w_full()
-                .pt(8.0)
-                .gap(18.0)
-                .center_y()
-                .child(tool(format!("make-{}", x.store), "Always", None, f).on_press(move |s: &mut State, tx: &mut Tx| s.take_suggestion(&yes, tx)))
-                .child(action(format!("dismiss-{}", x.store), "No thanks", f).on_press(move |s: &mut State, tx: &mut Tx| s.dismiss_suggestion(&no, tx))),
-        )
+    let asked = col()
+        .w(0.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(1.0)
+        .child(text(format!("{} always in {}?", x.store, x.category)).font(BODY_BOLD).color(t.ink).wrap())
+        .child(text(format!("{} of {} moved there", x.moved, x.purchases)).font(SMALL).color(t.muted).wrap());
+    let answers = row()
+        .gap(6.0)
+        .center_y()
+        .child(tool(format!("make-{}", x.store), "Always", None, f).on_press(move |s: &mut State, tx: &mut Tx| s.take_suggestion(&yes, tx)))
+        .child(round(format!("dismiss-{}", x.store), "No thanks", &icons::CROSS, 16.0, t.muted).mr(-12.0).on_press(move |s: &mut State, tx: &mut Tx| s.dismiss_suggestion(&no, tx)));
+    row().key(format!("suggested-{}", x.store)).w_full().min_h(TOUCH).py(3.0).gap(10.0).center_y().child(asked).child(answers)
 }
 
 fn line(r: &Rule, f: Frame) -> El {
@@ -71,7 +58,7 @@ fn line(r: &Rule, f: Frame) -> El {
     let said = format!("{} always goes in {place}, {covers}", r.store);
     thing(Thing::Rule, r.store.clone())
         .under(covers, t.muted)
-        .end(row().gap(7.0).center_y().child(icon(&icons::ARROW, 17.0).color(t.muted)).child(text(place).font(WORDS).color(t.accent).wrap().w(0.0).grow(1.0).min_w(0.0)))
+        .end(row().gap(6.0).center_y().shrink().min_w(0.0).child(icon(&icons::ARROW, 15.0).color(t.muted)).child(text(place.clone()).font(WORDS).color(t.accent).wrap().shrink().min_w(0.0)), &format!("{place}   "), f)
         .build(Some(format!("rule-{}-{}", r.store, r.source.as_deref().unwrap_or(""))), said, f)
         .on_press(move |s: &mut State| s.open_rule(rule.clone()))
 }
@@ -91,7 +78,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
             let first = s.suggested_for(store);
             let names = if e.every { tiles::all(s, &first) } else { first };
             let now = e.rule.as_ref().and_then(|r| r.category.as_deref());
-            let grid = tiles::grid(s, &names, now, f, |name| move |s: &mut State, tx: &mut Tx| s.choose_rule(&name, tx));
+            let grid = tiles::grid(s, &names, now, None, f, |name| move |s: &mut State, tx: &mut Tx| s.choose_rule(&name, tx));
             let more = tiles::more("rule-more", e.every, f).on_press(|s: &mut State| {
                 if let Some(e) = &mut s.editing {
                     e.every = !e.every;
@@ -137,12 +124,11 @@ fn choose_store(s: &State, find: &TextEdit, f: Frame) -> El {
             .label(name.clone())
             .focusable(true)
             .w_full()
-            .min_h(52.0)
+            .min_h(TOUCH)
             .gap(12.0)
             .center_y()
             .child(text(name).font(BODY_BOLD).color(t.ink).truncate().w(0.0).grow(1.0).min_w(0.0))
             .child(text(n.to_string()).font(SMALL).color(t.muted))
-            .child(super::parts::arrow(t.accent))
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 tx.blur();
                 if let Some(e) = &mut s.editing {

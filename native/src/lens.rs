@@ -223,11 +223,25 @@ pub struct LensForm {
     pub name: TextEdit,
     /// Naming these, to keep them.
     pub naming: bool,
+    /// Overview's, not Spending's.
+    pub month: bool,
     /// Every Account or Category, not only the ones most used.
     pub every: bool,
 }
 
+/// Whether it has these words in it, `q` in small letters.
+pub fn says(p: &Purchase, q: &str) -> bool {
+    let words = [Some(&p.store), Some(&p.category), Some(&p.description), p.note.as_ref()];
+    q.is_empty() || words.into_iter().flatten().any(|w| w.to_lowercase().contains(q))
+}
+
 impl State {
+    /// How many purchases it finds.
+    pub fn count(&self, lens: &Lens) -> usize {
+        let kinds = self.kinds();
+        self.purchases.items.iter().filter(|p| lens.finds(p, &kinds)).count()
+    }
+
     pub(crate) fn kinds(&self) -> HashMap<&str, Kind> {
         self.accounts.iter().flat_map(|a| &a.accounts).map(|a: &Account| (a.name.as_str(), a.is.kind)).collect()
     }
@@ -255,16 +269,22 @@ impl State {
         tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
     }
 
-    pub fn lens_form(&mut self) {
+    pub fn lens_form(&mut self, month: bool) {
         let money = |x: Option<i64>| typed(x.unwrap_or(0));
-        self.form = Some(Form::Lens(Box::new(LensForm { min: money(self.lens.min), max: money(self.lens.max), name: TextEdit::new(""), naming: false, every: false })));
+        let now = self.lens_of(month);
+        self.form = Some(Form::Lens(Box::new(LensForm { min: money(now.min), max: money(now.max), name: TextEdit::new(""), naming: false, month, every: false })));
     }
 
     /// As an amount is typed. One that isn't a sum yet filters nothing.
     pub fn read_amounts(&mut self, tx: &mut Tx) {
         let Some(Form::Lens(f)) = &self.form else { return };
         let read = |t: &TextEdit| parse_dollars(&t.text).filter(|x| *x > 0);
-        (self.lens.min, self.lens.max) = (read(&f.min), read(&f.max));
+        let (min, max) = (read(&f.min), read(&f.max));
+        if f.month {
+            let lens = Lens { min, max, ..self.glance.lens.clone() };
+            return self.use_glance(lens, tx);
+        }
+        (self.lens.min, self.lens.max) = (min, max);
         self.relist();
         tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
     }
@@ -309,7 +329,7 @@ impl State {
 
     /// How many are listed and what they come to: Transfers aren't spending.
     pub fn found(&self) -> (usize, i64) {
-        self.lines.iter().filter_map(|l| if let crate::state::Line::Purchase(i) = l { self.purchases.items.get(*i) } else { None }).fold((0, 0), |(n, sum), p| (n + 1, if p.category == "Transfer" { sum } else { sum + p.amount }))
+        self.lines.iter().filter_map(|l| self.purchases.items.get(l.at)).fold((0, 0), |(n, sum), p| (n + 1, if p.category == "Transfer" { sum } else { sum + p.amount }))
     }
 }
 
@@ -367,7 +387,7 @@ mod tests {
         let was = s.lenses.clone();
         s.show_only(Lens { q: Some("coffee".into()), ..Lens::account("Riley's Card") }, &mut Tx::at(1.0));
         let found = s.found();
-        s.lens_form();
+        s.lens_form(false);
         assert!(s.form_edit().is_none());
         if let Some(Form::Lens(f)) = &mut s.form {
             (f.naming, f.name) = (true, TextEdit::new("Coffee"));

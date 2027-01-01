@@ -2,7 +2,7 @@
 
 use rune::{Drag, El, Phase, ScrollSpec, Transition, Tx, col, el, icon, row, text};
 
-use super::parts::{Against, above, against, columns, part, rows, thing};
+use super::parts::{Against, against, column, columns, rows, thing};
 use super::theme::space::EDGE;
 use super::theme::{shape, *};
 use super::{Frame, TOUCH, figure, glyphs, icons, tiles};
@@ -24,8 +24,8 @@ pub fn view(s: &State, f: Frame) -> El {
         vec![s.at]
     };
     for i in shown {
-        let Some(o) = s.month(i) else { continue };
-        let page = month(s, o, f).key(format!("month-{}", o.month)).w(width);
+        let Some((o, fresh)) = s.glimpse(i) else { continue };
+        let page = month(s, o, fresh, f).key(format!("month-{}", o.month)).w(width);
         let page = if i == s.pager.from { page } else { page.absolute((i as f32 - s.pager.from as f32) * width, 0.0) };
         strip = strip.child(if i == s.at { page } else { page.inert().a11y_hidden() });
     }
@@ -55,11 +55,11 @@ pub fn view(s: &State, f: Frame) -> El {
         .child(pager)
         .scroll(ScrollSpec::default())
         .always_bounce_y(true);
-    col().key("overview").w_full().h_full().child(header(s, f)).child(feed)
+    col().key("overview").w_full().h_full().child(header(s, f)).child(feed).children(months(s, f))
 }
 
 /// How many Categories a purchase shows at first.
-const FEW: usize = 6;
+const FEW: usize = 5;
 
 /// The month, and whose spending it is.
 fn header(s: &State, f: Frame) -> El {
@@ -87,7 +87,18 @@ fn header(s: &State, f: Frame) -> El {
     let title = row()
         .center_y()
         .child(arrow("earlier", "Earlier month", &icons::LEFT, before).ml(-12.0))
-        .child(text(name).key("month-name").role("heading").font(HEAD).color(t.ink))
+        .child(
+            text(name)
+                .key("month-name")
+                .role("button")
+                .focusable(true)
+                .expanded(s.choosing_month)
+                .description("Chooses another month")
+                .font(HEAD)
+                .color(t.ink)
+                .py(10.0)
+                .on_press(|s: &mut State| s.choosing_month = !s.choosing_month),
+        )
         .child(arrow("later", "Later month", &icons::RIGHT, after));
     // When it isn't the newest it says so, here, where a glance at the figures passes.
     let words = if !s.is_live() {
@@ -113,28 +124,56 @@ fn header(s: &State, f: Frame) -> El {
         .children(words.map(|w| text(w).font(SMALL).color(if s.live.offline { t.muted } else { t.accent })))
         .child(icon(&icons::PERSON, 22.0).color(t.accent))
         .on_press(|s: &mut State, tx: &mut Tx| s.open_house(tx));
+    let on = s.glance.lens.filters();
+    let filter = super::parts::round("month-filter", "Filter", &icons::FILTER, 21.0, t.accent).on_press(|s: &mut State| s.lens_form(true));
+    let end = row().center_y().child(filter).child(restart);
+    // What's on, and why it isn't shown yet if it can't be.
+    let chips = (!on.is_empty()).then(|| {
+        let late = s.live.offline && s.glimpse(s.at).is_some_and(|(_, fresh)| !fresh);
+        let chips = row().key("month-chips").w(0.0).grow(1.0).min_w(0.0).h(TOUCH).child(super::lens::chips(s, on, String::new(), true, f)).scroll_x();
+        row().w_full().h(TOUCH).mt(-5.0).gap(8.0).center_y().child(chips).children(late.then(|| text("Waiting for a connection").font(FINE).color(t.muted)))
+    });
     let head = col().key("header").w_full().pt(f.top).px(EDGE);
     if f.narrow() {
-        return head.child(title).child(restart);
+        return head.child(title).child(end.justify_end()).children(chips);
     }
-    head.min_h(f.top + 52.0).child(row().w_full().justify_between().center_y().child(title).child(restart))
+    head.min_h(f.top + 46.0).child(row().w_full().justify_between().center_y().child(title).child(end)).children(chips)
 }
 
-fn month(s: &State, o: &Overview, f: Frame) -> El {
+/// Any month there is, newest first.
+fn months(s: &State, f: Frame) -> Vec<El> {
+    if !s.choosing_month {
+        return vec![];
+    }
+    let (width, still) = (f.width, f.still);
+    let all = s.months.iter().enumerate().rev().map(|(i, m)| {
+        (month_title(m, &s.today), i == s.at, move |s: &mut State, tx: &mut Tx| {
+            s.choosing_month = false;
+            s.turn_to(i, width, still, tx);
+        })
+    });
+    super::spending::menu("months-menu", "Month", "month-name", rune::Align::Start, all, |s: &mut State| s.choosing_month = false, f)
+}
+
+/// The next purchase to categorize and the charts both fit on the first screen: the one that asks for something is
+/// first and short, and once there's nothing left to categorize it's gone and the charts have its place.
+fn month(s: &State, o: &Overview, fresh: bool, f: Frame) -> El {
+    let filtered = !s.glance.lens.is_empty();
     let current = o.month == o.today.get(..7).unwrap_or("");
-    let mut c = col().px(EDGE).pt(8.0).pb(f.end()).gap(space::PARTS).child(headline(o, f));
+    let mut c = col().px(EDGE).pb(f.end()).gap(14.0).child(headline(o, f)).children(super::charts::behind(s, o, f));
     // Signed in, once there's nothing left it goes with the last one's Undo.
-    if current && s.loaded && (!s.to_categorize.is_empty() || s.filed.is_some() || !s.is_live()) {
+    if current && !filtered && s.loaded && (!s.to_categorize.is_empty() || s.filed.is_some() || !s.is_live()) {
         c = c.child(categorize(s, f));
     }
-    c = c.children(categories(o, f));
+    c = c.child(super::charts::view(s, o, f)).children(categories(s, o, f));
     if !o.coming_up.is_empty() {
         c = c.child(coming(s, o, f));
     }
-    c
+    // Not what the filter says yet: it stays faint until the server answers.
+    if fresh { c } else { c.opacity(0.35).inert() }
 }
 
-/// Spent, against the Budget: the one big figure, and where even spending would be by today.
+/// Spent, against the Budget, and where even spending would be by today: one line and its bar.
 fn headline(o: &Overview, f: Frame) -> El {
     let t = f.t;
     let e = &o.everyday;
@@ -143,25 +182,19 @@ fn headline(o: &Overview, f: Frame) -> El {
     let over = left < 0;
     let ink = if over { t.over } else { t.accent };
     let spent = figure(format!("spent-{}", o.month), dollars(e.spent, false), super::parts::hero(&dollars(e.spent, false), f), t.ink, f);
-    let spent = col().child(text("Spent").font(SMALL).color(t.muted)).child(spent);
+    let spent = row().gap(6.0).items_baseline().child(spent).child(text("spent").font(SMALL).color(t.muted));
     if e.target <= 0 {
         return spent;
     }
-    let words = if over { format!("{} over", dollars(-left, false)) } else { format!("{} left", dollars(left, false)) };
-    let words = text(words).font(BODY_BOLD).color(ink);
+    let words = text(if over { format!("{} over", dollars(-left, false)) } else { format!("{} left", dollars(left, false)) }).font(BODY_BOLD).color(ink);
     let of = text(format!("of {}", dollars(e.target, false))).font(SMALL).color(t.muted);
-    let mut bar = el().w_full().h(10.0).radius(3.0).fill(t.border);
+    let mut bar = el().w_full().h(8.0).radius(3.0).fill(t.border);
     bar = bar.child(el().key("fill").absolute(0.0, 0.0).h_full().w_frac(share).radius(3.0).fill(ink));
     if e.elapsed < 1.0 {
-        bar = bar.child(el().key("today").absolute_frac(e.elapsed, 0.0).mt(-4.0).size(2.0, 18.0).radius(1.0).fill(t.ink));
+        bar = bar.child(el().key("today").absolute_frac(e.elapsed, 0.0).mt(-3.0).size(2.0, 14.0).radius(1.0).fill(t.ink));
     }
     let bar = bar.role("img").label(format!("{} of {} spent", dollars(e.spent, false), dollars(e.target, false)));
-    let c = col().w_full().gap(14.0);
-    if f.narrow() {
-        // Large text: what's left goes under the bar.
-        return c.child(spent).child(bar).child(row().w_full().gap(12.0).flex_wrap().items_baseline().justify_between().child(words).child(of));
-    }
-    c.child(row().w_full().gap(12.0).items_end().justify_between().child(spent).child(col().items_end().gap(2.0).pb(7.0).child(words).child(of))).child(bar)
+    col().w_full().gap(4.0).child(row().w_full().gap(8.0).flex_wrap().items_baseline().justify_between().child(spent).child(row().gap(5.0).items_baseline().child(words).child(of))).child(bar)
 }
 
 /// The purchases no Category has yet, one at a time: tap one and it's there, that Category's budget taking it in.
@@ -192,32 +225,20 @@ fn categorize(s: &State, f: Frame) -> El {
         // Taller to a finger than it looks.
         title = title.child(undo.my(-8.0).on_press(|s: &mut State, tx: &mut Tx| s.undo(tx)));
     }
-    let card = col().key("categorize").w_full().px(17.0).pt(17.0).pb(7.0).gap(18.0).radius(shape::FRONT).fill(t.surface).border(1.0, t.border);
-    let mut card = t.lift(card).child(title);
-    let mut up = col()
-        .key("up")
-        .w_full()
-        // The one that's done goes out as the next comes in, side by side.
-        .child_exit(Transition::offset(2.0 * EDGE - f.width, 0.0))
-        .child_exit_motion(TURN);
-    if let Some(p) = s.to_categorize.first().and_then(|id| s.purchase(id)) {
-        up = up.child(purchase(s, p, f));
+    let quiet = |key: &'static str, name: &'static str, ink| super::parts::words(key, name, None, None, ink).my(-8.0);
+    if s.to_categorize.is_empty() && !s.is_live() {
+        title = title.child(quiet("start-over", "Start over", t.accent).on_press(|s: &mut State, tx: &mut Tx| s.start_over(tx)));
+    } else if left > 1 && s.landing.is_none() {
+        title = title.child(quiet("not-now", "Not now", t.muted).on_press(|s: &mut State| s.skip_top()));
     }
-    card = card.child(up);
-    let quiet = |key: &'static str, name: &'static str, ink| super::parts::words(key, name, None, None, ink);
-    let actions = if s.to_categorize.is_empty() && s.is_live() {
-        el()
-    } else if s.to_categorize.is_empty() {
-        // The purchase's own room is empty now.
-        quiet("start-over", "Start over", t.accent).mt(-18.0).on_press(|s: &mut State, tx: &mut Tx| s.start_over(tx))
-    } else {
-        let more = tiles::more("all-categories", s.every, f).on_press(|s: &mut State| s.every = !s.every);
-        row().w_full().mt(-8.0).justify_between().child(more).child(quiet("not-now", "Not now", t.muted).on_press(|s: &mut State| s.skip_top()))
-    };
-    card = card.child(actions).children(s.categorized_here().map(|d| {
-        // Under everything else, so nothing a finger is on its way to moves.
-        above(super::always(d, t.accent, t.muted), f).mt(-12.0)
-    }));
+    let card = col().key("categorize").w_full().px(14.0).pt(10.0).pb(14.0).gap(8.0).radius(shape::FRONT).fill(t.surface).border(1.0, t.border);
+    let mut card = t.lift(card).child(title);
+    if let Some(p) = s.to_categorize.first().and_then(|id| s.purchase(id)) {
+        // The one that's done goes out as the next comes in, side by side.
+        card = card.child(col().key("up").w_full().child_exit(Transition::offset(2.0 * EDGE - f.width, 0.0)).child_exit_motion(TURN).child(purchase(s, p, f)));
+    }
+    // Under everything else, so nothing a finger is on its way to moves.
+    card = card.children(s.categorized_here().map(|d| super::always(d, t.accent, t.muted).mb(-10.0)));
     // What slides out leaves at the card's edge.
     card.clip_rounded(shape::FRONT)
 }
@@ -232,51 +253,30 @@ fn purchase(s: &State, p: &Purchase, f: Frame) -> El {
     let (beside, under) = if f.narrow() { (None, Some(money)) } else { (Some(money), None) };
     let who = row()
         .w_full()
-        .gap(12.0)
-        .child(
-            col()
-                .w(0.0)
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(4.0)
-                .child(text(p.store.clone()).font(HEAD).color(t.ink).wrap())
-                .child(text(day(&p.date)).font(SMALL).color(t.muted))
-                .children(under),
-        )
-        .children(beside)
-        .pb(16.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.border);
-    let every: Vec<String>;
+        .gap(8.0)
+        .items_baseline()
+        .child(text(p.store.clone()).font(HEAD).color(t.ink).truncate().shrink().min_w(0.0))
+        .child(text(day(&p.date)).font(SMALL).color(t.muted).w(0.0).grow(1.0))
+        .children(beside);
+    let who = if f.narrow() { col().w_full().gap(2.0).child(who).children(under) } else { who };
     let names = if s.every {
-        every = tiles::all(s, &p.suggest);
-        &every[..]
+        tiles::all(s, &p.suggest)
     } else {
         // The likeliest few; "More" has them all.
-        &p.suggest[..p.suggest.len().min(FEW)]
+        p.suggest[..p.suggest.len().min(FEW)].to_vec()
     };
-    let (ask, ink) = match landing {
-        Some(d) => (format!("In {}", d.category), t.accent),
-        None => ("Choose a Category".to_string(), t.muted),
-    };
-    let ask = text(ask).key("ask").role("status").font(SMALL_BOLD).color(ink).truncate();
-    let grid = tiles::grid(s, names, None, f, |name| move |s: &mut State, tx: &mut Tx| s.categorize_top(&name, tx));
-    col()
-        .key(format!("purchase-{}", p.id))
-        .w_full()
-        .gap(17.0)
-        .child(who)
-        .child(col().w_full().gap(12.0).child(ask).child(grid))
-        .transition(Transition::offset(f.width - 2.0 * EDGE, 0.0))
-        .transition_motion(TURN, TURN)
+    let more = tiles::more_tile("all-categories", s.every, f).on_press(|s: &mut State| s.every = !s.every);
+    let grid = tiles::grid(s, &names, None, Some(more), f, |name| move |s: &mut State, tx: &mut Tx| s.categorize_top(&name, tx));
+    col().key(format!("purchase-{}", p.id)).w_full().gap(10.0).child(who).child(grid).transition(Transition::offset(f.width - 2.0 * EDGE, 0.0)).transition_motion(TURN, TURN)
 }
 
-fn categories(o: &Overview, f: Frame) -> Option<El> {
+fn categories(s: &State, o: &Overview, f: Frame) -> Option<El> {
     let shown: Vec<_> = o.categories.iter().filter(|r| r.name != crate::demo::UNSORTED && (r.spent != 0 || r.target.is_some())).collect();
     if shown.is_empty() {
         return None;
     }
     let lines = shown.into_iter().map(|r| {
-        let name = r.name.clone();
+        let lens = s.in_month(o, crate::lens::Lens::category(&r.name));
         let x = Against {
             key: format!("category-{}", r.name),
             name: &r.name,
@@ -287,9 +287,9 @@ fn categories(o: &Overview, f: Frame) -> Option<El> {
             target: r.target,
             none: "–",
         };
-        against(&x, f).on_press(move |s: &mut State, tx: &mut Tx| s.show_only(crate::lens::Lens::category(&name), tx))
+        against(&x, f).on_press(move |s: &mut State, tx: &mut Tx| s.find_only(lens.clone(), tx))
     });
-    Some(part("Categories", None, columns("Spent", f).into_iter().chain(lines), f).key("categories"))
+    Some(col().key("categories").w_full().child(super::parts::heading("Categories", columns(column("Spent", f), f), f)).children(lines))
 }
 
 /// The next bills, each a tap from its own page.
@@ -299,7 +299,7 @@ fn coming(s: &State, o: &Overview, f: Frame) -> El {
         let when = away(&x.due, &o.today);
         let said = format!("{}, {}, {}, {when}", x.name, dollars(x.amount, false), day(&x.due));
         let (id, open) = (x.plan.clone(), has(x));
-        let r = thing(Thing::Bill, x.name.clone()).due(&day(&x.due), f).under(when, f.t.muted).amount(dollars(x.amount, false), f.t.ink, f).still(!open).build(Some(format!("coming-{}-{}", x.plan, x.due)), said, f);
+        let r = thing(Thing::Bill, x.name.clone()).due(&day(&x.due), f.t.planned).under(when, f.t.muted).amount(dollars(x.amount, false), f.t.ink, f).still(!open).build(Some(format!("coming-{}-{}", x.plan, x.due)), said, f);
         if open { r.on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Bill, &id, tx)) } else { r }
     });
     col().key("coming").w_full().child(super::parts::heading("Coming up", None, f)).child(rows(lines, f))

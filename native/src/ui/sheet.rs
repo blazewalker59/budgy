@@ -55,7 +55,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         names = tiles::all(s, &names);
     }
     let id = p.id.clone();
-    let grid = tiles::grid(s, &names, now, f, |name| {
+    let grid = tiles::grid(s, &names, now, None, f, |name| {
         let id = id.clone();
         move |s: &mut State, tx: &mut Tx| s.move_one(&id, &name, tx)
     });

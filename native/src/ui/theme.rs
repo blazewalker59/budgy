@@ -100,14 +100,12 @@ impl Theme {
 
 /// Figures keep their columns, so a change rolls in place.
 const TNUM: &str = "'tnum' 1";
-pub const HERO: TextStyle = TextStyle::new(48.0, 700.0).tracking(-1.7).features(TNUM);
+pub const HERO: TextStyle = TextStyle::new(38.0, 700.0).tracking(-1.2).features(TNUM);
 pub const TITLE: TextStyle = TextStyle::new(28.0, 700.0).tracking(-0.6).features(TNUM);
 /// A screen's own two or so parts, at its top.
 pub const SUBTAB: TextStyle = TextStyle::new(23.0, 700.0).tracking(-0.5);
 pub const SUBTAB_SMALL: TextStyle = TextStyle::new(19.0, 700.0).tracking(-0.4);
 pub const HEAD: TextStyle = TextStyle::new(20.0, 700.0).tracking(-0.3).features(TNUM);
-/// A balance, at the end of its Account.
-pub const MONEY: TextStyle = TextStyle::new(20.0, 600.0).tracking(-0.2).features(TNUM);
 pub const BODY: TextStyle = TextStyle::new(17.0, 500.0).features(TNUM);
 pub const BODY_BOLD: TextStyle = TextStyle::new(17.0, 600.0).features(TNUM);
 pub const TILE: TextStyle = TextStyle::new(16.0, 650.0);
@@ -119,7 +117,11 @@ pub const SMALL_BOLD: TextStyle = TextStyle::new(14.0, 650.0).features(TNUM);
 /// Over a column of figures, and beside a bar that's gone over.
 pub const FINE: TextStyle = TextStyle::new(13.0, 500.0).features(TNUM);
 pub const FINE_BOLD: TextStyle = TextStyle::new(13.0, 600.0).features(TNUM);
+/// On a chart: its days and its sums.
+pub const AXIS: TextStyle = TextStyle::new(11.5, 500.0).features(TNUM);
+pub const AXIS_BOLD: TextStyle = TextStyle::new(11.5, 650.0).features(TNUM);
 pub const TAB: TextStyle = TextStyle::new(11.0, 600.0);
+pub const TAB_SMALL: TextStyle = TextStyle::new(9.5, 600.0).tracking(-0.1);
 /// A name or an amount being typed.
 pub const TYPED: TextStyle = TextStyle::new(17.0, 500.0);
 pub const TYPED_MONEY: TextStyle = TextStyle::new(34.0, 700.0).tracking(-0.8);
@@ -127,24 +129,22 @@ pub const TYPED_MONEY: TextStyle = TextStyle::new(34.0, 700.0).tracking(-0.8);
 /// Room around things, in points.
 pub mod space {
     /// From the screen's side to what's on it.
-    pub const EDGE: f32 = 20.0;
+    pub const EDGE: f32 = 16.0;
     /// Between a screen's parts, and a page's.
-    pub const PARTS: f32 = 30.0;
-    pub const PAGE_PARTS: f32 = 28.0;
+    pub const PARTS: f32 = 20.0;
+    pub const PAGE_PARTS: f32 = 20.0;
     /// Columns of figures, at least this wide, so they line up from row to row.
     pub const NOW: f32 = 62.0;
     pub const TARGET: f32 = 70.0;
     pub const COLUMN: f32 = 8.0;
-    /// The arrow at a row's end.
-    pub const ARROW: f32 = 14.0;
+    /// The days' own column.
+    pub const DATE: f32 = 58.0;
 }
 
 /// The lines that hold the lists together.
 pub mod rule {
     /// Under a part's name.
-    pub const HEAD: f32 = 2.0;
-    /// Under a day.
-    pub const DAY: f32 = 1.5;
+    pub const HEAD: f32 = 1.5;
     /// Between rows.
     pub const ROW: f32 = 1.0;
     /// Under the part of a screen that's showing.
@@ -182,7 +182,6 @@ pub mod motion {
 /// What something on screen is. Each kind is drawn in one place, so each can look like itself everywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Thing {
-    Purchase,
     Bill,
     Pay,
     Rule,
@@ -197,17 +196,13 @@ pub enum Thing {
 pub struct Look {
     /// What stands at a row's end.
     pub end: TextStyle,
-    /// A row's least height.
-    pub row: f32,
 }
 
 impl Theme {
     pub fn look(&self, thing: Thing) -> Look {
         match thing {
-            Thing::Purchase => Look { end: BODY, row: 72.0 },
-            Thing::Account => Look { end: MONEY, row: 71.0 },
-            Thing::Bill | Thing::Pay => Look { end: BODY_BOLD, row: 64.0 },
-            Thing::Rule | Thing::MoneyIn | Thing::Person | Thing::Phone => Look { end: BODY, row: 64.0 },
+            Thing::Account | Thing::Bill | Thing::Pay => Look { end: BODY_BOLD },
+            Thing::Rule | Thing::MoneyIn | Thing::Person | Thing::Phone => Look { end: BODY },
         }
     }
 

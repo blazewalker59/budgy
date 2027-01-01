@@ -31,9 +31,9 @@ pub fn field(key: impl Into<String>, label: impl Into<String>, now: &TextEdit, h
         .placeholder(hint, t.muted)
         .color(t.ink)
         .w_full()
-        .h(50.0)
-        .px(16.0)
-        .py(14.0)
+        .h(46.0)
+        .px(14.0)
+        .py(12.0)
         .on_edit(move |s: &mut State| match s.form.as_mut().and_then(&edit) {
             Some(e) => e,
             None => &mut s.query,
@@ -55,14 +55,14 @@ pub fn money(now: &TextEdit, label: &'static str, edit: fn(&mut Form) -> Option<
         .w(0.0)
         .grow(1.0)
         .min_w(0.0)
-        .h(60.0)
-        .py(9.0)
+        .h(54.0)
+        .py(6.0)
         .on_edit(move |s: &mut State| match s.form.as_mut().and_then(edit) {
             Some(e) => e,
             None => &mut s.query,
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.save_form(tx));
-    boxed(row().w_full().h(60.0).px(16.0).gap(4.0).center_y(), f).child(text("$").font(TextStyle::new(34.0, 700.0)).color(t.muted).a11y_hidden()).child(input)
+    boxed(row().w_full().h(54.0).px(16.0).gap(4.0).center_y(), f).child(text("$").font(TextStyle::new(34.0, 700.0)).color(t.muted).a11y_hidden()).child(input)
 }
 
 /// A fact that opens into its own choices. They go in `rows`.
@@ -74,13 +74,13 @@ pub fn fact(key: &'static str, name: &'static str, value: String, f: Frame) -> E
         .label(format!("{name}, {value}"))
         .focusable(true)
         .w_full()
-        .min_h(50.0)
+        .min_h(TOUCH)
         .gap(16.0)
         .center_y()
         .justify_between()
         .press_scale(motion::PRESS_ROW)
         .child(text(name).font(BODY).color(t.muted))
-        .child(row().gap(6.0).center_y().shrink().min_w(0.0).child(text(value).font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0)).child(super::parts::arrow(t.accent)))
+        .child(row().gap(6.0).center_y().shrink().min_w(0.0).child(text(value).font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0)))
 }
 
 fn amount_of(form: &mut Form) -> Option<&mut TextEdit> {
@@ -226,7 +226,7 @@ fn bill(s: &State, b: &BillForm, f: Frame) -> El {
     match b.pick {
         Pick::Category => {
             let names: Vec<String> = s.choices.iter().map(|c| c.name.clone()).filter(|n| n != UNSORTED).collect();
-            let grid = tiles::grid(s, &names, Some(&b.now.category), f, |name| {
+            let grid = tiles::grid(s, &names, Some(&b.now.category), None, f, |name| {
                 move |s: &mut State, tx: &mut Tx| {
                     if let Some(Form::Bill(b)) = &mut s.form {
                         (b.now.category, b.pick) = (name.clone(), Pick::None);
@@ -243,7 +243,7 @@ fn bill(s: &State, b: &BillForm, f: Frame) -> El {
             found.sort_unstable();
             found.dedup();
             let choose = |key: String, name: String, store: Option<String>| {
-                row().key(key).role("button").label(name.clone()).focusable(true).w_full().min_h(50.0).center_y().child(text(name).font(BODY).color(if store.is_none() { t.accent } else { t.ink }).truncate()).on_press(move |s: &mut State, tx: &mut Tx| {
+                row().key(key).role("button").label(name.clone()).focusable(true).w_full().min_h(TOUCH).center_y().child(text(name).font(BODY).color(if store.is_none() { t.accent } else { t.ink }).truncate()).on_press(move |s: &mut State, tx: &mut Tx| {
                     tx.blur();
                     if let Some(Form::Bill(b)) = &mut s.form {
                         (b.now.store, b.pick) = (store.clone(), Pick::None);

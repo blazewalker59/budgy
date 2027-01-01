@@ -3,15 +3,15 @@
 use rune::{Color, El, Tx, col, el, row, text};
 
 use super::chart::{Bar, bars, split};
-use super::parts::{Against, above, act, action, against, choose, columns, danger, fact, feed, main_action, now, page, part, rows, subtab, subtabs, thing, tool, total, words};
+use super::parts::{Against, above, act, action, against, choose, column, columns, danger, fact, feed, now, page, part, rows, subtab, subtabs, thing, tool, total, words};
 use super::theme::{space, *};
-use super::{Frame, figure, glyphs, icons};
+use super::{Frame, TOUCH, figure, glyphs, icons};
 use crate::model::{Bill, BillLine, Plan, PlanCategory, Split, Status, Tag, away, day, dollars, month_name, month_title};
 use crate::plan::Edit;
 use crate::state::{Page, State};
 
 pub fn view(s: &State, f: Frame) -> El {
-    let Some(p) = &s.plan else { return el() };
+    let Some(p) = &s.plan else { return super::parts::on_its_way(s, "Plan", f) };
     let tab = |key: &'static str, name: &'static str, bills: bool| {
         subtab(key, name, s.on_bills == bills, 0, f).on_press(move |s: &mut State, tx: &mut Tx| {
             if s.on_bills != bills {
@@ -44,21 +44,23 @@ fn budget(p: &Plan, s: &State, f: Frame) -> El {
         if list.is_empty() {
             continue;
         }
-        let next = (!housing).then(|| {
+        // The first column is an average, and its name is what changes how long a one.
+        let average = || {
             words("span", format!("{}-month average", span.months), None, Some(&icons::DOWN), t.accent).description("Changes how many months a typical one averages").on_press(|s: &mut State, tx: &mut Tx| {
                 s.span = (s.span + 1) % s.plan.as_ref().map_or(1, |p| p.spans.len().max(1));
                 tx.haptic(rune::Haptic::Selection);
             })
-        });
+        };
         let (name, key) = if housing { ("Housing", "housing") } else { ("Everyday", "everyday") };
-        // Large text: what it averages goes under the name.
-        let (end, under) = if f.narrow() { (None, next) } else { (next, None) };
+        let end = columns(if housing { column("Typically", f) } else { average() }, f);
+        // Large text: it goes under the name.
+        let under = (end.is_none() && !housing).then(average);
         let low = (!housing && !span.low.is_empty()).then(|| {
             let names: Vec<&str> = span.low.iter().map(|m| month_name(m)).collect();
-            text(format!("{} may read low: a bank is behind", names.join(", "))).font(SMALL).color(t.muted).wrap().py(10.0)
+            text(format!("{} may read low: a bank is behind", names.join(", "))).font(FINE).color(t.muted).wrap().pt(7.0)
         });
         let lines = list.into_iter().map(|r| target(r, s.span, f));
-        c = c.child(part(name, end, under.into_iter().chain(low).chain(columns("Typically", f)).chain(lines), f).key(key));
+        c = c.child(col().key(key).w_full().child(super::parts::heading(name, end, f)).children(under).children(low).children(lines));
     }
     let rest: Vec<&PlanCategory> = p.categories.iter().filter(|c| !busy(c)).collect();
     if rest.is_empty() {
@@ -68,7 +70,7 @@ fn budget(p: &Plan, s: &State, f: Frame) -> El {
     let glyph = if s.empty_too { &icons::UP } else { &icons::DOWN };
     let more = words("empty-too", name, None, Some(glyph), t.accent).on_press(|s: &mut State| s.empty_too = !s.empty_too);
     let shown = if s.empty_too { rest } else { vec![] };
-    c.child(col().key("more-categories").w_full().mt(-14.0).child(more).child(rows(shown.into_iter().map(|r| target(r, s.span, f)), f)))
+    c.child(col().key("more-categories").w_full().mt(-14.0).child(more).children(shown.into_iter().map(|r| target(r, s.span, f))))
 }
 
 /// What the Budget leaves of the pay, and where the rest of it goes.
@@ -87,34 +89,29 @@ fn take_home(p: &Plan, plan: &Split, typical: &Split, f: Frame) -> El {
     let inks = [t.accent, t.need, t.planned];
     let names = ["Everyday", "Housing", "Bills"];
     let parts: Vec<(f32, Color)> = plan.parts.iter().zip(inks).map(|(p, ink)| (p.share, ink)).collect();
-    let legend = plan.parts.iter().zip(inks).zip(names).map(|((part, ink), name)| {
-        row()
-            .w_full()
-            .min_h(44.0)
-            .gap(10.0)
-            .center_y()
-            .child(el().size(10.0, 10.0).radius(5.0).fill(ink))
-            .child(text(name).font(BODY).color(t.ink).w(0.0).grow(1.0).min_w(0.0))
-            .child(figure(format!("part-{name}"), dollars(part.amount, false), BODY_BOLD, t.ink, f))
-    });
+    let mut legend = row().w_full().gap(14.0).flex_wrap().justify_between();
+    for ((part, ink), name) in plan.parts.iter().zip(inks).zip(names) {
+        legend = legend.child(
+            row()
+                .gap(5.0)
+                .center_y()
+                .child(el().size(9.0, 9.0).radius(4.5).fill(ink))
+                .child(text(name).font(SMALL).color(t.muted))
+                .child(figure(format!("part-{name}"), dollars(part.amount, false), SMALL_BOLD, t.ink, f)),
+        );
+    }
     let usual = if typical.left < 0 { format!("A typical month runs {} over", dollars(-typical.left, false)) } else { format!("A typical month leaves {}", dollars(typical.left, false)) };
+    let pay = words("open-pay", format!("{} of {} take-home", if over { "over" } else { "left" }, dollars(p.pay.monthly, false)), None, Some(&icons::RIGHT), if over { t.over } else { t.accent })
+        .description("Opens your pay")
+        .on_press(|s: &mut State, tx: &mut Tx| s.open_page(Page::Pay, "", tx));
     col()
         .key("take-home")
         .w_full()
-        .gap(14.0)
-        .child(
-            col()
-                .w_full()
-                .child(total("left", dollars(plan.left.abs(), false), if over { t.over } else { t.ink }, f))
-                .child(
-                    words("open-pay", format!("{} of {} take-home", if over { "over" } else { "left" }, dollars(p.pay.monthly, false)), None, Some(&icons::RIGHT), if over { t.over } else { t.accent })
-                        .description("Opens your pay")
-                        .on_press(|s: &mut State, tx: &mut Tx| s.open_page(Page::Pay, "", tx)),
-                ),
-        )
-        .child(split(&parts, 14.0, f))
-        .child(rows(legend, f))
-        .child(text(usual).font(SMALL).color(t.muted).wrap())
+        .gap(7.0)
+        .child(row().w_full().gap(8.0).flex_wrap().items_baseline().child(total("left", dollars(plan.left.abs(), false), if over { t.over } else { t.ink }, f)).child(pay.my(-8.0)))
+        .child(split(&parts, 10.0, f))
+        .child(legend)
+        .child(text(usual).font(FINE).color(t.muted).wrap())
 }
 
 /// A Category: what it usually costs beside its Target.
@@ -188,21 +185,25 @@ fn key(all: &[(&'static str, Color)], f: Frame) -> El {
     r
 }
 
+/// A page's figure, what it is, and what changes it, on one line.
+pub fn headed(key: &'static str, value: String, what: &str, ink: Color, change: Option<El>, f: Frame) -> El {
+    let said = row().gap(8.0).flex_wrap().items_baseline().w(0.0).grow(1.0).min_w(0.0).child(total(key, value, ink, f)).child(text(what.to_string()).font(SMALL).color(f.t.muted).wrap().shrink().min_w(0.0));
+    row().w_full().gap(10.0).center_y().child(said).children(change)
+}
+
 pub fn category(s: &State, f: Frame) -> El {
     let t = f.t;
-    let (Some(p), Some(c)) = (&s.plan, s.plan_category(&s.looking)) else { return page("category-page", el(), col(), f) };
+    let (Some(p), Some(c)) = (&s.plan, s.plan_category(&s.looking)) else { return page("category-page", String::new(), None, el(), col(), f) };
     let typical = c.typical.get(s.span).copied().unwrap_or(0);
-    let mut top = col().w_full().gap(2.0).child(
-        row().w_full().gap(10.0).center_y().child(super::parts::mark((glyphs::of(&c.name), t.tag(c.tag)), 26.0)).child(text(c.name.clone()).role("heading").font(TITLE).color(t.ink).wrap().w(0.0).grow(1.0).min_w(0.0)),
-    );
-    let change = main_action("change-target", if c.target.is_some() { "Change Target" } else { "Set a Target" }, true, false, f).mt(16.0).on_press(|s: &mut State| {
+    let change = tool("change-target", if c.target.is_some() { "Change" } else { "Set a Target" }, None, f).label(if c.target.is_some() { "Change Target" } else { "Set a Target" }).on_press(|s: &mut State| {
         let name = s.looking.clone();
         s.target_form(&name);
     });
-    if let Some(x) = c.target {
-        top = top.child(total("target", dollars(x, x % 100 != 0), t.ink, f)).child(text("Target, a month").font(BODY).color(t.muted));
-    }
-    let mut inside = col().gap(space::PAGE_PARTS).child(top.child(change));
+    let top = match c.target {
+        Some(x) => headed("target", dollars(x, x % 100 != 0), "Target a month", t.ink, Some(change), f),
+        None => row().w_full().justify_between().center_y().child(text("No Target").font(BODY).color(t.muted)).child(change),
+    };
+    let mut inside = col().gap(space::PAGE_PARTS).child(top);
 
     if c.all.iter().any(|x| *x != 0) {
         let last = c.everyday.len().saturating_sub(1);
@@ -215,7 +216,7 @@ pub fn category(s: &State, f: Frame) -> El {
             .w_full()
             .gap(12.0)
             .child(picked_line(month_title(&p.months[at], &p.today), dollars(everyday, false), if over { t.over } else { t.ink }, f))
-            .child(bars("months-chart", format!("{} by month, {from} to {to}", c.name), shown, c.target.map(|x| (x, t.ink)), at, 132.0, f));
+            .child(bars("months-chart", format!("{} by month, {from} to {to}", c.name), shown, c.target.map(|x| (x, t.ink)), at, 96.0, f));
         // A bill kept out of the Target is the violet part.
         if all != everyday {
             h = h.child(text(format!("and {} in planned bills", dollars(all - everyday, false))).font(SMALL).color(t.planned).wrap());
@@ -231,7 +232,7 @@ pub fn category(s: &State, f: Frame) -> El {
         let lines = c.targets.iter().rev().map(|x| {
             row()
                 .w_full()
-                .min_h(48.0)
+                .min_h(36.0)
                 .gap(12.0)
                 .center_y()
                 .justify_between()
@@ -243,7 +244,7 @@ pub fn category(s: &State, f: Frame) -> El {
     inside = inside.child(
         col()
             .w_full()
-            .gap(14.0)
+            .gap(6.0)
             .child(choose("tag", &tags(&t), c.tag, |s, x, tx| kind(s, Some(x), None, tx), f))
             .child(choose("group", &groups(&t), c.housing, |s, x, tx| kind(s, None, Some(x), tx), f)),
     );
@@ -262,7 +263,7 @@ pub fn category(s: &State, f: Frame) -> El {
             more.push(danger("delete", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)));
         }
     }
-    page("category-page", edit, inside.child(above(rows(more, f), f)), f)
+    page("category-page", c.name.clone(), Some(super::parts::mark((glyphs::of(&c.name), t.tag(c.tag)), 22.0)), edit, inside.child(above(rows(more, f), f)), f)
 }
 
 // ------------------------------------------------------------ Bills
@@ -276,12 +277,12 @@ fn bills(p: &Plan, s: &State, f: Frame) -> El {
         let shown = p.forecast.iter().map(|m| Bar { month: m.month.clone(), parts: vec![(m.everyday + m.housing, t.accent), (m.planned, t.planned)] }).collect();
         let mut h = col()
             .w_full()
-            .gap(12.0)
+            .gap(8.0)
             .child(picked_big(month_title(&m.month, &p.today), dollars(m.everyday + m.housing + m.planned, false), t.ink, f))
-            .child(bars("ahead-chart", "The next 12 months: Targets, and the bills on top".into(), shown, None, at, 132.0, f))
+            .child(bars("ahead-chart", "The next 12 months: Targets, and the bills on top".into(), shown, None, at, 96.0, f))
             .child(key(&[("Targets", t.accent), ("Bills", t.planned)], f));
         // Its bills under it; the room stays when it has none, so the page doesn't jump under a finger.
-        let mut due = col().w_full().min_h(24.0).gap(6.0);
+        let mut due = col().w_full().min_h(20.0).gap(3.0);
         if m.bills.is_empty() {
             due = due.child(text("Only your Targets").font(SMALL).color(t.muted));
         }
@@ -301,14 +302,14 @@ fn bills(p: &Plan, s: &State, f: Frame) -> El {
     if !p.suggestions.is_empty() {
         let ideas = p.suggestions.iter().map(|x| {
             let start = Bill { name: x.store.clone(), category: x.category.clone(), store: Some(x.store.clone()), amount: x.amount, cadence: x.cadence, anchor: x.next_due.clone(), ..Bill::new(&p.today) };
-            col()
-                .key(format!("idea-{}", x.store))
-                .w_full()
-                .py(12.0)
-                .gap(4.0)
+            let words = col()
+                .w(0.0)
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
                 .child(text(format!("Is {} a bill?", x.store)).font(BODY_BOLD).color(t.ink).wrap())
-                .child(text(format!("{} {}, next about {}", dollars(x.amount, false), x.cadence.words().to_lowercase(), day(&x.next_due))).font(SMALL).color(t.muted).wrap())
-                .child(row().pt(8.0).child(tool(format!("plan-{}", x.store), "Plan for it", None, f).on_press(move |s: &mut State| s.bill_form(Some(start.clone())))))
+                .child(text(format!("{} {}, next about {}", dollars(x.amount, false), x.cadence.words().to_lowercase(), day(&x.next_due))).font(SMALL).color(t.muted).wrap());
+            row().key(format!("idea-{}", x.store)).w_full().min_h(TOUCH).py(4.0).gap(10.0).center_y().child(words).child(tool(format!("plan-{}", x.store), "Plan for it", None, f).on_press(move |s: &mut State| s.bill_form(Some(start.clone()))))
         });
         c = c.child(above(rows(ideas, f), f));
     }
@@ -339,7 +340,7 @@ fn line(b: &BillLine, p: &Plan, f: Frame) -> El {
     let said = format!("{}, {}, {}{when}", b.plan.name, dollars(b.plan.amount, false), b.next.as_ref().map_or(String::new(), |d| format!("{}, ", day(d))));
     let r = thing(Thing::Bill, b.plan.name.clone());
     let r = match &b.next {
-        Some(d) => r.due(&day(d), f),
+        Some(d) => r.due(&day(d), t.planned),
         None => r,
     };
     r
@@ -353,7 +354,7 @@ fn line(b: &BillLine, p: &Plan, f: Frame) -> El {
 pub fn bill(s: &State, f: Frame) -> El {
     let t = f.t;
     let found = s.plan.as_ref().and_then(|p| Some((p, p.bills.iter().find(|b| b.plan.id == s.looking)?)));
-    let Some((p, b)) = found else { return page("bill-page", el(), col(), f) };
+    let Some((p, b)) = found else { return page("bill-page", String::new(), None, el(), col(), f) };
     let plan = b.plan.clone();
     let edit = {
         let plan = plan.clone();
@@ -374,12 +375,10 @@ pub fn bill(s: &State, f: Frame) -> El {
     };
     let top = col()
         .w_full()
-        .gap(2.0)
-        .child(text(plan.name.clone()).role("heading").font(TITLE).color(t.ink).wrap())
-        .child(total("bill-amount", dollars(plan.amount, plan.amount % 100 != 0), t.ink, f))
-        .child(text(plan.cadence.words()).font(BODY).color(t.muted))
-        .child(text(next.0).font(BODY_BOLD).color(next.1).wrap().mt(14.0))
-        .child(text(counts).font(BODY).color(t.muted).wrap());
+        .gap(3.0)
+        .child(headed("bill-amount", dollars(plan.amount, plan.amount % 100 != 0), &plan.cadence.words().to_lowercase(), t.ink, None, f))
+        .child(text(next.0).font(BODY_BOLD).color(next.1).wrap())
+        .child(text(counts).font(SMALL).color(t.muted).wrap());
     let mut inside = col().gap(space::PAGE_PARTS).child(top);
     inside = inside.child(above(rows([fact("Category", plan.category.clone(), f), fact("Paid to", plan.store.clone().unwrap_or_else(|| "Any Store, by amount".into()), f)], f), f));
     if plan.active && !b.paid.is_empty() {
@@ -391,7 +390,7 @@ pub fn bill(s: &State, f: Frame) -> El {
                 _ => ("None found".into(), t.over),
             };
             let year = if x.due.get(..4) == p.today.get(..4) { String::new() } else { format!(", {}", x.due.get(..4).unwrap_or("")) };
-            list.push(row().w_full().min_h(48.0).py(8.0).gap(12.0).center_y().justify_between().child(text(format!("Due {}{year}", day(&x.due))).font(BODY).color(t.muted)).child(text(said).font(BODY).color(ink).wrap().shrink().min_w(0.0)));
+            list.push(row().w_full().min_h(36.0).py(5.0).gap(12.0).center_y().justify_between().child(text(format!("Due {}{year}", day(&x.due))).font(BODY).color(t.muted)).child(text(said).font(BODY).color(ink).wrap().shrink().min_w(0.0)));
         }
         inside = inside.child(part("Payments", None, list, f));
     }
@@ -400,20 +399,15 @@ pub fn bill(s: &State, f: Frame) -> El {
         now("pause-bill", if plan.active { "Pause" } else { "Resume" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(pause.clone(), tx)),
         danger("delete-bill", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)),
     ];
-    page("bill-page", edit, inside.child(above(rows(more, f), f)), f)
+    page("bill-page", plan.name.clone(), None, edit, inside.child(above(rows(more, f), f)), f)
 }
 
 // ------------------------------------------------------------ Pay
 
 pub fn pay(s: &State, f: Frame) -> El {
     let t = f.t;
-    let Some(p) = &s.plan else { return page("pay-page", el(), col(), f) };
-    let top = col()
-        .w_full()
-        .gap(2.0)
-        .child(text("Take-home pay").role("heading").font(TITLE).color(t.ink).wrap())
-        .child(total("pay-monthly", dollars(p.pay.monthly, false), t.ink, f))
-        .child(text("a month, averaged over the year").font(BODY).color(t.muted).wrap());
+    let Some(p) = &s.plan else { return page("pay-page", String::new(), None, el(), col(), f) };
+    let top = headed("pay-monthly", dollars(p.pay.monthly, false), "a month, over the year", t.ink, None, f);
     let mut list = vec![];
     for x in &p.pay.schedules {
         let (one, n) = (x.schedule.clone(), &x.schedule);
@@ -438,12 +432,12 @@ pub fn pay(s: &State, f: Frame) -> El {
                 .w_full()
                 .gap(12.0)
                 .child(picked_line(month_title(&m.month, &p.today), left, if m.left < 0 { t.over } else { t.accent }, f))
-                .child(bars("pay-chart", "What each month spent, against the pay".into(), shown, Some((p.pay.monthly, t.ink)), at, 132.0, f))
+                .child(bars("pay-chart", "What each month spent, against the pay".into(), shown, Some((p.pay.monthly, t.ink)), at, 96.0, f))
                 .child(text(format!("{} came in, {} went out", dollars(m.received, false), dollars(m.spent, false))).font(SMALL).color(t.muted).wrap()),
         );
     }
     if !list.is_empty() {
         inside = inside.child(part("Paydays", None, list, f));
     }
-    page("pay-page", tool("new-pay", "Add pay", None, f).on_press(|s: &mut State| s.pay_form(None)), inside, f)
+    page("pay-page", "Take-home pay".into(), None, tool("new-pay", "Add pay", None, f).on_press(|s: &mut State| s.pay_form(None)), inside, f)
 }

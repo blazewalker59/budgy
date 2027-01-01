@@ -1,0 +1,1 @@
+{"events": [{"t": 0.3, "type": "tap", "key": "card-where", "hold": 0.05}, {"t": 1.5, "type": "tap", "key": "slice-Kids", "hold": 0.05}, {"t": 2.7, "type": "tap", "key": "card-back", "hold": 0.05}, {"t": 3.9, "type": "tap", "key": "card-days", "hold": 0.05}, {"t": 5.1, "type": "tap", "key": "card-flow", "hold": 0.05}]}

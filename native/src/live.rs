@@ -107,7 +107,7 @@ pub struct Live {
     pub saves: VecDeque<Save>,
     client: Option<Client>,
     session: u64,
-    tag: String,
+    pub(crate) tag: String,
     sending: bool,
     reading: bool,
     /// Counts the changes made here: a read begun before one is out of date.
@@ -133,6 +133,8 @@ pub enum Job {
     /// All of it, unless it's still at `tag`.
     Budget { tag: String, month: Option<String> },
     Month(String),
+    /// A month with Overview's filter on.
+    Glance(Box<crate::lens::Lens>, String),
     House(Ask),
 }
 
@@ -142,6 +144,7 @@ pub enum Answer {
     Saved(Save, Result<Box<Changed>, Error>),
     Budget(u64, Result<Option<Box<Budget>>, Error>),
     Month(String, Result<Box<(Overview, String)>, Error>),
+    Glance(Box<crate::lens::Lens>, String, Result<Box<(Overview, String)>, Error>),
     House(Ask, Result<Told, Error>),
 }
 
@@ -212,6 +215,10 @@ impl Job {
                 let r = ask.run(c);
                 Answer::House(ask, r)
             }
+            Job::Glance(lens, m) => {
+                let r = c.glance(&m, &lens).map(Box::new);
+                Answer::Glance(lens, m, r)
+            }
             Job::Month(m) => {
                 let r = match c.overview(Some(&m), None) {
                     Ok(Read::New(o, tag)) => Ok(Box::new((o, tag))),
@@ -270,8 +277,9 @@ impl State {
                 return on_ui(|s, _| s.live.auth = Auth::Out(None));
             };
             let session = store::begin();
-            let copy = store::load();
+            let (copy, chart) = (store::load(), store::chart());
             on_ui(move |s, tx| {
+                s.card.tab = chart;
                 s.open(Client::new(&base, &token), session, copy, tx);
                 tx.instant();
             });
@@ -290,6 +298,8 @@ impl State {
         // Two halves from different moments show, but aren't taken for the newest.
         let whole = copy.purchases.is_some();
         self.live = Live { auth: Auth::In, client: Some(client), session, at: v.at, me: v.me, saves: copy.saves.into(), ..Live::default() };
+        // Nor one with a part missing: an older build, or an older server, may have left it out.
+        let whole = whole && v.rules.is_some() && v.plan.is_some() && v.accounts.is_some() && v.lenses.is_some();
         self.live.tag = if whole { v.tag } else { String::new() };
         (self.months, self.views, self.choices, self.rules, self.plan, self.accounts) = (v.months, v.overviews, v.choices, v.rules, v.plan, v.accounts);
         (self.house, self.lenses, self.banks) = (v.house, v.lenses, v.banks);
@@ -441,6 +451,15 @@ impl State {
         }
         if now < self.live.next {
             tx.wake_at(self.live.next);
+            if self.live.fails == 0
+                && self.loaded
+                && let Some(job) = self.next_glance()
+            {
+                if let Job::Glance(lens, m) = &job {
+                    self.glance.asked = Some(((**lens).clone(), m.clone()));
+                }
+                self.ask(job);
+            }
             if self.live.month.is_none() && self.live.fails == 0 && self.loaded {
                 let near = [Some(self.at), self.at.checked_sub(1), Some(self.at + 1)];
                 let old = |m: &String| self.tags.get(m) != Some(&self.live.tag);
@@ -476,6 +495,23 @@ impl State {
                             Some(b) => self.newest(*b),
                         }
                         self.keep_views();
+                    }
+                    Err(e) => self.failed(e, tx),
+                }
+            }
+            Answer::Glance(lens, m, r) => {
+                self.glance.asked = None;
+                match r {
+                    Ok(got) => {
+                        let (o, tag) = *got;
+                        if tag != self.live.tag {
+                            self.live.next = tx.clock();
+                        }
+                        // Chosen again meanwhile: this is nobody's now.
+                        if *lens == self.glance.lens {
+                            self.glance.views.insert(m, (*lens, tag, o));
+                            tx.animated();
+                        }
                     }
                     Err(e) => self.failed(e, tx),
                 }

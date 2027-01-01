@@ -12,6 +12,12 @@ use crate::plan::Edit;
 use crate::state::State;
 use rune::Tx;
 
+/// Overview with one person's filter on.
+pub fn people(lens: &crate::lens::Lens) -> HashMap<String, (crate::lens::Lens, String, Overview)> {
+    let all: Vec<Overview> = serde_json::from_str(include_str!("demo/people.json")).expect("the demo's people");
+    all.into_iter().filter(|o| lens.people.len() == 1 && o.person == lens.people.first().cloned()).map(|o| (o.month.clone(), (lens.clone(), String::new(), o))).collect()
+}
+
 pub const UNSORTED: &str = "Uncategorized";
 
 pub fn moved(views: &mut HashMap<String, Overview>, p: &Purchase, from: &str, to: &str) {
@@ -28,6 +34,7 @@ pub fn moved(views: &mut HashMap<String, Overview>, p: &Purchase, from: &str, to
                 purchases: n.max(0) as u32,
                 planned_paid: 0,
                 planned_left: 0,
+                stores: vec![],
             }),
         }
     };

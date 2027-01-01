@@ -463,3 +463,47 @@ fn two_phones_keep_one_budget() {
     assert!(!phones[1].live.homeless && phones[0].house.as_ref().unwrap().members.len() == 2);
     agree(&phones);
 }
+
+/// The missing Accounts tab: what a phone had kept had no Plan or Accounts, from a server that hadn't them yet, and its
+/// tag still passed for the newest.
+#[test]
+fn a_kept_copy_with_a_part_missing_is_read_again_whole() {
+    let d = State::demo();
+    let full = store::Views { tag: "t1".into(), months: d.months.clone(), overviews: d.views.clone(), choices: d.choices.clone(), rules: d.rules.clone(), plan: d.plan.clone(), accounts: d.accounts.clone(), lenses: d.lenses.clone(), ..Default::default() };
+    let asked = |views: store::Views| {
+        let mut s = State::empty();
+        s.open(Client::new("http://127.0.0.1:9", "bgp_x"), 1, store::Copy { views, purchases: Some(d.purchases.clone()), saves: vec![] }, &mut Tx::at(0.0));
+        match s.live.asked.pop() {
+            Some(Job::Budget { tag, .. }) => tag,
+            _ => panic!("nothing asked"),
+        }
+    };
+    assert_eq!(asked(full.clone()), "t1");
+    for cut in [|v: &mut store::Views| v.accounts = None, |v: &mut store::Views| v.plan = None, |v: &mut store::Views| v.rules = None, |v: &mut store::Views| v.lenses = None] {
+        let mut v = full.clone();
+        cut(&mut v);
+        assert_eq!(asked(v), "", "it passed for the newest");
+    }
+}
+
+#[test]
+fn overviews_filter_shows_only_what_the_server_says_for_it() {
+    use crate::lens::{Filter, Lens};
+    let (mut s, b) = ready();
+    let o = b.overviews[0].clone();
+    s.filter_month(Filter::Person("Sam".into()), &mut Tx::at(1.0));
+    let sam = Lens { people: vec!["Sam".into()], ..Lens::default() };
+    assert!(s.live.asked.iter().any(|j| matches!(j, Job::Glance(l, m) if **l == sam && *m == o.month)));
+    assert!(!s.glimpse(s.at).unwrap().1, "the whole Household's isn't Sam's");
+    // Riley is chosen before Sam's is heard: it's dropped, and Riley's is asked for.
+    s.live.asked.clear();
+    s.use_glance(Lens { people: vec!["Riley".into()], ..Lens::default() }, &mut Tx::at(1.1));
+    let mut theirs = o.clone();
+    theirs.everyday.spent = 5;
+    s.hear(Answer::Glance(Box::new(sam), o.month.clone(), Ok(Box::new((theirs.clone(), "t1".into())))), &mut Tx::at(1.2));
+    assert!(!s.glimpse(s.at).unwrap().1);
+    let Some(Job::Glance(l, m)) = s.live.asked.iter().position(|j| matches!(j, Job::Glance(..))).map(|i| s.live.asked.remove(i)) else { panic!("not asked") };
+    s.hear(Answer::Glance(l, m, Ok(Box::new((theirs, "t1".into())))), &mut Tx::at(1.3));
+    let (o, fresh) = s.glimpse(s.at).unwrap();
+    assert!(fresh && o.everyday.spent == 5);
+}

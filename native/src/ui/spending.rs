@@ -1,23 +1,78 @@
-//! Spending: every purchase, in the order chosen, and each one's Category a tap away.
+//! Spending: every purchase, in the order chosen, a line each.
 
 use std::borrow::Cow;
 
-use rune::{El, KeyboardDismissMode, ScrollSpec, TextEdit, Transition, Tx, col, el, icon, row, text, text_input};
+use rune::{El, KeyboardDismissMode, ScrollPos, ScrollSpec, Transition, Tx, col, el, icon, row, text};
 
-use super::parts::{boxed, even_row, thing, tool, words};
-use super::theme::space::EDGE;
+use super::parts::{mark, round, tool, words};
+use super::theme::space::{DATE, EDGE};
 use super::theme::{rule, shape, *};
-use super::{Frame, TOUCH, glyphs, icons};
+use super::{Frame, TOUCH, glyphs, icons, stage};
 use crate::demo::UNSORTED;
-use crate::model::{Purchase, day, day_title, dollars};
-use crate::state::{Line, Order, State};
+use crate::model::{Purchase, day, dollars, short_day};
+use crate::state::{Order, State};
 
-const DAY: f32 = 54.0;
 /// About a screenful of lines.
-const SHORT: usize = 14;
+const SHORT: usize = 20;
+/// The filters in use, the order and Rules: one row, that goes up out of the way as the list goes down.
+const TOOLS: f32 = 48.0;
+
+/// What needn't be on every line: the filter says it already.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Said {
+    store: bool,
+    category: bool,
+    account: bool,
+}
+
+impl Said {
+    fn by(s: &State) -> Said {
+        let l = &s.lens;
+        Said { store: l.stores.len() == 1, category: l.categories.len() == 1 || l.flags == [crate::lens::Flag::Uncategorized], account: l.accounts.len() == 1 }
+    }
+
+    /// The same for all: in Search, no line leaves anything out.
+    pub const NOTHING: Said = Said { store: false, category: false, account: false };
+}
+
+/// A line's two parts: its name, and what goes after it. Then a note, if there's one that isn't there yet.
+fn parts(p: &Purchase, said: Said) -> (String, String, Option<String>) {
+    let category = if p.category == UNSORTED { "Categorize".to_string() } else { p.category.clone() };
+    let mut rest = vec![];
+    if !said.store {
+        rest.push(p.store.clone());
+    }
+    if !said.category {
+        rest.push(category);
+    }
+    // With the Category said there's room for the note, or else whose Account.
+    let note = p.note.clone();
+    if said.category || said.store {
+        rest.extend(note.clone());
+        if rest.len() < 2 && !said.account {
+            rest.push(p.account.clone());
+        }
+        let name = if rest.is_empty() { p.store.clone() } else { rest.remove(0) };
+        return (name, rest.join(" · "), None);
+    }
+    let name = rest.remove(0);
+    (name, rest.join(" · "), note)
+}
+
+fn line_h(s: &State, p: &Purchase, said: Said, f: Frame) -> f32 {
+    let _ = s;
+    if f.narrow() {
+        66.0
+    } else if f.tight() || (p.note.is_some() && parts(p, said).2.is_some()) {
+        60.0
+    } else {
+        46.0
+    }
+}
 
 pub fn view(s: &State, f: Frame) -> El {
-    let (t, each) = (f.t, even_row(f));
+    let t = f.t;
+    let said = Said::by(s);
     let list = if s.lines.is_empty() {
         col().w_full().pt(80.0).center().child(text("Nothing found").font(BODY).color(t.muted))
     } else {
@@ -32,22 +87,14 @@ pub fn view(s: &State, f: Frame) -> El {
             .growth(rune::GrowthSpec::default())
             .virtual_rows(
                 count,
-                each,
-                |s: &State, i| match s.lines.get(i) {
-                    Some(Line::Day(d, _)) => Cow::Owned(format!("day-{d}")),
-                    Some(Line::Purchase(p)) => Cow::Owned(format!("buy-{}", s.purchases.items[*p].id)),
-                    None => Cow::Borrowed(""),
-                },
+                46.0,
+                |s: &State, i| s.lines.get(i).map_or(Cow::Borrowed(""), |l| Cow::Owned(format!("buy-{}", s.purchases.items[l.at].id))),
                 move |s: &State, i| match s.lines.get(i) {
-                    Some(Line::Day(d, sum)) => day_line(d, *sum, s, f),
-                    Some(Line::Purchase(p)) => {
-                        let last = matches!(s.lines.get(i + 1), None | Some(Line::Day(..)));
-                        purchase(s, &s.purchases.items[*p], !s.order.by_day(), last, f)
-                    }
+                    Some(l) => line(s, &s.purchases.items[l.at], said, l.dated, l.sum, i > 0, f),
                     None => el(),
                 },
             )
-            .virtual_row_heights(move |s: &State, i| if matches!(s.lines.get(i), Some(Line::Day(..))) { DAY } else { each })
+            .virtual_row_heights(move |s: &State, i| s.lines.get(i).map_or(46.0, |l| line_h(s, &s.purchases.items[l.at], said, f)))
             .virtual_rows_version(s.lines_rev)
     };
     let feed = col()
@@ -57,30 +104,60 @@ pub fn view(s: &State, f: Frame) -> El {
         .h(0.0)
         .grow(1.0)
         .min_h(0.0)
-        .child(list.pb(f.end()))
+        .child(list.pt(f.top + TOOLS).pb(f.end()))
         .scroll(ScrollSpec::default())
         .always_bounce_y(true)
-        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag);
-    let head = col().w_full().pt(f.top + 4.0).px(EDGE).pb(4.0).gap(10.0).child(search(s, f));
-    let mut tools = row().w_full().gap(12.0).justify_between();
-    if f.narrow() {
-        tools = tools.flex_wrap();
-    }
-    let mut left = row().gap(14.0).child(tool("filter", "Filter", Some(&icons::FILTER), f).on_press(|s: &mut State, tx: &mut Tx| {
+        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
+        .on_scroll_offset(|p: ScrollPos| stage::tucked(p.offset[1], p.max[1], TOOLS));
+    let tools = row()
+        .key("tools")
+        .absolute(0.0, f.top)
+        .w_full()
+        .h(TOOLS)
+        .px(EDGE)
+        .center_y()
+        .fill(t.background)
+        .child(tools(s, f))
+        .live_offset(&stage::tuck());
+    // The clock and the battery keep their own ground, and the tools go up behind it.
+    let cap = el().key("cap").absolute(0.0, 0.0).w_full().h(f.top).fill(t.background).inert();
+    col().key("spending").w_full().h_full().child(feed).child(tools).child(cap).children(orders(s, f))
+}
+
+/// One row: what it's narrowed to and comes to, how it's ordered, and the way to Rules.
+fn tools(s: &State, f: Frame) -> El {
+    let t = f.t;
+    let open = |s: &mut State, tx: &mut Tx| {
         tx.blur();
-        s.lens_form();
-    }));
-    // Where what's categorized by itself is looked after.
-    if s.rules.is_some() {
-        left = left.child(words("open-rules", "Rules", None, None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)));
-    }
-    tools = tools.child(left);
-    tools = tools.child(words("order", s.order.name(), Some(&icons::ORDER), None, t.accent).label("Sort").a11y_value(s.order.name()).expanded(s.ordering).on_press(|s: &mut State, tx: &mut Tx| {
+        s.lens_form(false);
+    };
+    let order = |s: &mut State, tx: &mut Tx| {
         s.ordering = !s.ordering;
         tx.blur();
-    }));
-    let head = head.child(tools);
-    col().key("spending").w_full().h_full().child(head).children(super::lens::chips(s, f)).children(super::lens::found(s, f)).child(feed).children(orders(s, f))
+    };
+    let on = s.lens.filters();
+    let said = s.query.text.trim().to_string();
+    if on.is_empty() && said.is_empty() {
+        let mut left = row().gap(14.0).child(tool("filter", "Filter", Some(&icons::FILTER), f).on_press(open));
+        // Where what's categorized by itself is looked after.
+        if s.rules.is_some() {
+            left = left.child(words("open-rules", "Rules", None, None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)));
+        }
+        let order = words("order", s.order.name(), Some(&icons::ORDER), None, t.accent).label("Sort").a11y_value(s.order.name()).expanded(s.ordering).on_press(order);
+        return row().w_full().gap(12.0).justify_between().child(left).child(order);
+    }
+    let (n, sum) = s.found();
+    let small = |key: &'static str, name: &str, glyph| round(key, name, glyph, 20.0, t.accent).w(38.0);
+    let total = text(dollars(sum, false)).key("found").role("status").label(format!("{} in {n} {}", dollars(sum, true), if n == 1 { "purchase" } else { "purchases" })).font(BODY_BOLD).color(t.ink).pl(8.0).pr(2.0);
+    let chips = row().key("chips").w(0.0).grow(1.0).min_w(0.0).h(TOUCH).child(super::lens::chips(s, on, said, false, f)).scroll_x();
+    row()
+        .w_full()
+        .center_y()
+        .child(small("filter", "Filter", &icons::FILTER).ml(-9.0).on_press(open))
+        .child(chips)
+        .children((n > 0).then_some(total))
+        .child(small("order", "Sort", &icons::ORDER).a11y_value(s.order.name()).expanded(s.ordering).on_press(order))
+        .children(s.rules.is_some().then(|| small("open-rules", "Rules", &icons::RULE).mr(-9.0).on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx))))
 }
 
 /// The orders to choose from, under their button.
@@ -88,134 +165,99 @@ fn orders(s: &State, f: Frame) -> Vec<El> {
     if !s.ordering {
         return vec![];
     }
+    let all = Order::ALL.map(|o| (o.name().to_string(), s.order == o, move |s: &mut State, tx: &mut Tx| s.order_by(o, tx)));
+    menu("orders", "Sort", "order", rune::Align::End, all, |s: &mut State| s.ordering = false, f)
+}
+
+/// A list to choose one from, under the button that opened it.
+pub fn menu<F: Fn(&mut State, &mut Tx) + 'static>(key: &'static str, name: &'static str, under: &'static str, side: rune::Align, all: impl IntoIterator<Item = (String, bool, F)>, close: fn(&mut State), f: Frame) -> Vec<El> {
     let t = f.t;
-    let behind = el()
-        .key("order-behind")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .raise()
-        .a11y_hidden()
-        .focusable(false)
-        .on_press(|s: &mut State| s.ordering = false);
-    let mut list = col()
-        .key("orders")
-        .role("menu")
-        .label("Sort")
-        .raise()
-        .w(190.0)
-        .py(6.0)
-        .radius(shape::MENU)
-        .fill(t.surface)
-        .border(1.0, t.border)
-        .shadow(8.0, 28.0, rune::Color::BLACK.alpha(if t.dark { 0.5 } else { 0.14 }))
-        .anchored("order", rune::Side::Bottom, rune::Align::End, 4.0)
-        .transition(Transition::scale(0.94));
-    for o in Order::ALL {
-        let on = s.order == o;
+    let behind = el().key(format!("{key}-behind")).absolute(0.0, 0.0).w_full().h_full().raise().a11y_hidden().focusable(false).on_press(close);
+    let mut list = col().w_full().py(6.0);
+    for (name, on, press) in all {
         let mut r = row()
-            .key(o.name())
+            .key(name.clone())
             .role("menuitemradio")
-            .label(o.name())
+            .label(name.clone())
             .checked(on)
             .focusable(true)
             .w_full()
-            .h(TOUCH + 2.0)
+            .h(TOUCH)
             .px(16.0)
             .center_y()
             .justify_between()
             .press_fill(t.sunken)
-            .child(text(o.name()).font(if on { BODY_BOLD } else { BODY }).color(if on { t.accent } else { t.ink }))
-            .on_press(move |s: &mut State, tx: &mut Tx| s.order_by(o, tx));
+            .child(text(name).font(if on { BODY_BOLD } else { BODY }).color(if on { t.accent } else { t.ink }))
+            .on_press(press);
         if on {
             r = r.child(icon(&icons::CHECK, 18.0).color(t.accent));
         }
         list = list.child(r);
     }
+    let list = col()
+        .key(key)
+        .role("menu")
+        .label(name)
+        .raise()
+        .w(206.0)
+        .max_h(f.height * 0.5)
+        .radius(shape::MENU)
+        .fill(t.surface)
+        .border(1.0, t.border)
+        .shadow(8.0, 28.0, rune::Color::BLACK.alpha(if t.dark { 0.5 } else { 0.14 }))
+        .child(list)
+        .scroll(ScrollSpec::default())
+        .anchored(under, rune::Side::Bottom, side, 4.0)
+        .transition(Transition::scale(0.94));
     vec![behind, list]
 }
 
-fn search(s: &State, f: Frame) -> El {
-    let t = f.t;
-    let field = text_input(&s.query, TYPED)
-        .key("search")
-        .label("Search")
-        .single_line()
-        .placeholder("Search", t.muted)
-        .color(t.ink)
-        .w_full()
-        .h(TOUCH)
-        .pl(44.0)
-        .pr(TOUCH)
-        .py(11.0)
-        .on_edit(|s: &mut State| &mut s.query)
-        .on_input_change(|s: &mut State, tx: &mut Tx| {
-            s.relist();
-            tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
-        })
-        .on_submit(|_: &mut State, tx: &mut Tx| tx.blur());
-    let mut r = el()
-        .w_full()
-        .h(TOUCH)
-        .child(boxed(field, f))
-        .child(el().absolute(14.0, 12.0).size(20.0, 20.0).inert().child(icon(&icons::SEARCH, 20.0).color(t.muted)));
-    if !s.query.text.is_empty() {
-        r = r.child(
-            el().key("search-clear")
-                .role("button")
-                .label("Clear")
-                .focusable(true)
-                .pin(None, Some(0.0), Some(0.0), None)
-                .size(TOUCH, TOUCH)
-                .center()
-                .child(icon(&icons::CROSS, 16.0).color(t.muted))
-                .on_press(|s: &mut State| {
-                    s.query = TextEdit::new("");
-                    s.relist();
-                }),
-        );
-    }
-    r
-}
-
-/// A day, and what it came to, over the line its purchases hang from.
-fn day_line(d: &str, sum: i64, s: &State, f: Frame) -> El {
-    let t = f.t;
-    // Large text has room for the date, not for the day's name too.
-    let name = if f.narrow() { day(d) } else { day_title(d, &s.purchases.today) };
-    let on = row()
-        .w_full()
-        .h_full()
-        .a11y_hidden()
-        .pb(8.0)
-        .gap(12.0)
-        .items_end()
-        .justify_between()
-        .border_sides([0.0, 0.0, rule::DAY, 0.0], t.ink)
-        .child(text(name.clone()).font(SMALL_BOLD).color(t.muted).truncate().shrink().min_w(0.0))
-        .child(text(dollars(sum, true)).font(SMALL_BOLD).color(t.muted));
-    row().role("heading").label(format!("{name}, {}", dollars(sum, true))).w_full().h(DAY).px(EDGE).child(on)
-}
-
-fn purchase(s: &State, p: &Purchase, dated: bool, last: bool, f: Frame) -> El {
+/// A purchase on a line: its day if it's the day's first, its name, the next thing about it, and what it cost. Under
+/// the day, on the second, what the day comes to.
+pub fn line(s: &State, p: &Purchase, said: Said, dated: bool, sum: Option<i64>, ruled: bool, f: Frame) -> El {
     let t = f.t;
     let id = p.id.clone();
     let new = p.category == UNSORTED;
-    // One with no Category yet asks for it.
-    let (place, ink) = if new { ("Choose a Category".to_string(), t.accent) } else { (p.category.clone(), t.muted) };
-    // Out of its day, it says which.
-    let place = if dated { format!("{place} · {}", day(&p.date)) } else { place };
-    let under = match &p.note {
-        Some(n) => format!("{place} · {n}"),
-        None => place,
-    };
-    let said = format!("{}, {}, {}", p.store, dollars(p.amount, true), if new { "to categorize" } else { &p.category });
-    let r = thing(Thing::Purchase, p.store.clone())
-        .mark((!new).then(|| glyphs::mark(s, &p.category, &t)))
-        .under(under, ink)
-        .amount(dollars(p.amount, true), if p.amount < 0 { t.accent } else { t.ink }, f)
-        .build(None, said, f)
-        .on_press(move |s: &mut State, tx: &mut Tx| s.open_sheet(&id, tx));
-    // The line stops at the screen's sides; the light under a finger doesn't.
-    if last { r } else { r.child(el().pin(Some(EDGE), None, Some(EDGE), Some(0.0)).h(rule::ROW).fill(t.border).inert()) }
+    let (name, mut after, note) = parts(p, said);
+    let aloud = format!(
+        "{}, {}, {}, {}{}{}",
+        p.store,
+        dollars(p.amount, true),
+        if new { "to categorize" } else { &p.category },
+        day(&p.date),
+        p.note.as_ref().map_or(String::new(), |n| format!(", {n}")),
+        sum.map_or(String::new(), |x| format!(". {} that day", dollars(x, true))),
+    );
+    let ink = if new && !said.category { t.accent } else { t.muted };
+    let money = text(dollars(p.amount, true)).font(BODY).color(if p.amount < 0 { t.accent } else { t.ink });
+    let glyph = (!said.category && !new).then(|| mark(glyphs::mark(s, &p.category, &t), 20.0));
+    let mut r = row().role("button").label(aloud).focusable(true).w_full().h(line_h(s, p, said, f)).px(EDGE).gap(8.0).center_y().press_fill(t.sunken).on_press(move |s: &mut State, tx: &mut Tx| s.open_sheet(&id, tx));
+    let mut from = EDGE;
+    if f.tight() {
+        // Large text, or the smallest phone: the day goes with the rest, under the name.
+        let when = short_day(&p.date, &s.today);
+        after = [if f.narrow() { dollars(p.amount, true) } else { String::new() }, when, after, note.unwrap_or_default()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+        let names = col().w(0.0).grow(1.0).min_w(0.0).gap(2.0).child(text(name).font(BODY_BOLD).color(t.ink).truncate()).child(text(after).font(SMALL).color(ink).truncate());
+        r = r.children(glyph).child(names).children((!f.narrow()).then_some(money));
+    } else {
+        let day = if dated {
+            text(short_day(&p.date, &s.today)).font(SMALL_BOLD).color(t.ink)
+        } else {
+            // Its day's total hangs under the day.
+            text(sum.map_or(String::new(), |x| dollars(x, false))).font(FINE).color(t.muted)
+        };
+        let name = text(name).font(BODY_BOLD).color(t.ink).truncate();
+        let after_it = text(after.clone()).font(SMALL).color(ink);
+        // One that asks for its Category is never cut short; otherwise the name has the most of it.
+        let first = row().w_full().gap(8.0).items_baseline();
+        let first = if new { first.child(name.shrink().min_w(0.0)).child(after_it) } else { first.child(name.max_w_frac(if after.is_empty() { 1.0 } else { 0.74 })).child(after_it.truncate().w(0.0).grow(1.0).min_w(0.0)) };
+        let names = col().w(0.0).grow(1.0).min_w(0.0).gap(1.0).child(first).children(note.map(|n| text(n).font(SMALL).color(t.muted).truncate()));
+        r = r.child(row().w(DATE - 8.0).child(day)).children(glyph).child(names).child(money);
+        if !dated {
+            from += DATE;
+        }
+    }
+    // The line starts at the day for a new one, and inside it between its purchases. The light under a finger goes
+    // from side to side.
+    if ruled { r.child(el().pin(Some(from), Some(0.0), Some(EDGE), None).h(rule::ROW).fill(if dated && !f.tight() { t.rim } else { t.border }).inert()) } else { r }
 }

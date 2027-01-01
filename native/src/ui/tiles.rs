@@ -27,23 +27,31 @@ pub fn grid<F: Fn(&mut State, &mut Tx) + 'static>(
     s: &State,
     names: &[String],
     now: Option<&str>,
+    last: Option<El>,
     f: Frame,
     press: impl Fn(String) -> F,
 ) -> El {
     // One across, when two would cut the names short.
     let across = if f.narrow() { 1 } else { 2 };
-    let mut g = col().w_full().gap(10.0);
-    for pair in names.chunks(across) {
-        let mut r = row().w_full().gap(10.0);
-        for name in pair {
-            r = r.child(tile(s, name, now == Some(name), f).on_press(press(name.clone())));
-        }
-        if pair.len() < across {
-            r = r.child(el().w(0.0).grow(1.0));
+    let mut g = col().w_full().gap(8.0);
+    let mut all = names.iter().map(|name| tile(s, name, now == Some(name), f).on_press(press(name.clone()))).chain(last).peekable();
+    while all.peek().is_some() {
+        let mut r = row().w_full().gap(8.0);
+        for _ in 0..across {
+            r = r.child(all.next().unwrap_or_else(|| el().w(0.0).grow(1.0)));
         }
         g = g.child(r);
     }
     g
+}
+
+/// The same, in a button's place among them: flat, as it puts nothing anywhere.
+pub fn more_tile(key: &'static str, every: bool, f: Frame) -> El {
+    more(key, every, f).px(6.0).w(0.0).grow(1.0).min_w(0.0).h(tile_h(f)).justify_center().radius(shape::TILE).border(1.0, f.t.border)
+}
+
+fn tile_h(f: Frame) -> f32 {
+    if f.narrow() { 48.0 } else if f.width < 340.0 { 60.0 } else { 46.0 }
 }
 
 /// The rest of the Categories, or only the likely ones again.
@@ -77,9 +85,9 @@ fn tile(s: &State, name: &str, now: bool, f: Frame) -> El {
         .w(0.0)
         .grow(1.0)
         .min_w(0.0)
-        .h(if f.narrow() { 52.0 } else if f.width < 340.0 { 64.0 } else { 56.0 })
+        .h(tile_h(f))
         .px(6.0)
-        .gap(2.0)
+        .gap(1.0)
         .center()
         .radius(shape::TILE)
         .press_scale(motion::PRESS_PILL);
@@ -99,7 +107,8 @@ fn tile(s: &State, name: &str, now: bool, f: Frame) -> El {
         } else {
             text(format!("+{}", dollars(d.amount, true))).font(FINE_BOLD).color(ink).matched(format!("money-{}", d.id))
         });
-        if let Some(x) = target {
+        // A short button has room for its words only.
+        if let Some(x) = target.filter(|_| tile_h(f) > 50.0) {
             c = c.child(row().w_frac(0.82).child(bar(spent, x, ink, 4.0, ink.alpha(0.25))));
         }
     }

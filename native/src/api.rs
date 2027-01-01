@@ -115,6 +115,15 @@ impl Client {
         self.read(&month.map_or("overview".into(), |m| format!("overview?month={}", encode(m))), tag)
     }
 
+    /// A month through a filter.
+    pub fn glance(&self, month: &str, lens: &crate::lens::Lens) -> Result<(Overview, String), Error> {
+        let lens = serde_json::to_string(lens).unwrap_or_default();
+        match self.read(&format!("overview?month={}&lens={}", encode(month), encode(&lens)), None)? {
+            Read::New(o, tag) => Ok((o, tag)),
+            Read::Same => Err(Error::Offline),
+        }
+    }
+
     pub fn sort(&self, tag: Option<&str>) -> Result<Read<Sort>, Error> {
         self.read("sort", tag)
     }

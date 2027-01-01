@@ -338,7 +338,8 @@ fn tabs(s: &State, f: Frame) -> El {
                 .gap(2.0)
                 .press_scale(motion::PRESS_ICON)
                 .child(icon(glyph, 23.0).color(ink))
-                .child(text(name).font(if cell < 62.0 { TAB_SMALL } else { TAB }).color(ink))
+                // Very large text on a small phone: the icons alone, each name still said aloud.
+                .children((cell > 44.0).then(|| text(name).font(if cell < 62.0 { TAB_SMALL } else { TAB }).color(ink)))
                 .on_press(move |s: &mut State, tx: &mut Tx| go(s, i, tx)),
         );
     }

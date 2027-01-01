@@ -1,6 +1,6 @@
 //! What the screens are made of, each by what it means: a total, a part's ruled name and its rows, a row for a kind of
 //! thing, a Category against its Target, an action. How they look is here and in `theme`; the screens only say
-//! what's there.
+//! what's there. Dense by default: one line to a row, each fact said once (README, "Dense by default").
 
 use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
 

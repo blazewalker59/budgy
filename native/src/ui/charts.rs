@@ -95,6 +95,8 @@ fn pace(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     let bills: Vec<(usize, bool)> = o.due.iter().filter_map(|d| Some((index(&d.due)?, d.paid.is_some()))).collect();
     let paydays: Vec<usize> = o.paydays.iter().filter_map(|d| index(d)).collect();
     let upto = p.today.unwrap_or(-1);
+    // Large text: how it compares with usual has a line of its own.
+    let mut apart = None;
     let (first, second) = if let Some(i) = on {
         let d = date(o, i);
         let gone = i as i64 <= upto;
@@ -120,7 +122,10 @@ fn pace(s: &State, o: &Overview, w: f32, f: Frame) -> El {
         (read(strong, t.ink, with.join(", "), f).min_h(22.0), text(by.join(" · ")).font(SMALL).color(t.ink).truncate())
     } else {
         // What's spent is the screen's own figure already: here it's how that compares.
-        let usual = p.vs_usual.map(|x| against(x.round() as i64, "usual", &t).0);
+        let mut usual = p.vs_usual.map(|x| against(x.round() as i64, "usual", &t).0);
+        if f.tight() && p.target > 0 && upto >= 0 {
+            apart = usual.take().map(|u| text(u).font(SMALL).color(t.muted));
+        }
         let line = if p.target > 0 && upto >= 0 {
             let (words, ink) = against(p.over_pace, "even pace", &t);
             read(words, ink, usual.map_or(String::new(), |u| format!("· {u}")), f)
@@ -130,6 +135,7 @@ fn pace(s: &State, o: &Overview, w: f32, f: Frame) -> El {
         (line.min_h(22.0), text("").font(SMALL))
     };
     let second = if on.is_some() { row().w_full().h(20.0).center_y().child(second) } else { key(p.usual.is_some(), p.target > 0, !bills.is_empty(), !paydays.is_empty(), f) };
+    let second = col().w_full().children(apart).child(second);
     let h = 132.0;
     let most = stage::pace_most(p);
     let ink = PaceInk { line: if p.over_pace > 0 && p.target > 0 { t.over } else { t.accent }, even: t.accent, muted: t.muted, ink: t.ink, grid: t.border, bill: t.planned, ground: t.surface };

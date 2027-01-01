@@ -24,3 +24,14 @@ Totals come from the server. The app never adds them up, and shows a change's to
 - `Thing` is what something on screen is (a purchase, a Category, a bill, pay, a rule, an Account, Money in), and `Theme::look` is how each looks.
 - `src/ui/parts.rs` draws them: `total`, `heading`, `thing` (a row), `card`, `action`, `danger`, `main_action`, `answer`, `choose`, `fact`, `page`.
   A screen says what's there; it doesn't say how it looks.
+
+### Dense by default
+
+- Count what a screen shows before and after changing it: purchases, Categories, bills, Accounts at 402x874. Fewer needs a reason.
+- Say each fact once. What a filter, a heading or the row above already says isn't said again; the room goes to something that isn't on screen yet, like a note.
+- One line is the default (44 pt, the least a finger needs). A second line only when the two facts don't fit on one, or at large text (`Frame::tight`, `Frame::narrow`).
+- A day's total only when the day has two purchases or more. A heading holds its own columns, and a Category's bar is its separator.
+- No arrow on a row that's plainly tappable, no line of instructions, no big button where a small one beside its figure will do.
+- The room comes from removing things. Type stays the sizes in `theme.rs`, and parts stay `space::PARTS` apart with a ruled heading, so groups never run together.
+
+`BUDGY_ONE=1` is a real list's shape (one Store, one purchase a day), made up; `BUDGY_SAFE=1` leaves an iPhone's own room at the top and bottom.

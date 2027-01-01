@@ -31,7 +31,7 @@ pub fn bars(key: &str, label: String, all: Vec<Bar>, line: Option<(i64, Color)>,
             stack = stack.fill(f.t.border);
         }
         for (amount, ink) in b.parts.into_iter().rev().filter(|p| p.0 > 0) {
-            let ink = if i == picked { ink } else { ink.alpha(if f.t.dark { 0.42 } else { 0.34 }) };
+            let ink = if i == picked { ink } else if ink == f.t.accent { f.t.bar.alpha(0.6) } else { ink.alpha(if f.t.dark { 0.42 } else { 0.34 }) };
             stack = stack.child(el().w_full().h(0.0).grow(amount as f32).fill(ink));
         }
         c = c.child(stack);

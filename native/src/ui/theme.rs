@@ -17,6 +17,10 @@ pub struct Theme {
     pub ink: Color,
     pub muted: Color,
     pub accent: Color,
+    /// A figure that's fine, and doesn't press.
+    pub good: Color,
+    /// A chart's ordinary bars, when one among them can be chosen.
+    pub bar: Color,
     pub accent_soft: Color,
     /// What's chosen, and words on something raised.
     pub highlight: Color,
@@ -57,6 +61,8 @@ pub fn theme(dark: bool) -> Theme {
         ink: rgb(s.ink),
         muted: rgb(s.muted),
         accent: rgb(s.accent),
+        good: rgb(s.good),
+        bar: rgb(s.bar),
         highlight: rgb(s.highlight),
         accent_soft: rgb(s.accent_soft),
         on_accent: rgb(s.on_accent),

@@ -1,4 +1,4 @@
-//! Every colour in the app, by what it's for. Two whole sets: deep blue, and the green it replaced. `NOW` is the one in
+//! Every colour in the app, by what it's for. Two whole sets: black with blue on it, and the green it replaced. `NOW` is the one in
 //! use. The launch screen has its own copy of `background` (ios/Assets.xcassets), which a test holds to this.
 
 /// A colour, and how much of it.
@@ -12,6 +12,10 @@ pub struct Shades {
     pub ink: u32,
     pub muted: u32,
     pub accent: u32,
+    /// A figure that's fine, and doesn't press.
+    pub good: u32,
+    /// A chart's ordinary bars, when one among them can be chosen.
+    pub bar: u32,
     /// What's chosen, and words on something raised.
     pub highlight: u32,
     pub accent_soft: u32,
@@ -56,49 +60,51 @@ pub struct Palette {
     pub light: Shades,
 }
 
-pub const NOW: &Palette = &DEEP_BLUE;
+pub const NOW: &Palette = &BLACK;
 
 pub const LABELS: [&str; 10] = ["red", "orange", "amber", "green", "teal", "sky", "blue", "violet", "pink", "slate"];
 
 /// What the server calls each of `mix`: the web's own colours (src/lib/format.ts).
 pub const WEB_MIX: [&str; 9] = ["#2f7fc1", "#d1497f", "#d39a2a", "#1f9a78", "#7d5cf0", "#e0663f", "#3db3c9", "#9b7a2a", "#6c9a3a"];
 
-/// Near-black blue, lit with ice. By eye and not by number: a blue this dark turns violet before its hue says so, so
-/// every one is placed by OKLCH hue, 253 to 262 (pure blue is 264), and a test holds them there.
-pub const DEEP_BLUE: Palette = Palette {
+/// Black, and white words on it: blue is only what can be pressed, what's chosen, how far along something is, and a
+/// chart's leading line. Ice is its one helper. Every ground, line and ordinary bar is a grey.
+pub const BLACK: Palette = Palette {
     dark: Shades {
-        background: 0x020814,
-        surface: 0x08162f,
-        sunken: 0x050f20,
-        border: 0x1d2e47,
-        ink: 0xeff6ff,
-        muted: 0x96a9c4,
-        accent: 0x3988fd,
+        background: 0x000000,
+        surface: 0x101112,
+        sunken: 0x0a0b0c,
+        border: 0x28292b,
+        ink: 0xffffff,
+        muted: 0x9c9da1,
+        accent: 0x2f7fff,
+        good: 0xffffff,
+        bar: 0x7d7e83,
         highlight: 0xc4dbfb,
-        accent_soft: 0x0b2245,
-        on_accent: 0x020814,
-        over: 0xff6644,
-        over_soft: 0x3a1a14,
-        planned: 0x8ff7c7,
-        need: 0x21c9f9,
-        nice: 0xfcca3c,
-        fluff: 0xfe8fc1,
-        rim: 0x3c5982,
-        outline: 0x29579a,
-        key_top: 0x0e2951,
-        key_edge: 0x1b488a,
-        glass: (0x0d223e, 0.74),
-        glass_rim: (0xc4dbfb, 0.18),
-        light: [(0x3988fd, 0.30), (0xc4dbfb, 0.14)],
-        scrim: (0x000000, 0.55),
+        accent_soft: 0x1a1b1d,
+        on_accent: 0x000000,
+        over: 0xfa663e,
+        over_soft: 0x331510,
+        planned: 0xa2eac4,
+        need: 0x6cbfda,
+        nice: 0xdeb567,
+        fluff: 0xbf849f,
+        rim: 0x4b4c50,
+        outline: 0x3a3b3e,
+        key_top: 0x202123,
+        key_edge: 0x303134,
+        glass: (0x17181a, 0.78),
+        glass_rim: (0xffffff, 0.13),
+        light: [(0xffffff, 0.12), (0xffffff, 0.08)],
+        scrim: (0x000000, 0.6),
         shadow: 0x000000,
         under_key: (0x000000, 0.28),
-        heat: [0x0c264a, 0x0f3467, 0x134286, 0x1b51a4, 0x2161c2],
+        heat: [0x1c1d1f, 0x2b2c2f, 0x3b3c40, 0x4c4d52, 0x1d57bd],
         payday: 0xc4dbfb,
-        mix: [0x3988fd, 0xcd5a91, 0xf2c632, 0x3fe6ee, 0xf8963b, 0xa0d495, 0x63bbff, 0xc59dae, 0x9d8607],
-        rest: 0x7c8a9f,
-        kinds: [0x3fe6ee, 0xf8963b, 0x3988fd, 0xa0d495, 0xf2c632, 0x63bbff, 0xcd5a91, 0x7c8a9f],
-        lines: [0x3988fd, 0xcd5a91, 0xf2c632, 0x3fe6ee, 0xf8963b, 0xa0d495, 0x63bbff, 0x7c8a9f],
+        mix: [0x2f7fff, 0xea94bb, 0xf2cb8f, 0x8fe7dd, 0xc77532, 0x96b572, 0x336ea6, 0x8d747d, 0x666825],
+        rest: 0x85868b,
+        kinds: [0x8fe7dd, 0xc77532, 0x2f7fff, 0x96b572, 0xf2cb8f, 0x336ea6, 0xea94bb, 0x85868b],
+        lines: [0x2f7fff, 0xea94bb, 0xf2cb8f, 0x8fe7dd, 0xc77532, 0x96b572, 0x336ea6, 0x85868b],
         labels: [
             [0x45201f, 0xfca5a5],
             [0x432914, 0xfdba74],
@@ -113,38 +119,40 @@ pub const DEEP_BLUE: Palette = Palette {
         ],
     },
     light: Shades {
-        background: 0xf4f8ff,
+        background: 0xf5f5f6,
         surface: 0xffffff,
-        sunken: 0xe7effb,
-        border: 0xd9e2ef,
-        ink: 0x020814,
-        muted: 0x4b5c74,
-        accent: 0x104bbf,
-        highlight: 0x104bbf,
-        accent_soft: 0xddebfe,
+        sunken: 0xeaeaec,
+        border: 0xdededf,
+        ink: 0x0a0a0b,
+        muted: 0x5d5e62,
+        accent: 0x0b4fd8,
+        good: 0x0a0a0b,
+        bar: 0x85868b,
+        highlight: 0x0b4fd8,
+        accent_soft: 0xeeeeef,
         on_accent: 0xffffff,
-        over: 0xc81414,
-        over_soft: 0xfeeae6,
-        planned: 0x0c4026,
-        need: 0x007198,
-        nice: 0x745c05,
-        fluff: 0x881c52,
-        rim: 0xb4c6de,
-        outline: 0x86ade3,
-        key_top: 0xf2f7ff,
-        key_edge: 0xb2cdf2,
-        glass: (0xffffff, 0.7),
+        over: 0xca1a01,
+        over_soft: 0xfdebe7,
+        planned: 0x003e21,
+        need: 0x2f6770,
+        nice: 0x746022,
+        fluff: 0x771a4e,
+        rim: 0xc3c4c7,
+        outline: 0xcdced1,
+        key_top: 0xf8f8f9,
+        key_edge: 0xd9d9dc,
+        glass: (0xffffff, 0.74),
         glass_rim: (0xffffff, 0.95),
-        light: [(0x3988fd, 0.20), (0xffffff, 0.7)],
-        scrim: (0x020814, 0.34),
-        shadow: 0x031530,
-        under_key: (0x062451, 0.1),
-        heat: [0xdbe9fe, 0xc5dbfb, 0xaecdf9, 0x96bdf4, 0x7cadf3],
-        payday: 0x062451,
-        mix: [0x104bbf, 0xcd347e, 0xa68603, 0x015b4c, 0x853200, 0x1494e1, 0x5a7520, 0xcd6f73, 0x0b7d9d],
-        rest: 0x738195,
-        kinds: [0x015b4c, 0x853200, 0x104bbf, 0x5a7520, 0xa68603, 0x1494e1, 0xcd347e, 0x738195],
-        lines: [0x104bbf, 0xcd347e, 0xa68603, 0x015b4c, 0x853200, 0x1494e1, 0x5a7520, 0x738195],
+        light: [(0x0a0a0b, 0.07), (0x0a0a0b, 0.05)],
+        scrim: (0x000000, 0.34),
+        shadow: 0x0a0a0b,
+        under_key: (0x0a0a0b, 0.08),
+        heat: [0xe9e9eb, 0xd9d9dc, 0xc8c8cc, 0xb5b6ba, 0x86b2fa],
+        payday: 0x0b3a96,
+        mix: [0x0b4fd8, 0xa74f7b, 0xb3832c, 0x00545b, 0x8f3d04, 0x6d9370, 0x3781ab, 0x5b382e, 0x706e42],
+        rest: 0x7c7d82,
+        kinds: [0x00545b, 0x8f3d04, 0x0b4fd8, 0x6d9370, 0xb3832c, 0x3781ab, 0xa74f7b, 0x7c7d82],
+        lines: [0x0b4fd8, 0xa74f7b, 0xb3832c, 0x00545b, 0x8f3d04, 0x6d9370, 0x3781ab, 0x7c7d82],
         labels: LIGHT_LABELS,
     },
 };
@@ -166,7 +174,7 @@ const WEB: [u32; 9] = [0x2f7fc1, 0xd1497f, 0xd39a2a, 0x1f9a78, 0x7d5cf0, 0xe0663
 const WEB_KINDS: [u32; 8] = [0x1f9a78, 0xe0663f, 0x2f7fc1, 0x7d5cf0, 0xd39a2a, 0x3db3c9, 0xd1497f, 0x8a8f98];
 const WEB_LINES: [u32; 8] = [0x1f9a78, 0x7d5cf0, 0xe0663f, 0x2f7fc1, 0xd39a2a, 0xd1497f, 0x3db3c9, 0x8a8f98];
 
-/// The website's (src/styles.css), and the app's until the blue.
+/// The website's (src/styles.css), and the app's until the black.
 pub const GREEN: Palette = Palette {
     dark: Shades {
         background: 0x101312,
@@ -176,6 +184,8 @@ pub const GREEN: Palette = Palette {
         ink: 0xedf0ee,
         muted: 0x95a09b,
         accent: 0x5cc4a8,
+        good: 0x5cc4a8,
+        bar: 0x5cc4a8,
         highlight: 0x5cc4a8,
         accent_soft: 0x15302a,
         on_accent: 0x101312,
@@ -222,6 +232,8 @@ pub const GREEN: Palette = Palette {
         ink: 0x17191a,
         muted: 0x62676b,
         accent: 0x1f6f5c,
+        good: 0x1f6f5c,
+        bar: 0x1f6f5c,
         highlight: 0x1f6f5c,
         accent_soft: 0xe3f0ec,
         on_accent: 0xffffff,
@@ -287,19 +299,20 @@ mod tests {
 
     #[test]
     fn words_and_marks_can_be_read_on_every_ground() {
-        for (mode, s) in [("dark", &DEEP_BLUE.dark), ("light", &DEEP_BLUE.light)] {
+        for (mode, s) in [("dark", &BLACK.dark), ("light", &BLACK.light)] {
             let least = |what: &str, a: u32, b: u32, n: f64| assert!(contrast(a, b) >= n, "{mode}: {what} {a:06x} on {b:06x} is {:.2}", contrast(a, b));
             for ground in [s.background, s.surface, s.sunken] {
-                for (what, c) in [("ink", s.ink), ("muted", s.muted), ("accent", s.accent), ("over", s.over), ("planned", s.planned), ("need", s.need), ("nice", s.nice), ("fluff", s.fluff)] {
+                for (what, c) in [("ink", s.ink), ("muted", s.muted), ("accent", s.accent), ("over", s.over), ("planned", s.planned), ("need", s.need), ("nice", s.nice), ("fluff", s.fluff), ("good", s.good)] {
                     least(what, c, ground, 4.5);
                 }
             }
-            for c in s.mix.iter().chain(&s.kinds).chain(&s.lines).chain([&s.rest]) {
+            for c in s.mix.iter().chain(&s.kinds).chain(&s.lines).chain([&s.rest, &s.bar]) {
                 least("a share", *c, s.surface, 3.0);
                 least("a share", *c, s.background, 3.0);
             }
             for ground in [s.key_top, s.accent_soft] {
-                least("a button's words", s.highlight, ground, 4.5);
+                least("a button's words", s.ink, ground, 4.5);
+                least("a button's icon", s.accent, ground, 3.0);
             }
             least("a count", s.accent, s.accent_soft, 4.5);
             least("a warning", s.over, s.over_soft, 4.5);
@@ -319,7 +332,7 @@ mod tests {
 
     #[test]
     fn what_a_colour_means_survives_colour_blindness() {
-        for (mode, s) in [("dark", &DEEP_BLUE.dark), ("light", &DEEP_BLUE.light)] {
+        for (mode, s) in [("dark", &BLACK.dark), ("light", &BLACK.light)] {
             let means = [("fine", s.accent), ("over", s.over), ("planned", s.planned), ("need", s.need), ("nice", s.nice), ("fluff", s.fluff)];
             for by in 0..4 {
                 for (i, a) in means.iter().enumerate() {
@@ -336,23 +349,28 @@ mod tests {
         }
     }
 
-    /// Blue, with no hesitation: nothing around the figures leans violet, and no figure's own colour is purple. The one
-    /// exception is a label someone named violet.
+    /// A black app with blue on it: every ground, line and plain word is a grey, what presses is blue, nothing is purple.
+    /// The one exception is a label someone named violet.
     #[test]
-    fn nothing_is_purple() {
+    fn the_blue_is_only_on_what_does_something() {
         let hue = |c: u32| {
             let [_, a, b] = seen(c, 0);
             (a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0))
         };
-        for (mode, s) in [("dark", &DEEP_BLUE.dark), ("light", &DEEP_BLUE.light)] {
-            let around = [s.background, s.surface, s.sunken, s.border, s.ink, s.muted, s.accent, s.highlight, s.accent_soft, s.rim, s.outline, s.key_top, s.key_edge, s.glass.0, s.glass_rim.0, s.light[0].0, s.light[1].0, s.scrim.0, s.shadow, s.under_key.0, s.payday, s.rest];
-            for c in around.into_iter().chain(s.heat) {
-                let (much, h) = hue(c);
-                assert!(much < 0.004 || (250.0..264.0).contains(&h), "{mode}: {c:06x} is at {h:.0}");
+        for (mode, s) in [("dark", &BLACK.dark), ("light", &BLACK.light)] {
+            let greys = [s.background, s.surface, s.sunken, s.border, s.ink, s.muted, s.good, s.bar, s.accent_soft, s.rim, s.outline, s.key_top, s.key_edge, s.glass.0, s.glass_rim.0, s.light[0].0, s.light[1].0, s.scrim.0, s.shadow, s.under_key.0, s.rest];
+            for c in greys.into_iter().chain(s.heat[..4].iter().copied()) {
+                assert!(hue(c).0 < 0.0085, "{mode}: {c:06x} isn't a grey, {:.4}", hue(c).0);
             }
-            for c in [s.over, s.planned, s.need, s.nice, s.fluff].into_iter().chain(s.mix).chain(s.kinds).chain(s.lines) {
-                let (_, h) = hue(c);
-                assert!(!(266.0..342.0).contains(&h), "{mode}: {c:06x} is at {h:.0}");
+            for c in [s.accent, s.highlight, s.payday, s.heat[4]] {
+                assert!((250.0..264.0).contains(&hue(c).1), "{mode}: {c:06x} is at {:.0}", hue(c).1);
+            }
+            for c in [s.over, s.planned, s.need, s.nice, s.fluff].into_iter().chain(s.mix).chain(s.kinds).chain(s.lines).filter(|c| hue(*c).0 > 0.0085) {
+                assert!(!(266.0..342.0).contains(&hue(c).1), "{mode}: {c:06x} is at {:.0}", hue(c).1);
+            }
+            // The lead: nothing else is as strong, but what warns.
+            for c in [s.planned, s.need, s.nice, s.fluff] {
+                assert!(hue(c).0 < 0.75 * hue(s.accent).0, "{mode}: {c:06x} is as loud as the blue");
             }
         }
     }

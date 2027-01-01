@@ -257,7 +257,7 @@ fn bill(s: &State, b: &BillForm, f: Frame) -> El {
             col().key("bill-store").w_full().gap(14.0).child(head("Paid to".into(), f)).child(field("find-store", "Find a Store", &b.find, "Find a Store", |x| bill_of(x).map(|b| &mut b.find), f)).child(rows(list, f))
         }
         Pick::None => {
-            let often: Vec<(Cadence, &str, Color)> = Cadence::ALL.iter().map(|c| (*c, c.words(), t.planned)).collect();
+            let often: Vec<(Cadence, &str, Color)> = Cadence::ALL.iter().map(|c| (*c, c.words(), t.accent)).collect();
             let set = |s: &mut State, x, _: &mut Tx| {
                 if let Some(Form::Bill(b)) = &mut s.form {
                     b.now.cadence = x;

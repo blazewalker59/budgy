@@ -105,7 +105,7 @@ fn spark(all: &[i64], strong: usize, target: Option<i64>, t: &super::theme::Them
     }
     let most = all.iter().copied().chain(target).max().unwrap_or(0).max(1) as f32;
     let bars = all.iter().enumerate().map(|(i, v)| {
-        let ink = if target.is_some_and(|x| *v > x) { t.over } else { t.accent };
+        let ink = if target.is_some_and(|x| *v > x) { t.over } else { t.bar };
         el().size(2.5, (*v as f32 / most * 18.0).clamp(1.0, 18.0)).radius(1.0).fill(if i + strong >= all.len() { ink } else { t.muted.alpha(0.45) })
     });
     row().h(18.0).gap(1.5).items_end().a11y_hidden().children(bars)
@@ -354,7 +354,7 @@ pub fn tick(key: String, name: &str, on: bool, f: Frame) -> El {
         .center_y()
         .press_scale(motion::PRESS_ROW)
         .child(b)
-        .child(text(name.to_string()).font(if on { WORDS } else { WORDS_LIGHT }).color(if on { t.accent } else { t.ink }).wrap().w(0.0).grow(1.0).min_w(0.0))
+        .child(text(name.to_string()).font(if on { WORDS } else { WORDS_LIGHT }).color(t.ink).wrap().w(0.0).grow(1.0).min_w(0.0))
 }
 
 /// Side by side, or under each other when two would be too narrow.
@@ -386,7 +386,7 @@ pub fn subtab(key: &'static str, name: &'static str, on: bool, badge: u32, f: Fr
     if badge > 0 {
         r = r.child(row().min_w(21.0).h(21.0).px(6.0).center().radius(7.0).fill(t.accent_soft).child(text(badge.to_string()).font(FINE_BOLD).color(t.accent)));
     }
-    if on { r.border_sides([0.0, 0.0, rule::TAB, 0.0], t.highlight) } else { r }
+    if on { r.border_sides([0.0, 0.0, rule::TAB, 0.0], t.accent) } else { r }
 }
 
 // ------------------------------------------------------------ A row for one of a kind of thing

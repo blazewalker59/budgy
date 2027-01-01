@@ -22,7 +22,7 @@ pub fn view(s: &State, o: &Overview, f: Frame) -> El {
     let at = s.card.tab.min(TABS.len() - 1);
     let (wide, still, front) = (f.width - 2.0 * EDGE, f.still, i_first(s, o));
     // Another month's, beside this one, has only the chart it's on.
-    let line = front.then(|| slide::line(&s.card_slide, wide, t.highlight)).flatten();
+    let line = front.then(|| slide::line(&s.card_slide, wide, t.accent)).flatten();
     let mut tabs = row().key("card-tabs").role("tablist").w_full().h(TOUCH).gap(12.0).justify_between();
     if TABS.iter().map(|x| super::parts::wide(x.1, WORDS.size) * 1.05 + 12.0).sum::<f32>() > w + 12.0 {
         tabs = tabs.h(TOUCH * 2.0).flex_wrap();
@@ -31,7 +31,7 @@ pub fn view(s: &State, o: &Overview, f: Frame) -> El {
         let on = i == at;
         let mut tab = col().key(format!("card-{key}")).role("tab").label(name).checked(on).focusable(true).h(TOUCH).justify_center().press_scale(motion::PRESS_WORDS).child(text(name).font(WORDS).color(if on { t.ink } else { t.muted }));
         if on && line.is_none() {
-            tab = tab.child(el().key("card-line").pin(Some(0.0), None, Some(0.0), Some(4.0)).h(rule::TAB).radius(1.5).fill(t.highlight).transition(Transition::none()));
+            tab = tab.child(el().key("card-line").pin(Some(0.0), None, Some(0.0), Some(4.0)).h(rule::TAB).radius(1.5).fill(t.accent).transition(Transition::none()));
         }
         tabs = tabs.child(tab.on_press(move |s: &mut State, tx: &mut Tx| s.slide_card(i, wide, still, tx)));
     }
@@ -95,7 +95,7 @@ fn names(all: &[&Purchase]) -> String {
 
 /// Over or under, in words and the colour for it.
 fn against(by: i64, what: &str, t: &Theme) -> (String, Color) {
-    if by > 0 { (format!("{} over {what}", dollars(by, false)), t.over) } else { (format!("{} under {what}", dollars(-by, false)), t.accent) }
+    if by > 0 { (format!("{} over {what}", dollars(by, false)), t.over) } else { (format!("{} under {what}", dollars(-by, false)), t.good) }
 }
 
 fn pace(s: &State, o: &Overview, w: f32, f: Frame) -> El {
@@ -148,7 +148,7 @@ fn pace(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     let second = col().w_full().children(apart).child(second);
     let h = 132.0;
     let most = stage::pace_most(p);
-    let ink = PaceInk { line: if p.over_pace > 0 && p.target > 0 { t.over } else { t.accent }, even: t.accent, muted: t.muted, ink: t.ink, grid: t.border, bill: t.planned, ground: t.surface };
+    let ink = PaceInk { line: if p.over_pace > 0 && p.target > 0 { t.over } else { t.accent }, even: t.payday(), muted: t.muted, ink: t.ink, grid: t.border, bill: t.planned, ground: t.surface };
     let mut plot = el()
         .key("pace-chart")
         .role("img")
@@ -208,8 +208,8 @@ fn key(usual: bool, even: bool, bills: bool, pays: bool, f: Frame) -> El {
     let one = |mark: El, name: &'static str| row().gap(5.0).center_y().child(mark).child(text(name).font(FINE).color(t.muted));
     let all = [
         usual.then(|| one(dashes(3.0, 2.0, 4, t.muted), "Usual")),
-        even.then(|| one(dashes(6.0, 3.0, 2, t.accent), "Even pace")),
-        pays.then(|| one(el().size(1.5, 12.0).fill(t.accent.alpha(0.5)), "Payday")),
+        even.then(|| one(dashes(6.0, 3.0, 2, t.payday()), "Even pace")),
+        pays.then(|| one(el().size(1.5, 12.0).fill(t.payday().alpha(0.5)), "Payday")),
         bills.then(|| one(el().size(8.0, 8.0).radius(4.0).border(2.0, t.planned), "Bill")),
     ];
     row().w_full().min_h(20.0).gap(13.0).center_y().flex_wrap().a11y_hidden().children(all.into_iter().flatten())
@@ -556,11 +556,12 @@ fn flow(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     if fl.nodes.is_empty() {
         return col().child(text("Nothing spent yet").font(BODY).color(t.muted).py(40.0));
     }
-    let inks: Vec<Color> = fl
+    let inks: Vec<[Color; 2]> = fl
         .nodes
         .iter()
         .map(|n| match n.kind.as_str() {
-            "pay" | "left" => t.accent,
+            "pay" => t.bar,
+            "left" => t.accent,
             "beyond" => t.over,
             "housing" => t.need,
             "planned" => t.planned,
@@ -570,6 +571,8 @@ fn flow(s: &State, o: &Overview, w: f32, f: Frame) -> El {
             "fluff" => t.tag(Tag::Fluff),
             _ => t.muted,
         })
+        // What's left is most of it: its bar is blue, and what runs there stays grey.
+        .map(|ink| [ink, if ink == t.accent { t.bar } else { ink }])
         .collect();
     let h = if f.tight() { 300.0 } else { 236.0 };
     let laid = stage::lay(fl, [w, h], 32.0);
@@ -586,7 +589,7 @@ fn flow(s: &State, o: &Overview, w: f32, f: Frame) -> El {
             read(dollars(n.value, false), t.ink, format!("{}{}", n.label, all.map_or(String::new(), |a| format!(", {} of {}", percent(n.value, a), if n.column == 1 { "take-home" } else { "everyday" }))), f)
         }
         _ => match (worth("left"), worth("beyond")) {
-            (Some(x), _) => read(format!("{} not spent", dollars(x, false)), t.accent, "so far".into(), f),
+            (Some(x), _) => read(format!("{} not spent", dollars(x, false)), t.good, "so far".into(), f),
             (_, Some(x)) => read(format!("{} beyond take-home", dollars(x, false)), t.over, String::new(), f),
             _ => read(dollars(o.everyday.spent, false), t.ink, "where it went".into(), f),
         },

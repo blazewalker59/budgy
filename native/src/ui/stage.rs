@@ -573,7 +573,8 @@ pub enum Touched {
 struct Flowing {
     drawing: LiveShape,
     laid: Laid,
-    inks: Vec<Color>,
+    /// Each bar's, and what runs into it.
+    inks: Vec<[Color; 2]>,
     on: Option<Touched>,
     lit: Vec<Spring>,
     grow: Spring,
@@ -625,9 +626,9 @@ impl Flowing {
                 let under = (0..=n).rev().map(|j| at(end * j as f32 / n as f32)).map(|(x, y)| [x, y + l.w / 2.0]);
                 let lit = self.lit.get(i).map_or(1.0, |x| x.x.clamp(0.0, 1.0));
                 let most = if strong { 0.6 } else { 0.3 };
-                s = s.fill(top.chain(under).collect::<Vec<_>>(), self.inks[l.to].alpha(0.1 + (most - 0.1) * lit));
+                s = s.fill(top.chain(under).collect::<Vec<_>>(), self.inks[l.to][1].alpha(0.1 + (most - 0.1) * lit));
             }
-            for (b, ink) in self.laid.bars.iter().zip(&self.inks) {
+            for (b, [ink, _]) in self.laid.bars.iter().zip(&self.inks) {
                 let seen = ((front - b.x) / 24.0).clamp(0.0, 1.0);
                 s = s.rounded_rect([b.x, b.y + b.h * (1.0 - seen) / 2.0, BAR, b.h * seen], 2.0f32.min(b.h / 2.0), *ink);
             }
@@ -636,7 +637,7 @@ impl Flowing {
     }
 }
 
-pub fn flow(key: &str, laid: &Laid, inks: Vec<Color>, on: Option<Touched>, size: [f32; 2], grows: bool) -> El {
+pub fn flow(key: &str, laid: &Laid, inks: Vec<[Color; 2]>, on: Option<Touched>, size: [f32; 2], grows: bool) -> El {
     with(|st| {
         st.seen += 1;
         let seen = st.seen;

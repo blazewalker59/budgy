@@ -213,7 +213,7 @@ fn mix(all: &[Slice], f: Frame) -> Option<El> {
         let (a, b) = ((x.typical_share * 100.0).round() as i64, (x.target_share * 100.0).round() as i64);
         let moved = match b - a {
             0 => (String::new(), t.muted),
-            n if n > 0 => (format!("+{n}"), t.accent),
+            n if n > 0 => (format!("+{n}"), t.good),
             n => (format!("−{}", -n), t.nice),
         };
         row()
@@ -727,11 +727,11 @@ pub fn pay(s: &State, f: Frame) -> El {
             col()
                 .w_full()
                 .gap(12.0)
-                .child(picked_line(month_title(&m.month, &p.today), left, if m.left < 0 { t.over } else { t.accent }, f))
+                .child(picked_line(month_title(&m.month, &p.today), left, if m.left < 0 { t.over } else { t.good }, f))
                 .child(bars("pay-chart", "What each month spent, against the pay".into(), shown, Some((p.pay.monthly, t.ink)), at, 96.0, f))
                 .child(text(format!("{} came in, {} went out", dollars(m.received, false), dollars(m.spent, false))).font(SMALL).color(t.muted).wrap()),
         );
-        let all = p.pay.months.iter().rev().map(|m| (month_title(&m.month, &p.today), vec![(dollars(m.received, false), t.muted), (dollars(m.spent, false), t.ink), (dollars(m.left, false), if m.left < 0 { t.over } else { t.accent })]));
+        let all = p.pay.months.iter().rev().map(|m| (month_title(&m.month, &p.today), vec![(dollars(m.received, false), t.muted), (dollars(m.spent, false), t.ink), (dollars(m.left, false), if m.left < 0 { t.over } else { t.good })]));
         by_month = Some(col().w_full().child(super::parts::heading("Months", None, f)).child(table(&["Pay", "Spent", "Left"], all.collect(), s.looks.months, f)));
     }
     if !list.is_empty() {

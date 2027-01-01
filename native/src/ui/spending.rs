@@ -208,7 +208,7 @@ pub fn line(s: &State, p: &Purchase, said: Said, dated: bool, sum: Option<i64>, 
         sum.map_or(String::new(), |x| format!(". {} that day", dollars(x, true))),
     );
     let ink = if new && !said.category { t.accent } else { t.muted };
-    let money = text(dollars(p.amount, true)).font(BODY).color(if p.amount < 0 { t.accent } else { t.ink });
+    let money = text(dollars(p.amount, true)).font(BODY).color(if p.amount < 0 { t.good } else { t.ink });
     let glyph = (!said.category && !new).then(|| mark(glyphs::mark(s, &p.category, &t), 20.0));
     let mut r = row().role("button").label(aloud).focusable(true).w_full().h(line_h(s, p, said, f)).px(EDGE).gap(8.0).center_y().press_fill(t.sunken).on_press(move |s: &mut State, tx: &mut Tx| s.open_sheet(&id, tx));
     // A planned bill; the purchase, opened, says what that means.

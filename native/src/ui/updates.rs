@@ -323,7 +323,7 @@ fn step(n: usize, words: &str, more: Option<El>, f: Frame) -> El {
         .w_full()
         .gap(10.0)
         .items_baseline()
-        .child(text(format!("{n}")).font(BODY_BOLD).color(t.accent))
+        .child(text(format!("{n}")).font(BODY_BOLD).color(t.muted))
         .child(col().w(0.0).grow(1.0).min_w(0.0).gap(8.0).child(text(words.to_string()).font(BODY).color(t.ink).wrap()).children(more))
 }
 

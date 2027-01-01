@@ -353,7 +353,7 @@ fn review(x: &Money, a: &Accounts, f: Frame) -> El {
                 .items_baseline()
                 .child(text(x.store.clone()).font(BODY_BOLD).color(t.ink).truncate().shrink().min_w(0.0))
                 .child(text(format!("{} · {from}", day(&x.date, &a.today))).font(SMALL).color(t.muted).truncate().w(0.0).grow(1.0).min_w(0.0))
-                .child(text(dollars(x.amount, true)).font(BODY_BOLD).color(t.accent)),
+                .child(text(dollars(x.amount, true)).font(BODY_BOLD).color(t.good)),
         )
         .child(
             row()
@@ -381,7 +381,7 @@ fn came(x: &Money, f: Frame) -> El {
     thing(Thing::MoneyIn, x.store.clone())
         .due(&day_named(&x.date), t.muted)
         .under(under, t.muted)
-        .amount(dollars(x.amount, true), if quiet { t.muted } else { t.accent }, f)
+        .amount(dollars(x.amount, true), if quiet { t.muted } else { t.good }, f)
         .build(Some(format!("money-{}", x.id)), said, f)
         .on_press(move |s: &mut State| s.money_form(&id, false))
 }

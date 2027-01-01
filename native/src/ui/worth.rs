@@ -124,7 +124,7 @@ fn strand_row(x: &Strand, whole: Option<i64>, on: Option<usize>, f: Frame) -> El
     let said = format!("{}, {}{}{}", x.name, dollars(figure, false), share.as_ref().map_or(String::new(), |p| format!(", {p}")), change.map_or(String::new(), |c| format!(", {}", moved(c))));
     let (key, opens) = (x.key.clone(), x.opens);
     let ink = change.map_or(t.muted, |c| match (c as f64 / 100.0).round() {
-        x if x > 0.0 => t.accent,
+        x if x > 0.0 => t.good,
         x if x < 0.0 => t.over,
         _ => t.muted,
     });

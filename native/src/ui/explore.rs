@@ -252,7 +252,7 @@ fn switch(s: &State, f: Frame) -> El {
     let mut r = row().key("by").role("tablist").gap(if f.narrow() { 8.0 } else if f.width < 385.0 { 12.0 } else { 16.0 });
     // All four fit, even with the largest text on the narrowest phone.
     let (bold, plain) = if f.narrow() { (FINE_BOLD, FINE) } else { (SMALL_BOLD, SMALL) };
-    let (line, width, still) = (slide::line(&s.explore.slide, f.width, t.highlight), f.width, f.still);
+    let (line, width, still) = (slide::line(&s.explore.slide, f.width, t.accent), f.width, f.still);
     for (c, name) in Chart::ALL {
         let on = s.explore.chart == c;
         // As wide bold as not: the names don't move as the line comes to them.
@@ -260,7 +260,7 @@ fn switch(s: &State, f: Frame) -> El {
             .a11y_hidden()
             .child(text(name).font(bold).opacity(0.0))
             .child(text(name).absolute(0.0, 0.0).font(if on { bold } else { plain }).color(if on { t.ink } else { t.muted }));
-        let under = (on && line.is_none()).then(|| el().pin(Some(0.0), None, Some(0.0), Some(7.0)).h(2.0).radius(1.0).fill(t.highlight).inert().transition(Transition::none()));
+        let under = (on && line.is_none()).then(|| el().pin(Some(0.0), None, Some(0.0), Some(7.0)).h(2.0).radius(1.0).fill(t.accent).inert().transition(Transition::none()));
         r = r.child(row().key(format!("of-{name}")).role("tab").label(format!("By {}", if name == "Categories" { "Category".into() } else { name.trim_end_matches('s').to_string() })).a11y_selected(on).focusable(true).h(TOUCH).center_y().press_scale(motion::PRESS_WORDS).child(words).children(under).on_press(move |s: &mut State, tx: &mut Tx| s.slide_to(c as usize, width, still, tx)));
     }
     // Where the names are is read once they're laid out, before one is first tapped.
@@ -393,7 +393,11 @@ fn bar(b: Bar, most: i64, [names, money]: [f32; 2], any: bool, f: Frame) -> El {
     let t = f.t;
     let dim = any && !b.on;
     let share = |x: i64| (x as f32 / most as f32).clamp(0.0, 1.0);
-    let seen = |ink: Color| if dim { ink.alpha(0.3) } else { ink };
+    // Ordinary ones are grey: the blue is for the one that's chosen.
+    let seen = |ink: Color| {
+        let ink = if ink == t.accent && !b.on { t.bar } else { ink };
+        if dim { ink.alpha(0.3) } else { ink }
+    };
     let part = |key: &'static str, x: i64, ink: Color| el().key(key).absolute(0.0, 4.0).h(13.0).min_w(if x > 0 { 2.0 } else { 0.0 }).w_frac(share(x)).radius(3.0).fill(ink);
     let track = el()
         .h(21.0)
@@ -403,7 +407,7 @@ fn bar(b: Bar, most: i64, [names, money]: [f32; 2], any: bool, f: Frame) -> El {
         .children(b.target.map(|x| el().key("target").absolute(0.0, 0.0).h(21.0).w_frac(share(x)).radius(4.0).border(1.0, outline(&t).alpha(if dim { 0.22 } else { 0.6 }))));
     let ink = if b.on { t.accent } else if dim { t.muted } else { t.ink };
     let name = text(b.name.clone()).font(if b.on { SMALL_BOLD } else { SMALL }).color(ink).truncate().a11y_hidden();
-    let sum = text(dollars(b.amount, false)).font(if b.on { SMALL_BOLD } else { SMALL }).color(if b.ink == t.over && !dim { t.over } else if b.amount < 0 { t.accent } else { ink }).a11y_hidden();
+    let sum = text(dollars(b.amount, false)).font(if b.on { SMALL_BOLD } else { SMALL }).color(if b.ink == t.over && !dim { t.over } else { ink }).a11y_hidden();
     let r = if f.narrow() {
         col().gap(1.0).justify_center().child(row().w_full().gap(8.0).child(name.w(0.0).grow(1.0).min_w(0.0)).child(sum)).child(track.w_full())
     } else {
@@ -446,7 +450,7 @@ fn months(s: &State, x: &Spend, room: f32, f: Frame) -> El {
         let seen = |ink: Color| if lit { ink } else { ink.alpha(0.3) };
         let amount = if x.selecting { m.selected } else { m.total };
         let past = !x.selecting && n.target > 0 && m.total > n.target;
-        let ink = if past { t.over } else { t.accent };
+        let ink = if past { t.over } else if on { t.accent } else { t.bar };
         let words = if on { t.accent } else if lit { t.ink } else { t.muted };
         let name = month_name(&format!("{}-01", m.month));
         let of = if x.selecting { format!(" of {}", dollars(m.total, false)) } else if n.target > 0 { format!(", Targets {}", dollars(n.target, false)) } else { String::new() };

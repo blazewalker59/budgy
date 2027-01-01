@@ -12,6 +12,7 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { accountsView } from './accountsView'
+import { BANKS, banksView } from './banks'
 import { householdView, zonesView } from './householdView'
 import { planView } from './planView'
 import { deviceBearer, findDevice, revokeDevice } from './devices'
@@ -197,6 +198,16 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
     )
     await revokeDevice(db, device.memberId, id)
     return json(200, await householdView(db, scope, device))
+  }
+
+  // Nor are bank connections. What a sync brings in is.
+  if (route === 'GET banks') return json(200, await banksView(scope, env))
+  const banks = BANKS[route]
+  if (banks) {
+    const sent = check(banks.input, await body(request)) as never
+    const caller = { scope, env, email: device.memberEmail }
+    const extra = await banks.run(caller, sent)
+    return json(200, { ...extra, banks: await banksView(scope, env) })
   }
 
   const read = READS[route]

@@ -3,7 +3,7 @@
  * a one-time setup token, discover its accounts, and map each one to a Budgy
  * Account. Discovery imports nothing; syncing mapped accounts is sync.ts.
  */
-import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, count, eq, exists, inArray, isNull, sql } from 'drizzle-orm'
 import {
   connectionKeyReady,
   currentKey,
@@ -30,7 +30,7 @@ import { householdRow, inHousehold } from '@/lib/households/scope'
 import { findAccount } from '@/lib/ledger/accounts'
 import { householdTimeZone } from '@/lib/households/locale'
 import { today } from '@/lib/model/dates'
-import { UserError } from '@/lib/errors'
+import { ChangedError, UserError } from '@/lib/errors'
 
 /** One Bridge connection covers many banks; a few is plenty. */
 export const MAX_CONNECTIONS = 5
@@ -389,6 +389,94 @@ export async function mapBankAccount(
     .update(bankAccounts)
     .set({ account: name, ...FRESH_HISTORY })
     .where(where)
+}
+
+type BankKey = { connectionId: string; providerId: string }
+
+/**
+ * Feed a Budgy Account from this bank account, or none, in place of `was`,
+ * the one the Member saw. In one batch: a switch that can't be made leaves
+ * the old link, and its history, as they were.
+ */
+export async function feedAccount(
+  db: HouseholdDatabase,
+  name: string,
+  from: BankKey | null,
+  was: BankKey | null,
+): Promise<void> {
+  const same = (a: BankKey | null | undefined, b: BankKey | null) =>
+    a?.connectionId === b?.connectionId && a?.providerId === b?.providerId
+  const account = await findAccount(db, name)
+  const banks = await db
+    .select()
+    .from(bankAccounts)
+    .where(inHousehold(db, bankAccounts))
+  const now = banks.find((b) => b.account === account.name)
+  if (same(now, from)) return
+  const changed = () =>
+    new ChangedError(
+      `Someone else just changed what feeds ${account.name}. Your change wasn’t saved.`,
+      account.name,
+    )
+  if (!same(now, was)) throw changed()
+  const where = (b: BankKey, feeds: string | null) =>
+    inHousehold(
+      db,
+      bankAccounts,
+      and(
+        eq(bankAccounts.connectionId, b.connectionId),
+        eq(bankAccounts.providerId, b.providerId),
+        feeds === null
+          ? isNull(bankAccounts.account)
+          : eq(bankAccounts.account, feeds),
+      ),
+    )
+  const set = (b: BankKey, feeds: string | null, to: string | null) =>
+    db
+      .update(bankAccounts)
+      .set({ account: to, ...FRESH_HISTORY })
+      .where(where(b, feeds))
+      .returning({ id: bankAccounts.providerId })
+  /** The unique (household, account) index refuses one made meanwhile. */
+  const meanwhile = (error: unknown): never => {
+    const cause = error instanceof Error ? error.cause : null
+    throw /UNIQUE constraint/.test(`${error} ${cause}`) ? changed() : error
+  }
+  if (!from) {
+    if (now && !(await set(now, account.name, null)).length) throw changed()
+    return
+  }
+  const found = banks.find((b) => same(b, from))
+  if (!found || !found.present)
+    throw new UserError('That bank account no longer exists.')
+  if (account.closed) throw new UserError('Reopen this account to link it.')
+  linkable(found)
+  if (found.account)
+    throw new UserError(`${found.name} already feeds ${found.account}.`)
+  const link = set(from, null, account.name)
+  if (!now) {
+    if (!(await link.catch(meanwhile)).length) throw changed()
+    return
+  }
+  // The old link goes only if the new one is still free to take its place.
+  const free = exists(
+    db
+      .select({ one: sql`1` })
+      .from(sql`${bankAccounts} as other`)
+      .where(
+        sql`other.household_id = ${db.householdId} and other.connection_id = ${from.connectionId} and other.provider_id = ${from.providerId} and other.account is null`,
+      ),
+  )
+  const [, linked] = await db
+    .batch([
+      db
+        .update(bankAccounts)
+        .set({ account: null, ...FRESH_HISTORY })
+        .where(and(where(now, account.name), free)),
+      link,
+    ])
+    .catch(meanwhile)
+  if (!linked.length) throw changed()
 }
 
 /**

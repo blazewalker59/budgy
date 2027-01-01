@@ -48,6 +48,12 @@ other unseen. Until now the last save won, silently.
   change its name, time zone and people, as on the web (0013), and is told if
   someone else just did. A phone can't change who is in the Household.
 
+- **Bank connections** (`src/lib/api/banks.ts`) go through the web's own
+  functions, for any Member, as on the web. A phone never gets the
+  credential or a setup token back. What feeds an Account changes in one
+  batch and only from what the person saw, so a switch that fails keeps the
+  old link and its history.
+
 ## Undoing it
 
 Everything is additive: two tables and the triggers, no column changed. The

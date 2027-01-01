@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { MoneyIn, MoneyInUse } from '@/lib/model/moneyIn'
 import type { AccountKind, Ledger, Txn } from '@/lib/model/types'
+import type { Lens } from '@/lib/model/lens'
 import {
   PERIODS,
   categoryView,
@@ -231,6 +232,28 @@ const ledger: Ledger = {
     ['Streamly', 'Subscriptions', 'Streamly', 1799, 'monthly', '2026-12-22'],
     ['Dentist', 'Healthcare', null, 18500, 'once', '2026-12-29'],
     ['Garden club', 'Entertainment', null, 9500, 'annual', '2027-01-15'],
+    [
+      'Beacon Mobile',
+      'Utilities & phones',
+      'Beacon Mobile',
+      9600,
+      'monthly',
+      '2026-12-09',
+    ],
+    ['Tunebox', 'Subscriptions', 'Tunebox', 1099, 'monthly', '2026-12-05'],
+    ['House cleaning', 'Household', null, 14000, 'monthly', '2026-12-12'],
+    ['Gym', 'Healthcare', null, 4500, 'monthly', '2026-12-27'],
+    ['Water filters', 'Household', null, 7200, 'quarterly', '2027-01-10'],
+    ['Life insurance', 'Insurance', null, 38400, 'annual', '2027-02-05'],
+    [
+      'Dry cleaning',
+      'Household',
+      'Blue Door Cleaners',
+      3650,
+      'monthly',
+      '2026-12-10',
+    ],
+    ['Trail pass', 'Entertainment', null, 8900, 'annual', '2026-08-20'],
   ].map(([name, category, store, amount, cadence, anchor], i) => ({
     id: `pe_demo0${i}`,
     name,
@@ -258,6 +281,15 @@ save(
     overviewView(book, { month, owners }),
   ),
 )
+/** Overview with one person's filter on. */
+save(
+  'people.json',
+  ['Sam', 'Riley'].flatMap((person) =>
+    monthRange('2026-12', 6).map((month) =>
+      overviewView(book, { month, owners, lens: { people: [person] } }),
+    ),
+  ),
+)
 save(
   'purchases.json',
   purchasesView(book, {
@@ -268,6 +300,11 @@ save(
 save('sort.json', sortView(book))
 save('rules.json', rulesView(book))
 save('plan.json', planView(book))
+/** The Plan against one person's typical months. */
+save(
+  'plan-people.json',
+  ['Sam', 'Riley'].map((person) => ({ person, plan: planView(book, person) })),
+)
 save('accounts.json', accountsView(book, moneyIn, owners))
 const months = monthRange('2026-12', 6)
 save('spending.json', [
@@ -278,6 +315,19 @@ save('spending.json', [
     spendingView(book, { lens: {}, period: 'month', month }),
   ),
 ])
+/** The last three months with one filter on: each Category, Account and person. */
+const only: Array<Lens> = [
+  ...Object.keys(T).map((c) => ({ categories: [c] })),
+  ...ACCOUNTS.map((a) => ({ accounts: [a] })),
+  ...['Sam', 'Riley'].map((p) => ({ people: [p] })),
+]
+save(
+  'spending-only.json',
+  only.map((lens) => ({
+    lens,
+    view: spendingView(book, { lens, period: '3' }),
+  })),
+)
 save(
   'stores.json',
   planView(book).categories.map((c) => categoryView(book, c.name)),

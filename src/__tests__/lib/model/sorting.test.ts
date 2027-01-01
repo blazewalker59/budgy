@@ -3,7 +3,7 @@ import { ledger, txn } from '@test/factories'
 import { indexLedger } from '@/lib/model/ledger'
 import { unsortedShare, unsortedStores } from '@/lib/model/sorting'
 
-describe('Spending to sort', () => {
+describe('Spending to categorize', () => {
   it('lists Uncategorized Stores, the most spent first, any case as one', () => {
     const ix = indexLedger(
       ledger({

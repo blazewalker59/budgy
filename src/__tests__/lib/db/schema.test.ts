@@ -15,6 +15,8 @@ const NOT_HOUSEHOLD_DATA = new Set([
   'verification',
   'rate_limit',
   'households',
+  // A person's phones; their Household is looked up each time (docs/adr/0017).
+  'device_tokens',
   // The demo sandbox's own bookkeeping (docs/adr/0015): who is a Demo
   // persona, which admin session acts as one, and what admins did. A
   // persona's Household is an ordinary (demo-flagged) Household.

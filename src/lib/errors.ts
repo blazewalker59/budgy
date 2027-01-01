@@ -18,6 +18,20 @@ export class UserError extends Error {
   }
 }
 
+/**
+ * Not saved: what's there now isn't what this person was looking at when they
+ * changed it, because someone else changed it first. `now` is what's there.
+ */
+export class ChangedError extends UserError {
+  constructor(
+    message: string,
+    readonly now: string | number | null,
+  ) {
+    super(message)
+    this.name = 'ChangedError'
+  }
+}
+
 export function isUserError(error: unknown): error is Error {
   return (
     error instanceof Error &&

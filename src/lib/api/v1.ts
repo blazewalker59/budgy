@@ -1,0 +1,660 @@
+/**
+ * `/api/v1`: what the iPhone app reads and changes (docs/adr/0017).
+ *
+ * Reads answer with finished views, worked out by the model code the web's
+ * screens use. Changes go through the same functions as the web's, say what
+ * the person saw (`was`), and answer with the Household's new totals.
+ *
+ * Every read has an ETag made of the Household's change number and its day,
+ * so a phone that has the newest gets an empty 304.
+ */
+
+import { eq } from 'drizzle-orm'
+import { z } from 'zod'
+import { accountsView } from './accountsView'
+import { householdView, zonesView } from './householdView'
+import { planView } from './planView'
+import { deviceBearer, findDevice, revokeDevice } from './devices'
+import {
+  overviewView,
+  purchaseRow,
+  purchasesView,
+  rulesView,
+  sortView,
+} from './views'
+import type { Device } from './devices'
+import type { CloudflareEnv, Database } from '@/lib/db'
+import type { HouseholdDatabase } from '@/lib/households/scope'
+import type { Household } from '@/lib/households/service'
+import type { Book } from '@/lib/model/book'
+import { dbFromD1 } from '@/lib/db'
+import { householdRevs } from '@/lib/db/schema'
+import { ChangedError, errorCode, isUserError } from '@/lib/errors'
+import { MAX_PEOPLE, MAX_PERSON } from '@/lib/households/basics'
+import { canSignIn, canUseHousehold } from '@/lib/households/admission'
+import {
+  findMemberHousehold,
+  requireHousehold,
+} from '@/lib/households/membership'
+import {
+  dismissSuggestion,
+  loadLedger,
+  moveTransaction,
+  noteTransaction,
+} from '@/lib/ledger/queries'
+import {
+  deleteCategory,
+  hideCategory,
+  renameCategory,
+} from '@/lib/ledger/categories'
+import {
+  fileMoneyInSeen,
+  removeAccount,
+  removePaySchedule,
+  removePlannedExpense,
+  saveAccountSeen,
+  saveBalanceSeen,
+  saveBaselineSeen,
+  saveCategoryKind,
+  saveHouseholdSeen,
+  saveLabelSeen,
+  savePaySchedule,
+} from '@/lib/ledger/checked'
+import { deleteLabel } from '@/lib/ledger/labels'
+import { savePlannedExpense } from '@/lib/ledger/plans'
+import { saveTarget } from '@/lib/ledger/targets'
+import { payInput } from '@/lib/model/pay'
+import { restoreMoves, saveStoreRule } from '@/lib/ledger/storeRules'
+import { listMoneyIn } from '@/lib/moneyIn/service'
+import { MAX_BALANCE_CENTS, accountInput } from '@/lib/model/accounts'
+import { labelInput, labelName } from '@/lib/model/labels'
+import { MONEY_IN_USES } from '@/lib/model/moneyIn'
+import { buildBook } from '@/lib/model/book'
+import { today } from '@/lib/model/dates'
+import { ANY_SOURCE, everyTxn } from '@/lib/model/ledger'
+import { suggestionKey } from '@/lib/model/rules'
+import { suggester } from '@/lib/model/suggest'
+import { readLens } from '@/lib/model/lens'
+import { overRateLimit } from '@/lib/rateLimit'
+import { BodyTooLarge, readLimited } from '@/lib/updates/http'
+
+export const API_PREFIX = '/api/v1/'
+/** Changes when a view's shape does, so no phone keeps an old one. */
+const VIEWS = 1
+const MAX_BODY_BYTES = 256 * 1024
+
+class Refusal extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly extra: Record<string, unknown> = {},
+  ) {
+    super(message)
+  }
+}
+
+export async function serveApiV1(
+  request: Request,
+  env: CloudflareEnv,
+): Promise<Response> {
+  try {
+    return await answer(request, env)
+  } catch (error) {
+    if (error instanceof Refusal)
+      return json(error.status, {
+        error: { code: error.code, message: error.message, ...error.extra },
+      })
+    if (error instanceof ChangedError)
+      return json(409, {
+        error: { code: 'changed', message: error.message, now: error.now },
+      })
+    if (isUserError(error))
+      return json(400, { error: { code: 'refused', message: error.message } })
+    // The kind only: a query failure's message repeats its bound values.
+    console.error('api v1 failed:', errorCode(error))
+    return json(500, {
+      error: { code: 'internal', message: 'Something went wrong. Try again.' },
+    })
+  }
+}
+
+function json(status: number, data: unknown, etag?: string): Response {
+  return Response.json(data, {
+    status,
+    headers: {
+      'cache-control': 'private, no-store',
+      ...(etag ? { etag } : {}),
+      ...(status === 401 ? { 'www-authenticate': 'Bearer realm="budgy"' } : {}),
+    },
+  })
+}
+
+interface Caller {
+  device: Device
+  household: Household | null
+}
+
+/** The same checks a browser's session gets (src/lib/auth/session.ts). */
+async function signedInPhone(
+  db: Database,
+  env: CloudflareEnv,
+  token: string | null,
+): Promise<Caller> {
+  const device = token ? await findDevice(db, token) : null
+  if (!device) throw new Refusal(401, 'signed_out', 'Sign in to Budgy.')
+  const { memberEmail } = device
+  const household = await findMemberHousehold(db, device.memberId)
+  if (
+    !(await canSignIn(db, memberEmail, env.ALLOWED_EMAILS)) ||
+    (household &&
+      !(await canUseHousehold(
+        db,
+        memberEmail,
+        household.id,
+        env.ALLOWED_EMAILS,
+      )))
+  )
+    throw new Refusal(403, 'not_allowed', 'This account can’t use Budgy.')
+  return { device, household }
+}
+
+async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
+  const url = new URL(request.url)
+  const origin = request.headers.get('origin')
+  if (origin && origin !== url.origin)
+    throw new Refusal(403, 'forbidden', 'Not from here.')
+  const token = deviceBearer(request)
+  if (await overRateLimit(env.PHONE_RATE_LIMITER, request, token))
+    throw new Refusal(429, 'busy', 'Too many requests. Try again in a minute.')
+  const db = dbFromD1(env.DB)
+  const { device, household } = await signedInPhone(db, env, token)
+
+  const route = `${request.method} ${url.pathname.slice(API_PREFIX.length)}`
+  if (route === 'GET me')
+    return json(200, {
+      name: device.memberName,
+      email: device.memberEmail,
+      household: household && { id: household.id, name: household.name },
+    })
+  if (route === 'DELETE me/device') {
+    await revokeDevice(db, device.memberId, device.id)
+    return json(200, {})
+  }
+  if (!household)
+    throw new Refusal(403, 'no_household', 'You’re not in a Household yet.')
+  const scope = await requireHousehold(db, device.memberId, household.id)
+
+  // Who's in it isn't the Ledger's, so the change number says nothing of it.
+  if (route === 'GET household')
+    return json(200, await householdView(db, scope, device))
+  if (route === 'GET household/zones') return json(200, zonesView())
+  if (route === 'POST phones/sign-out') {
+    const { id } = check(
+      z.object({ id: z.string().min(1).max(64) }),
+      await body(request),
+    )
+    await revokeDevice(db, device.memberId, id)
+    return json(200, await householdView(db, scope, device))
+  }
+
+  const read = READS[route]
+  if (read) {
+    const day = today(household.timeZone)
+    // Before the Ledger is read: a change in between is asked for again.
+    const etag = await currentTag(scope, day)
+    if (request.headers.get('if-none-match') === etag)
+      return new Response(null, {
+        status: 304,
+        headers: { etag, 'cache-control': 'private, no-store' },
+      })
+    const load = async () => buildBook(await loadLedger(scope), day)
+    return json(200, await read(load, url.searchParams, household, scope), etag)
+  }
+
+  const change = CHANGES[route]
+  if (!change) throw new Refusal(404, 'not_found', 'There’s nothing here.')
+  const { extra, about } = await change(
+    scope,
+    await body(request),
+    device.memberEmail,
+  )
+  // The change may have been to the Household's own day or people.
+  const now = (await findMemberHousehold(db, device.memberId)) ?? household
+  const day = today(now.timeZone)
+  const etag = await currentTag(scope, day)
+  const book = buildBook(await loadLedger(scope), day)
+  return json(
+    200,
+    {
+      ...after(book, now, about),
+      ...('accounts' in about && {
+        accounts: accountsView(book, await listMoneyIn(scope), now.owners),
+      }),
+      ...extra,
+      tag: etag,
+    },
+    etag,
+  )
+}
+
+async function currentTag(scope: HouseholdDatabase, day: string) {
+  const row = await scope
+    .select({ rev: householdRevs.rev })
+    .from(householdRevs)
+    .where(eq(householdRevs.householdId, scope.householdId))
+    .get()
+  return `"${VIEWS}.${row?.rev ?? 0}.${day}"`
+}
+
+// ─── Reads ───────────────────────────────────────────────────────────────
+
+type Read = (
+  book: () => Promise<Book>,
+  query: URLSearchParams,
+  household: Household,
+  scope: HouseholdDatabase,
+) => Promise<unknown>
+
+const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+
+const READS: Partial<Record<string, Read>> = {
+  /** Is there anything new? An open phone asks every few seconds. */
+  'GET changes': () => Promise.resolve({}),
+
+  'GET overview': async (book, query, { owners }) => {
+    const month = query.get('month') ?? undefined
+    if (month !== undefined) check(MONTH, month)
+    return overviewView(await book(), { month, owners })
+  },
+
+  'GET sort': async (book) => sortView(await book()),
+
+  'GET rules': async (book) => rulesView(await book()),
+
+  'GET plan': async (book) => planView(await book()),
+
+  'GET accounts': async (book, _, { owners }, scope) =>
+    accountsView(await book(), await listMoneyIn(scope), owners),
+
+  /** `lens` is a Lens as JSON; `after` the last purchase the phone has. */
+  'GET purchases': async (book, query) => {
+    let lens: unknown = {}
+    try {
+      lens = JSON.parse(query.get('lens') ?? '{}')
+    } catch {
+      throw new Refusal(400, 'bad_request', 'That filter can’t be read.')
+    }
+    return purchasesView(await book(), {
+      lens: readLens(check(z.record(z.string(), z.unknown()), lens)),
+      after: query.get('after') ?? undefined,
+      limit: check(
+        z.coerce.number().int().min(1).max(1000),
+        query.get('limit') ?? 200,
+      ),
+    })
+  },
+}
+
+// ─── Changes ─────────────────────────────────────────────────────────────
+
+/** Which purchases to send back as they are now. */
+type About =
+  | { id: string }
+  | { store: string; rules?: boolean }
+  /** What Plan shows; `all` when purchases may have moved too. */
+  | { plan: 'some' | 'all' }
+  /** What Accounts shows, and the same. */
+  | { accounts: 'some' | 'all' }
+type Change = (
+  scope: HouseholdDatabase,
+  sent: unknown,
+  by: string,
+) => Promise<{ about: About; extra?: Record<string, unknown> }>
+
+const ID = z.string().min(1).max(16)
+const NAME = z.string().trim().min(1).max(60)
+const STORE = z.string().min(1).max(80)
+
+const moveInput = z.object({
+  id: ID,
+  category: NAME.nullable(),
+  was: NAME.nullable(),
+})
+const noteInput = z.object({
+  id: ID,
+  note: z.string().trim().max(200).nullable(),
+  was: z.string().nullable(),
+})
+/** Undoing a rule: the Moves it cleared, and where they were. */
+const restoreInput = z.object({
+  ids: z.array(ID).max(5000),
+  category: NAME,
+})
+const alwaysInput = z.object({
+  store: STORE,
+  category: NAME.nullable(),
+  was: NAME.nullable(),
+  restore: restoreInput.optional(),
+})
+
+const ruleInput = z.object({
+  store: STORE,
+  /** The import Category it's only for; null for every purchase. */
+  source: NAME.nullable(),
+  /** Null removes the rule. */
+  category: NAME.nullable(),
+  /** Left out, a change keeps the rule's Tag and a removal takes it too. */
+  tag: z.enum(['need', 'nice', 'fluff']).nullable().optional(),
+  was: NAME.nullable(),
+  /** As for "Always". */
+  restore: restoreInput.optional(),
+})
+const dismissInput = z.object({ store: STORE, category: NAME })
+
+const CENTS = z.number().int().min(0).max(100_000_000)
+const targetInput = z.object({
+  category: NAME,
+  startsMonth: MONTH,
+  /** Null removes the Target that starts that month. */
+  amount: CENTS.nullable(),
+  was: CENTS.nullable(),
+})
+const kindInput = z.object({
+  tag: z.enum(['need', 'nice', 'fluff']),
+  group: z.enum(['everyday', 'housing']),
+})
+const categoryInput = kindInput.extend({
+  name: NAME,
+  was: kindInput.nullable(),
+})
+const planInput = z.object({
+  id: z.string().regex(/^pe_[a-z0-9]{6,24}$/),
+  name: NAME,
+  category: NAME,
+  store: STORE.nullable(),
+  amount: CENTS.min(1),
+  cadence: z.enum(['once', 'monthly', 'quarterly', 'semiannual', 'annual']),
+  anchor: z.iso.date(),
+  active: z.boolean(),
+})
+
+const accountFields = accountInput.omit({ name: true }).extend({
+  securedBy: NAME.nullable(),
+  label: labelName.nullable(),
+  displayName: NAME.nullable(),
+})
+const BALANCE = z
+  .number()
+  .int()
+  .min(-MAX_BALANCE_CENTS)
+  .max(MAX_BALANCE_CENTS)
+  .nullable()
+const balanceInput = z.object({
+  date: z.iso.date(),
+  /** Null: none that day. */
+  amount: BALANCE,
+  was: BALANCE,
+})
+const filingInput = z.object({
+  use: z.enum(MONEY_IN_USES),
+  category: NAME.nullable(),
+  offset: CENTS.min(1).nullable(),
+  note: z.string().trim().max(200).nullable(),
+})
+
+const setupInput = z.object({
+  name: NAME,
+  timeZone: z.string().min(1).max(64),
+  people: z.array(z.string().max(MAX_PERSON)).max(MAX_PEOPLE),
+})
+
+const CHANGES: Partial<Record<string, Change>> = {
+  'POST purchases/move': async (scope, sent) => {
+    const { id, category, was } = check(moveInput, sent)
+    await moveTransaction(scope, id, category, was)
+    return { about: { id } }
+  },
+
+  'POST purchases/note': async (scope, sent) => {
+    const { id, note, was } = check(noteInput, sent)
+    await noteTransaction(scope, id, note, was)
+    return { about: { id } }
+  },
+
+  /** Everything from a Store goes to a Category: a store-wide Store Rule. */
+  'POST stores/always': async (scope, sent) => {
+    const { store, category, was, restore } = check(alwaysInput, sent)
+    const undo = await saveStoreRule(
+      scope,
+      { sourceCategory: ANY_SOURCE, store, category },
+      was,
+    )
+    if (restore) await restoreMoves(scope, restore.ids, restore.category)
+    return { about: { store }, extra: { undo } }
+  },
+
+  /** Add, change or remove a Store Rule. A change keeps its Tag. */
+  'POST rules/save': async (scope, sent) => {
+    const { store, source, category, was, restore, ...rest } = check(
+      ruleInput,
+      sent,
+    )
+    const tag = rest.tag === undefined && category === null ? null : rest.tag
+    const undo = await saveStoreRule(
+      scope,
+      {
+        sourceCategory: source ?? ANY_SOURCE,
+        store,
+        category,
+        tag,
+      },
+      was,
+    )
+    if (restore) await restoreMoves(scope, restore.ids, restore.category)
+    return { about: { store, rules: true }, extra: { undo } }
+  },
+
+  /** Don't suggest this rule again, to anyone in the Household. */
+  'POST rules/dismiss': async (scope, sent) => {
+    const { store, category } = check(dismissInput, sent)
+    await dismissSuggestion(scope, suggestionKey(store, category))
+    return { about: { store, rules: true } }
+  },
+
+  /** A Category's Target from a month on, until a later one. */
+  'POST targets/save': async (scope, sent) => {
+    const { was, ...target } = check(targetInput, sent)
+    await saveTarget(scope, target, was)
+    return { about: { plan: 'some' } }
+  },
+
+  'POST categories/save': async (scope, sent) => {
+    const { was, ...category } = check(categoryInput, sent)
+    await saveCategoryKind(scope, category, was)
+    return { about: { plan: 'some' } }
+  },
+  /** Everywhere it's named. */
+  'POST categories/rename': async (scope, sent) => {
+    const { from, to } = check(z.object({ from: NAME, to: NAME }), sent)
+    await renameCategory(scope, from, to)
+    return { about: { plan: 'all' } }
+  },
+  'POST categories/hide': async (scope, sent) => {
+    const { name, hidden } = check(
+      z.object({ name: NAME, hidden: z.boolean() }),
+      sent,
+    )
+    await hideCategory(scope, name, hidden)
+    return { about: { plan: 'some' } }
+  },
+  /** Only one nothing names. */
+  'POST categories/delete': async (scope, sent) => {
+    const { name } = check(z.object({ name: NAME }), sent)
+    await deleteCategory(scope, name)
+    return { about: { plan: 'some' } }
+  },
+
+  'POST bills/save': async (scope, sent) => {
+    const { was, ...plan } = check(
+      planInput.extend({ was: planInput.nullable() }),
+      sent,
+    )
+    await savePlannedExpense(scope, plan, was)
+    return { about: { plan: 'all' } }
+  },
+  'POST bills/delete': async (scope, sent) => {
+    const { was } = check(z.object({ was: planInput }), sent)
+    await removePlannedExpense(scope, was)
+    return { about: { plan: 'all' } }
+  },
+
+  'POST pay/save': async (scope, sent) => {
+    const { pay, was } = check(
+      z.object({ pay: payInput, was: payInput.nullable() }),
+      sent,
+    )
+    await savePaySchedule(scope, pay, was)
+    return { about: { plan: 'some' } }
+  },
+  'POST pay/delete': async (scope, sent) => {
+    const { was } = check(z.object({ was: payInput }), sent)
+    await removePaySchedule(scope, was)
+    return { about: { plan: 'some' } }
+  },
+
+  /** With `balance`, that day's too: a new one's first, a closed one's last. */
+  'POST accounts/save': async (scope, sent, by) => {
+    const { name, account, was, balance } = check(
+      z.object({
+        name: NAME,
+        account: accountFields,
+        was: accountFields.nullable(),
+        balance: balanceInput.optional(),
+      }),
+      sent,
+    )
+    await saveAccountSeen(scope, name, account, was)
+    if (balance)
+      await saveBalanceSeen(
+        scope,
+        { account: name, ...balance },
+        balance.was,
+        by,
+      )
+    return {
+      about: { accounts: was?.owner === account.owner ? 'some' : 'all' },
+    }
+  },
+  /** Only one without purchases. */
+  'POST accounts/delete': async (scope, sent) => {
+    const { name, was } = check(z.object({ name: NAME, was: BALANCE }), sent)
+    await removeAccount(scope, name, was)
+    return { about: { accounts: 'some' } }
+  },
+  'POST balances/save': async (scope, sent, by) => {
+    const { was, ...balance } = check(
+      balanceInput.extend({ account: NAME }),
+      sent,
+    )
+    await saveBalanceSeen(scope, balance, was, by)
+    return { about: { accounts: 'some' } }
+  },
+  'POST labels/save': async (scope, sent) => {
+    const { label, was, accounts } = check(
+      z.object({
+        label: labelInput,
+        was: labelInput.nullable(),
+        accounts: z
+          .array(z.object({ name: NAME, displayName: NAME.nullable() }))
+          .max(40)
+          .default([]),
+      }),
+      sent,
+    )
+    await saveLabelSeen(scope, label, was, accounts)
+    return { about: { accounts: 'some' } }
+  },
+  'POST labels/delete': async (scope, sent) => {
+    const { name } = check(z.object({ name: labelName }), sent)
+    await deleteLabel(scope, name)
+    return { about: { accounts: 'some' } }
+  },
+  /** The day net worth is counted from; null for the one worked out. */
+  'POST worth/start': async (scope, sent) => {
+    const day = z.iso.date().nullable()
+    const { date, was } = check(z.object({ date: day, was: day }), sent)
+    const { baseline } = await loadLedger(scope)
+    await saveBaselineSeen(scope, date, baseline, was)
+    return { about: { accounts: 'some' } }
+  },
+  /** Its name, its day, and whom Accounts can be filed to. */
+  'POST household/save': async (scope, sent) => {
+    const { setup, was } = check(
+      z.object({ setup: setupInput, was: setupInput }),
+      sent,
+    )
+    await saveHouseholdSeen(scope, setup, was)
+    return { about: { accounts: 'all' } }
+  },
+  /** An offset is a purchase of its own, so those may differ now. */
+  'POST money-in/save': async (scope, sent, by) => {
+    const { id, filing, was } = check(
+      z.object({ id: ID, filing: filingInput, was: filingInput }),
+      sent,
+    )
+    await fileMoneyInSeen(scope, id, filing, was, by)
+    return { about: { accounts: 'all' } }
+  },
+}
+
+/** What a change alters on screen: the totals, what's to sort, the rows. */
+function after(book: Book, { owners }: Household, about: About) {
+  const suggest = suggester(book.ix, book.today)
+  const now = book.today.slice(0, 7)
+  if ('plan' in about || 'accounts' in about)
+    return {
+      overviews: [overviewView(book, { month: now, owners })],
+      sort: sortView(book),
+      purchases: [],
+      plan: planView(book),
+      /** Purchases may read differently now: read them again. */
+      reread: ('plan' in about ? about.plan : about.accounts) === 'all',
+    }
+  const store = 'store' in about ? about.store.toLowerCase() : null
+  const rows = everyTxn(book.ix).filter((t) =>
+    'id' in about ? t.id === about.id : t.store.toLowerCase() === store,
+  )
+  // This month's, and for one purchase the month it's in.
+  const months = new Set(
+    'id' in about ? [now, ...rows.map((t) => t.month)] : [now],
+  )
+  return {
+    overviews: [...months].map((month) =>
+      overviewView(book, { month, owners }),
+    ),
+    sort: sortView(book),
+    purchases: rows.map((t) => purchaseRow(book, t, suggest)),
+    ...('rules' in about && about.rules && { rules: rulesView(book) }),
+  }
+}
+
+function check<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value)
+  if (!parsed.success)
+    throw new Refusal(400, 'bad_request', 'That can’t be read.')
+  return parsed.data
+}
+
+async function body(request: Request): Promise<unknown> {
+  const type = request.headers.get('content-type')?.split(';')[0]?.trim()
+  if (type?.toLowerCase() !== 'application/json')
+    throw new Refusal(415, 'bad_request', 'Send application/json')
+  try {
+    return JSON.parse(await readLimited(request.body, MAX_BODY_BYTES))
+  } catch (error) {
+    if (error instanceof BodyTooLarge)
+      throw new Refusal(413, 'bad_request', 'That’s too large.')
+    throw new Refusal(400, 'bad_request', 'That can’t be read.')
+  }
+}

@@ -557,6 +557,40 @@ export const apiTokens = sqliteTable(
 )
 
 /**
+ * An iPhone someone is signed in on (docs/adr/0017). It names a person, not
+ * a Household: admission and membership are looked up on every request, as a
+ * browser session's are. Only the token's SHA-256 hash is kept.
+ */
+export const deviceTokens = sqliteTable(
+  'device_tokens',
+  {
+    /** The sign-in's own id, so one sign-in makes one token. */
+    id: text('id').primaryKey(),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    createdAt: text('created_at').notNull(),
+    lastUsedAt: text('last_used_at').notNull(),
+    revokedAt: text('revoked_at'),
+  },
+  (t) => [index('device_tokens_member_idx').on(t.memberId)],
+)
+
+/**
+ * How many times a Household's Ledger has changed: what an open phone asks
+ * for, so it reads the Ledger again only when there's something new. Kept by
+ * triggers (drizzle/0026), so no writer can forget it.
+ */
+export const householdRevs = sqliteTable('household_revs', {
+  householdId: text('household_id')
+    .primaryKey()
+    .references(() => households.id, { onDelete: 'cascade' }),
+  rev: integer('rev').notNull().default(0),
+})
+
+/**
  * A Shortcut's write-only CSV capability: one Household, one Account, one
  * export format. Like API tokens, only the SHA-256 hash is kept.
  */

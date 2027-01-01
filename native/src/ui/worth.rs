@@ -86,7 +86,7 @@ pub fn view(s: &State, f: Frame) -> El {
             .flex_wrap()
             .items_baseline()
             .child(total("made-of", dollars(shown, false), if shown < 0 { t.over } else { t.ink }, f))
-            .children(since.as_ref().map(|d| text(match on { Some(i) => day(&a.time.dates[i], &a.today), None => format!("since {d}") }).font(SMALL).color(t.muted).wrap())),
+            .children(on.map(|i| text(day(&a.time.dates[i], &a.today)).font(SMALL).color(t.muted).wrap())),
     );
     let strand: Vec<(&[i64], Color)> = all.iter().filter(|x| x.values.len() == n && n > 1).map(|x| (x.values.as_slice(), x.ink)).collect();
     if !strand.is_empty() && sum.len() == n {
@@ -100,7 +100,9 @@ pub fn view(s: &State, f: Frame) -> El {
         let sides = [(0, "Net worth", t.accent), (1, "Have", t.accent), (2, "Owe", t.over)];
         c = c.child(choose("made-side", &sides, s.side, |s, x, _| (s.side, s.held) = (x, None), f).my(-8.0));
     }
-    c = c.child(above(rows(list, f), f));
+    // What the changes are counted from, over their column.
+    let from = since.map(|d| row().w_full().justify_end().pb(4.0).child(text(format!("Since {d}")).font(FINE).color(t.muted)));
+    c = c.child(col().w_full().children(from).child(above(rows(list, f), f)));
     page("worth-page", name, None, row(), c, f)
 }
 

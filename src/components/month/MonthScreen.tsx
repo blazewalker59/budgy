@@ -13,6 +13,7 @@ import type { Lens, LensFilter } from '@/lib/model/lens'
 import type { OverviewSearch } from '@/lib/ledger/search'
 import type { Gap } from '@/lib/model/coverage'
 import type { MonthBills, MonthPay } from '@/lib/model/bills'
+import type { Unpaid } from '@/lib/model/unpaid'
 import { useBook } from '@/lib/ledger/book'
 import { useLens } from '@/lib/ledger/useLens'
 import { indexLedger } from '@/lib/model/ledger'
@@ -21,11 +22,13 @@ import { monthView, upcoming } from '@/lib/model/month'
 import { coverageGaps } from '@/lib/model/coverage'
 import { monthBills, monthPay } from '@/lib/model/bills'
 import { addDays, dayLabel, monthLabel } from '@/lib/model/dates'
+import { dueKey, unpaidNow } from '@/lib/model/unpaid'
 import { dollars } from '@/lib/model/money'
 import { TAG_LABELS } from '@/lib/model/types'
 import { TAG_BG } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Bar } from '@/components/shared/Bar'
+import { BillMark } from '@/components/shared/BillMark'
 import { MonthPicker } from '@/components/shared/Pickers'
 import { LensBar } from '@/components/lens/LensBar'
 import { Section, Stat } from '@/components/shared/Layout'
@@ -82,6 +85,18 @@ export function MonthScreen({
   const soon = useMemo(
     () => upcoming(book.occurrences, book.today, addDays(book.today, 60)),
     [book],
+  )
+  const open = useMemo(() => unpaidNow(book), [book])
+  // The month's bills are known by name and date.
+  const marks = useMemo(
+    () =>
+      new Map(
+        book.occurrences.flatMap((o) => {
+          const why = open.get(dueKey(o))
+          return why ? [[`${o.plan.name}|${o.due}`, why] as const] : []
+        }),
+      ),
+    [book, open],
   )
   const isCurrent = month === thisMonth
   const bills = useMemo(
@@ -141,6 +156,7 @@ export function MonthScreen({
           view={view}
           isCurrent={isCurrent}
           bills={bills}
+          marks={marks}
           pay={pay}
           label={
             person
@@ -175,7 +191,7 @@ export function MonthScreen({
           </div>
           <div className="space-y-3">
             {isCurrent && !filtered && soon.length > 0 && (
-              <ComingUp items={soon} today={book.today} />
+              <ComingUp items={soon} today={book.today} open={open} />
             )}
             <Stores
               stores={view.stores}
@@ -204,12 +220,15 @@ function Headline({
   isCurrent,
   label,
   bills,
+  marks,
   pay,
 }: {
   view: MonthView
   isCurrent: boolean
   label: string
   bills: MonthBills
+  /** Why those gone by are unpaid, by name and date. */
+  marks: Map<string, Unpaid>
   pay: MonthPay | null
 }) {
   const t = view.totals
@@ -244,7 +263,7 @@ function Headline({
             </p>
           )}
         </Stat>
-        <Bills bills={bills} />
+        <Bills bills={bills} marks={marks} />
       </div>
       {pay && pay.amount > 0 && (
         <TakeHomeLine
@@ -262,7 +281,13 @@ function Headline({
  * Housing and Planned Expenses for the month: what's paid, and what's
  * still coming (a bill due, or Housing that usually posts by about then).
  */
-function Bills({ bills }: { bills: MonthBills }) {
+function Bills({
+  bills,
+  marks,
+}: {
+  bills: MonthBills
+  marks: Map<string, Unpaid>
+}) {
   const [all, setAll] = useState(false)
   const coming = bills.expected - bills.paid
   const shown = all ? bills.lines : bills.lines.slice(0, 6)
@@ -310,7 +335,12 @@ function Bills({ bills }: { bills: MonthBills }) {
               )}
               <span className="truncate">
                 {b.name}
-                {b.status === 'due' && b.date && ` · ${dayLabel(b.date)}`}
+                {b.status === 'due' && b.date && (
+                  <>
+                    {` · ${dayLabel(b.date)} `}
+                    <BillMark unpaid={marks.get(`${b.name}|${b.date}`)} />
+                  </>
+                )}
                 {b.status === 'usual' &&
                   b.date &&
                   `, usually ~${dayLabel(b.date)}`}

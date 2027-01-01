@@ -7,7 +7,7 @@
 import { Suspense, lazy } from 'react'
 import type { ComponentProps, ComponentType } from 'react'
 import type { CategoryTrend as CategoryTrendType } from './CategoryTrend'
-import type { ForecastChart as ForecastChartType } from './ForecastChart'
+import type { BillsChart as BillsChartType } from './BillsChart'
 import type { IncomeChart as IncomeChartType } from './IncomeChart'
 import type { IncomeMonths as IncomeMonthsType } from './IncomeMonths'
 import type { MixChart as MixChartType } from './MixChart'
@@ -64,9 +64,10 @@ export const TrendSpark = lazyChart<ComponentProps<typeof TrendSparkType>>(
 export const CategoryTrend = lazyChart<
   ComponentProps<typeof CategoryTrendType>
 >(() => import('./CategoryTrend').then((m) => m.CategoryTrend), 230)
-export const ForecastChart = lazyChart<
-  ComponentProps<typeof ForecastChartType>
->(() => import('./ForecastChart').then((m) => m.ForecastChart), 210)
+export const BillsChart = lazyChart<ComponentProps<typeof BillsChartType>>(
+  () => import('./BillsChart').then((m) => m.BillsChart),
+  250,
+)
 
 export const PlanChart = lazyChart<ComponentProps<typeof PlanChartType>>(
   () => import('./PlanChart').then((m) => m.PlanChart),

@@ -2,13 +2,13 @@
 
 use rune::{Color, Drag, El, EnterKeyHint, Phase, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el, row, text, text_input};
 
-use super::theme::*;
+use super::theme::{motion, shape, *};
 use super::{Frame, TOUCH, tiles};
 use crate::demo::UNSORTED;
 use crate::model::{day_title, dollars};
 use crate::state::State;
 
-const SLIDE: Spring = Spring::new(0.36, 0.0);
+const SLIDE: Spring = motion::SHEET_IN;
 
 /// The dimmed screen behind, and the sheet itself.
 pub fn view(s: &State, f: Frame) -> Vec<El> {
@@ -86,7 +86,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .h(TOUCH)
         .px(14.0)
         .py(12.0)
-        .radius(14.0)
+        .radius(shape::SEARCH)
         .fill(t.sunken)
         .on_edit(|s: &mut State| match &mut s.sheet {
             Some(sheet) => &mut sheet.note,
@@ -113,7 +113,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .label(p.store.clone())
         .modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_sheet(tx))
         .pb(if f.keyboard > f.bottom { f.keyboard + 20.0 } else { f.bottom + 12.0 })
-        .corners([28.0, 28.0, 0.0, 0.0])
+        .corners([shape::SHEET, shape::SHEET, 0.0, 0.0])
         .fill(t.surface)
         .child(grab)
         .child(body)
@@ -138,7 +138,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         })
         .claims_drag_axis(false)
         .transition(Transition::offset(0.0, 480.0))
-        .transition_motion(SLIDE, Spring::new(0.26, 0.0));
+        .transition_motion(SLIDE, motion::SHEET_OUT);
     let scrim = el()
         .key("sheet-scrim")
         .absolute(0.0, 0.0)

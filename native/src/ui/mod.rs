@@ -7,6 +7,7 @@ pub mod icons;
 pub mod chart;
 pub mod forms;
 pub mod overview;
+pub mod parts;
 pub mod plan;
 pub mod rules;
 pub mod sheet;
@@ -14,13 +15,13 @@ pub mod spending;
 pub mod theme;
 pub mod tiles;
 
-use rune::{Color, Cx, El, KeyboardDismissMode, ScrollSpec, Spring, Transition, Tx, col, el, icon, row, text};
+use rune::{Color, Cx, El, KeyboardDismissMode, ScrollSpec, Transition, Tx, col, el, icon, row, text};
 
 use rune_kit_core::shell::{NavigationPage, NavigationStack};
 use rune_kit_core::{Kit, RollingText};
 
 use crate::state::{Filed, Page, State, Tab};
-use theme::*;
+use theme::{motion, shape, *};
 
 /// The smallest thing a finger is asked to hit.
 pub const TOUCH: f32 = 44.0;
@@ -72,7 +73,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .label("Budgy")
         .pad_bottom_safe_area(false)
         .reduced_motion(f.still)
-        .motion(Spring::new(0.38, 0.0))
+        .motion(motion::PAGE)
         .page(move |p| {
             let (key, page) = match (p, s.tab) {
                 (Page::Rules, _) => ("rules", rules::view(s, f)),
@@ -103,7 +104,7 @@ pub fn always(d: &Filed, ink: Color, done: Color) -> El {
     r.role("button")
         .label(words.clone())
         .focusable(true)
-        .press_scale(0.98)
+        .press_scale(motion::PRESS_ROW)
         .child(text(words).font(SMALL).color(ink).wrap().w(0.0).grow(1.0).min_w(0.0))
         .on_press(|s: &mut State, tx: &mut Tx| s.always(tx))
 }
@@ -139,12 +140,12 @@ fn asked(s: &State, f: Frame) -> Option<El> {
         .pt(14.0)
         .pb(4.0)
         .gap(2.0)
-        .radius(24.0)
+        .radius(shape::FRONT)
         .fill(t.ink)
         .child(text(words).font(BODY).color(t.background).wrap())
         .child(keys)
         .transition(Transition::offset(0.0, 160.0))
-        .motion(Spring::new(0.34, 0.0));
+        .motion(motion::BAR);
     Some(el().key("asked-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar))
 }
 
@@ -161,12 +162,12 @@ fn done(key: &'static str, words: String, press: fn(&mut State, &mut Tx), f: Fra
         .pr(8.0)
         .py(5.0)
         .center_y()
-        .radius(24.0)
+        .radius(shape::FRONT)
         .fill(t.ink)
         .child(text(words).font(BODY_BOLD).color(t.background).wrap().w(0.0).grow(1.0).min_w(0.0))
         .child(undo.on_press(press))
         .transition(Transition::offset(0.0, 130.0))
-        .motion(Spring::new(0.34, 0.0));
+        .motion(motion::BAR);
     el().key("undo-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar)
 }
 
@@ -183,7 +184,7 @@ pub fn panel(key: &'static str, name: &str, inside: El, f: Frame, close: fn(&mut
         .modal(true, close)
         .pt(26.0)
         .pb(if typing { f.keyboard + 12.0 } else { f.bottom + 12.0 })
-        .corners([28.0, 28.0, 0.0, 0.0])
+        .corners([shape::SHEET, shape::SHEET, 0.0, 0.0])
         .fill(t.surface)
         .child(
             col()
@@ -195,7 +196,7 @@ pub fn panel(key: &'static str, name: &str, inside: El, f: Frame, close: fn(&mut
                 .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag),
         )
         .transition(Transition::offset(0.0, 520.0))
-        .transition_motion(Spring::new(0.36, 0.0), Spring::new(0.26, 0.0));
+        .transition_motion(motion::SHEET_IN, motion::SHEET_OUT);
     let scrim = el()
         .key(format!("{key}-scrim"))
         .absolute(0.0, 0.0)
@@ -233,12 +234,12 @@ fn undo(s: &State, f: Frame) -> Option<El> {
         .pl(18.0)
         .pr(8.0)
         .py(5.0)
-        .radius(24.0)
+        .radius(shape::FRONT)
         .fill(t.ink)
         .child(said)
         .child(always(d, t.background, t.background.alpha(0.75)).border_sides([1.0, 0.0, 0.0, 0.0], t.background.alpha(0.2)))
         .transition(Transition::offset(0.0, 130.0))
-        .motion(Spring::new(0.34, 0.0));
+        .motion(motion::BAR);
     Some(el().key("undo-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar))
 }
 

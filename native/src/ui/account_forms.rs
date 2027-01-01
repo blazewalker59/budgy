@@ -1,11 +1,11 @@
 //! The sheets that change something on Accounts.
 
-use rune::{Color, El, TextEdit, Tx, col, el, icon, row, text};
+use rune::{El, TextEdit, Tx, col, el, icon, row, text};
 
 use super::accounts::{chip, paint};
 use super::forms::{calendar, fact, field, head, money, save};
-use super::plan::{choose, words};
-use super::theme::*;
+use super::parts::{action, choose, danger, main_action};
+use super::theme::{motion, *};
 use super::{Frame, TOUCH, icons, tiles};
 use crate::accounts::{AccountForm, BalanceForm, COLORS, MoneyForm, Part};
 use crate::demo::UNSORTED;
@@ -38,7 +38,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
         Form::Start { date, month } => {
             let mut c = col().key("start").w_full().gap(10.0).child(head("Count net worth from".into(), f)).child(calendar(month, date, &s.today, true, f)).child(save(s, f));
             if s.accounts.as_ref().and_then(|a| a.baseline.as_ref()).is_some_and(|b| !b.auto) {
-                c = c.child(words("start-auto", "Let Budgy choose", t.accent).on_press(|s: &mut State, tx: &mut Tx| s.auto_start(tx)));
+                c = c.child(action("start-auto", "Let Budgy choose", f).on_press(|s: &mut State, tx: &mut Tx| s.auto_start(tx)));
             }
             ("Net worth", c)
         }
@@ -56,7 +56,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
                 .child(field("label-name", "Name", name, "Name", label_of, f))
                 .child(colors(color, pick, f))
                 .child(save(s, f))
-                .child(words("delete-label", "Delete", t.over).on_press(|s: &mut State, tx: &mut Tx| s.delete_label(tx)));
+                .child(danger("delete-label", "Delete", f).on_press(|s: &mut State, tx: &mut Tx| s.delete_label(tx)));
             ("Label", c)
         }
         Form::Sure { account } => (
@@ -68,21 +68,10 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
                 .child(head(format!("Delete {account}?"), f))
                 .child(text("Its balances go with it, and this can't be undone.").font(BODY).color(t.muted).wrap())
                 .child(
-                    row()
-                        .key("sure-delete")
-                        .role("button")
-                        .label("Delete")
-                        .focusable(true)
-                        .w_full()
-                        .h(54.0)
-                        .center()
-                        .radius(27.0)
-                        .fill(t.over)
-                        .press_scale(0.98)
-                        .child(text("Delete").font(BODY_BOLD).color(if t.dark { t.background } else { Color::WHITE }))
+                    main_action("sure-delete", "Delete", true, true, f)
                         .on_press(|s: &mut State, tx: &mut Tx| s.delete_account(tx)),
                 )
-                .child(row().w_full().justify_center().child(words("keep-account", "Keep it", t.accent).on_press(|s: &mut State| s.form = None))),
+                .child(row().w_full().justify_center().child(action("keep-account", "Keep it", f).on_press(|s: &mut State| s.form = None))),
         ),
         _ => return None,
     })
@@ -101,7 +90,7 @@ fn balance(s: &State, b: &BalanceForm, f: Frame) -> El {
     let title = text(s.account(&b.account).map_or(b.account.clone(), |a| a.shown().to_string())).role("heading").font(HEAD).color(t.ink).wrap();
     let c = col().key("balance-form").w_full().gap(14.0).child(title).child(text(what).font(SMALL).color(t.muted)).child(money(&b.amount, what, balance_of, f).key("balance-money"));
     if b.old {
-        return c.child(text(day_year(&b.date, &s.today)).font(BODY_BOLD).color(t.ink)).child(save(s, f)).child(words("delete-balance", "Delete", t.over).on_press(|s: &mut State, tx: &mut Tx| s.delete_balance(tx)));
+        return c.child(text(day_year(&b.date, &s.today)).font(BODY_BOLD).color(t.ink)).child(save(s, f)).child(danger("delete-balance", "Delete", f).on_press(|s: &mut State, tx: &mut Tx| s.delete_balance(tx)));
     }
     let open = |s: &mut State, tx: &mut Tx| {
         tx.blur();
@@ -119,7 +108,7 @@ fn colors(now: &str, pick: impl Fn(&mut State, String) + Copy + 'static, f: Fram
         let (ground, ink) = paint(c, &f.t);
         let on = c == now;
         r = r.child(
-            el().key(format!("color-{c}")).role("radio").label(c).checked(on).focusable(true).size(TOUCH, TOUCH).center().press_scale(0.9).child(
+            el().key(format!("color-{c}")).role("radio").label(c).checked(on).focusable(true).size(TOUCH, TOUCH).center().press_scale(motion::PRESS_ICON).child(
                 el().size(34.0, 34.0).radius(17.0).center().fill(ground).border(if on { 2.5 } else { 0.0 }, ink).child(if on { icon(&icons::CHECK, 16.0).color(ink) } else { el().size(12.0, 12.0).radius(6.0).fill(ink) }),
             )
             .on_press(move |s: &mut State, tx: &mut Tx| {
@@ -159,7 +148,7 @@ fn set(s: &mut State, tx: &mut Tx, f: impl FnOnce(&mut AccountForm)) {
 
 fn account(s: &State, a: &AccountForm, f: Frame) -> El {
     let t = f.t;
-    let back = || words("part-back", "Back", t.accent).on_press(|s: &mut State, tx: &mut Tx| set(s, tx, |_| {}));
+    let back = || action("part-back", "Back", f).on_press(|s: &mut State, tx: &mut Tx| set(s, tx, |_| {}));
     let all = s.accounts.as_ref();
     match a.part {
         Part::Kind => {
@@ -219,7 +208,7 @@ fn account(s: &State, a: &AccountForm, f: Frame) -> El {
                                 .children(on.then(|| icon(&icons::CHECK, 18.0).color(t.accent)))
                                 .on_press(move |s: &mut State| s.choose_label(Some(to.clone()))),
                         )
-                        .child(words(format!("edit-label-{}", l.name), "Edit", t.accent).on_press(move |s: &mut State| s.form = Some(Form::Label { name: TextEdit::new(old.name.clone()), color: old.color.clone(), was: old.clone() }))),
+                        .child(action(format!("edit-label-{}", l.name), "Edit", f).on_press(move |s: &mut State| s.form = Some(Form::Label { name: TextEdit::new(old.name.clone()), color: old.color.clone(), was: old.clone() }))),
                 );
             }
             let pick = |s: &mut State, c: String| {
@@ -229,7 +218,7 @@ fn account(s: &State, a: &AccountForm, f: Frame) -> El {
             };
             c = c.child(field("label-new", "New label", &a.typed, "New label", |x| account_of(x).map(|a| &mut a.typed), f).on_submit(|s: &mut State, tx: &mut Tx| s.make_label(tx)));
             if !a.typed.text.trim().is_empty() {
-                c = c.child(colors(&a.color, pick, f)).child(words("add-label", "Add it", t.accent).on_press(|s: &mut State, tx: &mut Tx| s.make_label(tx)));
+                c = c.child(colors(&a.color, pick, f)).child(action("add-label", "Add it", f).on_press(|s: &mut State, tx: &mut Tx| s.make_label(tx)));
             }
             c.child(back())
         }

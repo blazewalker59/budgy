@@ -3,7 +3,7 @@
 
 use rune::{Color, El, Tx, col, el, icon, row, text};
 
-use super::theme::*;
+use super::theme::{motion, shape, *};
 use super::{Frame, figure, icons};
 use crate::model::dollars;
 use crate::state::State;
@@ -67,9 +67,9 @@ fn tile(s: &State, name: &str, now: bool, f: Frame) -> El {
         .px(12.0)
         .gap(5.0)
         .center()
-        .radius(16.0)
+        .radius(shape::TILE)
         .fill(if lit { t.accent } else { t.accent_soft })
-        .press_scale(0.96)
+        .press_scale(motion::PRESS_PILL)
         .child(title);
     if let Some(d) = taking {
         let r = s.this_month().and_then(|o| o.categories.iter().chain(&o.housing).find(|r| r.name == name));

@@ -1,8 +1,8 @@
 //! The way in, and the sheet that says whose budget this is.
 
-use rune::{Color, El, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el, icon, row, text};
+use rune::{Color, El, ScrollSpec, TextStyle, Transition, Tx, col, el, icon, row, text};
 
-use super::theme::*;
+use super::theme::{motion, shape, *};
 use super::{Frame, TOUCH, icons};
 use crate::live::{Auth, unix_now};
 use crate::state::State;
@@ -37,7 +37,7 @@ fn wide(key: &'static str, name: &'static str, main: bool, mark: Option<El>, f: 
         .gap(10.0)
         .radius(18.0)
         .fill(if main { t.accent } else { t.accent_soft })
-        .press_scale(0.98)
+        .press_scale(motion::PRESS_ROW)
         .children(mark)
         .child(text(name).font(BODY_BOLD).color(if main { t.on_accent } else { t.accent }).wrap().shrink().min_w(0.0))
 }
@@ -150,7 +150,7 @@ pub fn account(s: &State, f: Frame) -> Vec<El> {
                     .child(wide("restart", "Restart demo", false, None, f).on_press(|s: &mut State, tx: &mut Tx| s.start_over(tx))),
             );
     }
-    let slide = Spring::new(0.36, 0.0);
+    let slide = motion::SHEET_IN;
     let panel = col()
         .key("account-sheet")
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -159,12 +159,12 @@ pub fn account(s: &State, f: Frame) -> Vec<El> {
         .label("Account")
         .modal(true, |s: &mut State| s.account = false)
         .pb(f.bottom + 20.0)
-        .corners([28.0, 28.0, 0.0, 0.0])
+        .corners([shape::SHEET, shape::SHEET, 0.0, 0.0])
         .fill(t.surface)
         .child(inside)
         .child(row().h(TOUCH / 4.0))
         .transition(Transition::offset(0.0, 320.0))
-        .transition_motion(slide, Spring::new(0.26, 0.0));
+        .transition_motion(slide, motion::SHEET_OUT);
     let scrim = el()
         .key("account-scrim")
         .absolute(0.0, 0.0)

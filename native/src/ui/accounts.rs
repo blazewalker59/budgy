@@ -1,17 +1,15 @@
 //! Accounts: what each holds or owes and net worth over time; and Money in, where each one is said to be income, a
 //! transfer, or paying back a Category.
 
-use rune::{Color, El, Haptic, ScrollSpec, Tx, col, el, row, text};
+use rune::{Color, El, Haptic, Tx, col, el, row, text};
 
 use super::chart::line;
-use super::plan::{choose, heading, page, words};
-use super::theme::*;
+use super::parts::{action, action_in, answer, card, choose, danger, fact, feed, heading, page, thing, total};
+use super::theme::{motion, space, *};
 use super::{Frame, TOUCH, figure};
 use crate::model::{Account, Accounts, Money, Use, day, day_year, dollars, month_title};
 use crate::plan::Form;
 use crate::state::{Page, State};
-
-const EDGE: f32 = 20.0;
 
 /// A label's words and their ground, as the web has them (src/lib/model/labels.ts).
 pub fn paint(color: &str, t: &Theme) -> (Color, Color) {
@@ -55,18 +53,9 @@ pub fn view(s: &State, f: Frame) -> El {
             }
         })
     };
-    let head = row().role("tablist").w_full().px(EDGE).pt(f.top + 4.0).pb(8.0).gap(20.0).child(tab("held", "Accounts", false)).child(tab("money-in", "Money in", true));
+    let head = row().role("tablist").w_full().px(space::EDGE).pt(f.top + 4.0).pb(8.0).gap(20.0).child(tab("held", "Accounts", false)).child(tab("money-in", "Money in", true));
     let inside = if s.on_money { money_in(a, f) } else { held(a, s, f) };
-    let feed = col()
-        .key("accounts-scroll")
-        .role("main")
-        .w_full()
-        .h(0.0)
-        .grow(1.0)
-        .min_h(0.0)
-        .child(inside.w_full().px(EDGE).pt(12.0).pb(f.end()).gap(36.0))
-        .scroll(ScrollSpec::default())
-        .always_bounce_y(true);
+    let feed = feed("accounts-scroll", inside.w_full().px(space::EDGE).pt(12.0).pb(f.end()).gap(space::PARTS));
     col().key("accounts").w_full().h_full().child(head).child(feed)
 }
 
@@ -79,7 +68,7 @@ fn held(a: &Accounts, s: &State, f: Frame) -> El {
             .key("no-accounts")
             .gap(8.0)
             .child(text("Add an Account and your net worth starts here.").font(BODY).color(t.muted).wrap())
-            .child(words("new-account", "New Account", t.accent).on_press(|s: &mut State| s.account_form(None)));
+            .child(action("new-account", "New Account", f).on_press(|s: &mut State| s.account_form(None)));
     }
     let mut c = col().key("held-accounts").child(worth(a, s, f));
     for g in &a.groups {
@@ -110,9 +99,9 @@ fn held(a: &Accounts, s: &State, f: Frame) -> El {
             }
         }
         let name = if s.all_held { "Hide the closed ones".to_string() } else { format!("{n} closed") };
-        end = end.child(words("closed", name, t.accent).on_press(|s: &mut State| s.all_held = !s.all_held));
+        end = end.child(action("closed", name, f).on_press(|s: &mut State| s.all_held = !s.all_held));
     }
-    c.child(end.child(words("new-account", "New Account", t.accent).on_press(|s: &mut State| s.account_form(None))))
+    c.child(end.child(action("new-account", "New Account", f).on_press(|s: &mut State| s.account_form(None))))
 }
 
 /// The one big figure, and how it got there: net worth, or either half of it.
@@ -133,7 +122,7 @@ fn worth(a: &Accounts, s: &State, f: Frame) -> El {
         // More owed isn't good news.
         let good = (change >= 0) != (s.side == 2);
         let said = if change == 0 { "The same".to_string() } else { format!("{word} {}", dollars(change.abs(), false)) };
-        words("worth-start", format!("{said} since {}", day_year(&b.date, &a.today)), if good || change == 0 { t.accent } else { t.over })
+        action_in("worth-start", format!("{said} since {}", day_year(&b.date, &a.today)), if good || change == 0 { t.accent } else { t.over })
             .description("Changes the day it's counted from")
             .on_press(|s: &mut State| s.start_form())
     } else {
@@ -143,7 +132,7 @@ fn worth(a: &Accounts, s: &State, f: Frame) -> El {
         .key("worth")
         .w_full()
         .gap(14.0)
-        .child(col().w_full().child(figure("worth-figure", dollars(shown, false), HERO, if shown < 0 { t.over } else { t.ink }, f)).child(under));
+        .child(col().w_full().child(total("worth-figure", dollars(shown, false), if shown < 0 { t.over } else { t.ink }, f)).child(under));
     if line_of.len() > 1 {
         c = c.child(line("worth-chart", "Since then, day by day".into(), line_of, ink, on, 132.0, f));
     }
@@ -163,26 +152,15 @@ fn account(x: &Account, a: &Accounts, s: &State, f: Frame) -> El {
         (x.is.institution.clone(), t.muted)
     };
     let said = format!("{}, {money}{}", x.name, under.as_ref().map_or(String::new(), |u| format!(". {u}")));
-    let mut title = row().w_full().gap(8.0).center_y().min_w(0.0);
-    if let Some(l) = &x.is.label {
-        title = title.child(chip(s, l, f));
+    let mut r = thing(Thing::Account, x.shown()).chip(x.is.label.as_ref().map(|l| chip(s, l, f))).quiet(x.is.closed);
+    if let Some(u) = under {
+        r = r.under(u, ink);
     }
-    title = title.child(text(x.shown().to_string()).font(BODY_BOLD).color(if x.is.closed { t.muted } else { t.ink }).truncate().shrink().min_w(0.0));
-    row()
-        .key(format!("account-{}", x.name))
-        .role("button")
-        .label(said)
-        .focusable(true)
-        .w_full()
-        .min_h(60.0)
-        .gap(12.0)
-        .center_y()
-        .press_scale(0.98)
-        .child(col().w(0.0).grow(1.0).min_w(0.0).gap(2.0).child(title).children(under.map(|u| text(u).font(SMALL).color(ink).truncate())))
-        .child(match x.balance {
-            Some(_) => figure(format!("balance-{}", x.name), money, BODY, if x.is.closed { t.muted } else { t.ink }, f),
-            None => text(money).font(SMALL).color(t.accent),
-        })
+    r.end(match x.balance {
+        Some(_) => figure(format!("balance-{}", x.name), money, t.look(Thing::Account).end, if x.is.closed { t.muted } else { t.ink }, f),
+        None => text(money).font(SMALL).color(t.accent),
+    })
+    .build(Some(format!("account-{}", x.name)), said, f)
         .on_press(move |s: &mut State, tx: &mut Tx| {
             (s.held, s.all_held) = (None, false);
             s.open_page(Page::Account, &name, tx);
@@ -211,33 +189,30 @@ pub fn one(s: &State, f: Frame) -> El {
             Some(i) => month_title(&x.months[i].month, &a.today),
             None => format!("{}{}", if x.is.kind.debt() { "owed on " } else { "on " }, x.as_of.as_ref().map_or(String::new(), |d| day_year(d, &a.today))),
         };
-        top = top.child(figure("account-balance", dollars(shown, shown % 100 != 0), HERO, t.ink, f)).child(text(under).font(BODY).color(if x.stale && on.is_none() { t.nice } else { t.muted }));
+        top = top.child(total("account-balance", dollars(shown, shown % 100 != 0), t.ink, f)).child(text(under).font(BODY).color(if x.stale && on.is_none() { t.nice } else { t.muted }));
     }
     if !x.is.closed {
         let name = name.clone();
-        top = top.child(words("set-balance", if x.balance.is_some() { "Update its balance" } else { "Add its balance" }, t.accent).on_press(move |s: &mut State| s.balance_form(&name, None)));
+        top = top.child(action("set-balance", if x.balance.is_some() { "Update its balance" } else { "Add its balance" }, f).on_press(move |s: &mut State| s.balance_form(&name, None)));
     }
     let mut inside = col().gap(32.0).child(top);
     if x.months.len() > 1 {
         let values: Vec<i64> = x.months.iter().map(|m| m.value).collect();
         inside = inside.child(line("account-chart", format!("{} by month", x.name), &values, if x.is.kind.debt() { t.over } else { t.accent }, on, 132.0, f));
     }
-    let fact = |name: &'static str, value: String| {
-        row().w_full().gap(16.0).justify_between().child(text(name).font(BODY).color(t.muted)).child(text(value).font(BODY).color(t.ink).truncate().shrink().min_w(0.0))
-    };
     let mut facts = col().w_full().gap(12.0);
     if x.shown() != x.name {
-        facts = facts.child(fact("Name", x.name.clone()));
+        facts = facts.child(fact("Name", x.name.clone(), f));
     }
-    facts = facts.child(fact("Kind", x.is.kind.words().into())).child(fact("Whose", x.is.owner.clone()));
+    facts = facts.child(fact("Kind", x.is.kind.words().into(), f)).child(fact("Whose", x.is.owner.clone(), f));
     if let Some(i) = &x.is.institution {
-        facts = facts.child(fact("Bank", i.clone()));
+        facts = facts.child(fact("Bank", i.clone(), f));
     }
     if let Some(h) = &x.is.secured_by {
-        facts = facts.child(fact("Against", h.clone()));
+        facts = facts.child(fact("Against", h.clone(), f));
     }
     if let Some(e) = &x.equity {
-        facts = facts.child(fact("Owed on it", dollars(e.owed, false))).child(fact("Yours", dollars(e.left, false)));
+        facts = facts.child(fact("Owed on it", dollars(e.owed, false), f)).child(fact("Yours", dollars(e.left, false), f));
     }
     inside = inside.child(facts);
     if !x.balances.is_empty() {
@@ -255,14 +230,14 @@ pub fn one(s: &State, f: Frame) -> El {
                     .gap(12.0)
                     .center_y()
                     .justify_between()
-                    .press_scale(0.98)
+                    .press_scale(motion::PRESS_ROW)
                     .child(text(day_year(&b.date, &a.today)).font(BODY).color(t.muted))
                     .child(text(dollars(b.amount, true)).font(BODY).color(t.ink))
                     .on_press(move |s: &mut State| s.balance_form(&name, Some(old.clone()))),
             );
         }
         if x.balances.len() > FEW {
-            list = list.child(words("all-balances", if s.all_held { "Fewer" } else { "More" }, t.accent).on_press(|s: &mut State| s.all_held = !s.all_held));
+            list = list.child(action("all-balances", if s.all_held { "Fewer" } else { "More" }, f).on_press(|s: &mut State| s.all_held = !s.all_held));
         }
         inside = inside.child(list);
     }
@@ -270,15 +245,15 @@ pub fn one(s: &State, f: Frame) -> El {
     if x.purchases > 0 {
         let name = name.clone();
         let n = x.purchases;
-        more = more.child(words("see-purchases", format!("See its {n} purchase{}", if n == 1 { "" } else { "s" }), t.accent).on_press(move |s: &mut State, tx: &mut Tx| s.show_account(&name, tx)));
+        more = more.child(action("see-purchases", format!("See its {n} purchase{}", if n == 1 { "" } else { "s" }), f).on_press(move |s: &mut State, tx: &mut Tx| s.show_account(&name, tx)));
     }
     let close = name.clone();
-    more = more.child(words("close-account", if x.is.closed { "Reopen" } else { "Close" }, t.accent).on_press(move |s: &mut State, tx: &mut Tx| s.close_account(&close, tx)));
+    more = more.child(action("close-account", if x.is.closed { "Reopen" } else { "Close" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.close_account(&close, tx)));
     if x.purchases == 0 {
         let account = name.clone();
-        more = more.child(words("delete-account", "Delete", t.over).on_press(move |s: &mut State| s.form = Some(Form::Sure { account: account.clone() })));
+        more = more.child(danger("delete-account", "Delete", f).on_press(move |s: &mut State| s.form = Some(Form::Sure { account: account.clone() })));
     }
-    let edit = words("edit-account", "Edit", t.accent).on_press(move |s: &mut State| s.account_form(Some(&name)));
+    let edit = action("edit-account", "Edit", f).on_press(move |s: &mut State| s.account_form(Some(&name)));
     page("account-page", edit, inside.child(more), f)
 }
 
@@ -293,7 +268,7 @@ fn money_in(a: &Accounts, f: Frame) -> El {
     let mut c = col().key("the-money").child(
         col()
             .w_full()
-            .child(figure("income", dollars(now.income, false), HERO, t.ink, f))
+            .child(total("income", dollars(now.income, false), t.ink, f))
             .child(text(format!("income in {}", month_title(&now.month, &a.today))).font(BODY).color(t.muted)),
     );
     let mut ask = col().key("to-review").w_full().gap(12.0);
@@ -329,34 +304,16 @@ fn money_in(a: &Accounts, f: Frame) -> El {
 /// One nobody has said what it is: two answers are a tap, the third asks which Category.
 fn review(x: &Money, a: &Accounts, f: Frame) -> El {
     let t = f.t;
-    let answer = |key: &str, name: &'static str| {
-        row()
-            .key(format!("{key}-{}", x.id))
-            .role("button")
-            .label(name)
-            .focusable(true)
-            .h(TOUCH)
-            .px(12.0)
-            .center()
-            .radius(22.0)
-            .fill(t.accent_soft)
-            .press_scale(0.96)
-            .child(text(name).font(TILE).color(t.accent))
-    };
+    let answer = |key: &str, name: &'static str| answer(format!("{key}-{}", x.id), name, t.accent_soft, t.accent, 12.0);
     let file = |is: Use| {
         let id = x.id.clone();
         move |s: &mut State, tx: &mut Tx| s.file_money(&id, is, tx)
     };
     let id = x.id.clone();
     let from = a.accounts.iter().find(|y| y.name == x.account).map_or(x.account.as_str(), Account::shown);
-    col()
-        .key(format!("review-{}", x.id))
-        .w_full()
-        .px(16.0)
+    card(format!("review-{}", x.id), Thing::MoneyIn, f)
         .py(16.0)
         .gap(14.0)
-        .radius(22.0)
-        .fill(t.surface)
         .child(
             row()
                 .w_full()
@@ -394,25 +351,10 @@ fn came(x: &Money, f: Frame) -> El {
     let under = format!("{} · {what}{}", day(&x.date), x.filing.note.as_ref().map_or(String::new(), |n| format!(" · {n}")));
     let id = x.id.clone();
     let quiet = x.filing.is == Use::Transfer;
-    row()
-        .key(format!("money-{}", x.id))
-        .role("button")
-        .label(format!("{}, {}. {under}", x.store, dollars(x.amount, true)))
-        .focusable(true)
-        .w_full()
-        .min_h(60.0)
-        .gap(12.0)
-        .center_y()
-        .press_scale(0.98)
-        .child(
-            col()
-                .w(0.0)
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(x.store.clone()).font(BODY_BOLD).color(t.ink).truncate())
-                .child(text(under).font(SMALL).color(t.muted).truncate()),
-        )
-        .child(text(dollars(x.amount, true)).font(BODY).color(if quiet { t.muted } else { t.accent }))
+    let said = format!("{}, {}. {under}", x.store, dollars(x.amount, true));
+    thing(Thing::MoneyIn, x.store.clone())
+        .under(under, t.muted)
+        .amount(dollars(x.amount, true), if quiet { t.muted } else { t.accent }, f)
+        .build(Some(format!("money-{}", x.id)), said, f)
         .on_press(move |s: &mut State| s.money_form(&id, false))
 }

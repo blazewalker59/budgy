@@ -2,15 +2,16 @@
 
 use std::borrow::Cow;
 
-use rune::{El, KeyboardDismissMode, ScrollSpec, TextEdit, TextStyle, Transition, Tx, col, el, icon, row, text, text_input};
+use rune::{El, KeyboardDismissMode, ScrollSpec, TextEdit, Transition, Tx, col, el, icon, row, text, text_input};
 
-use super::theme::*;
+use super::parts::thing;
+use super::theme::space::EDGE;
+use super::theme::{motion, shape, *};
 use super::{Frame, TOUCH, icons};
 use crate::demo::UNSORTED;
 use crate::model::{Purchase, day, day_title, dollars};
 use crate::state::{Line, Order, State};
 
-const EDGE: f32 = 20.0;
 const ROW: f32 = 64.0;
 const DAY: f32 = 48.0;
 /// About a screenful of lines.
@@ -79,9 +80,9 @@ pub fn view(s: &State, f: Frame) -> El {
             .pr(12.0)
             .gap(8.0)
             .center_y()
-            .radius(22.0)
+            .radius(shape::PILL)
             .fill(t.accent_soft)
-            .press_scale(0.96)
+            .press_scale(motion::PRESS_PILL)
             .child(text(c.name().to_string()).font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0))
             .child(icon(&icons::CROSS, 16.0).color(t.accent))
             .on_press(|s: &mut State| {
@@ -96,7 +97,7 @@ pub fn view(s: &State, f: Frame) -> El {
             .focusable(true)
             .h(TOUCH)
             .center_y()
-            .press_scale(0.96)
+            .press_scale(motion::PRESS_PILL)
             .child(text("Rules").font(BODY_BOLD).color(t.accent))
             .on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)),
         None => el(),
@@ -112,7 +113,7 @@ pub fn view(s: &State, f: Frame) -> El {
             .h(TOUCH)
             .gap(6.0)
             .center_y()
-            .press_scale(0.96)
+            .press_scale(motion::PRESS_PILL)
             .child(icon(&icons::ORDER, 18.0).color(t.accent))
             .child(text(s.order.name()).font(BODY_BOLD).color(t.accent))
             .on_press(|s: &mut State, tx: &mut Tx| {
@@ -146,7 +147,7 @@ fn orders(s: &State, f: Frame) -> Vec<El> {
         .raise()
         .w(190.0)
         .py(6.0)
-        .radius(18.0)
+        .radius(shape::MENU)
         .fill(t.surface)
         .border(1.0, t.border)
         .shadow(8.0, 28.0, rune::Color::BLACK.alpha(if t.dark { 0.5 } else { 0.14 }))
@@ -178,7 +179,7 @@ fn orders(s: &State, f: Frame) -> Vec<El> {
 
 fn search(s: &State, f: Frame) -> El {
     let t = f.t;
-    let field = text_input(&s.query, TextStyle::new(17.0, 500.0))
+    let field = text_input(&s.query, TYPED)
         .key("search")
         .label("Search")
         .single_line()
@@ -189,7 +190,7 @@ fn search(s: &State, f: Frame) -> El {
         .pl(44.0)
         .pr(TOUCH)
         .py(11.0)
-        .radius(14.0)
+        .radius(shape::SEARCH)
         .fill(t.sunken)
         .on_edit(|s: &mut State| &mut s.query)
         .on_input_change(|s: &mut State, tx: &mut Tx| {
@@ -233,25 +234,10 @@ fn purchase(p: &Purchase, dated: bool, f: Frame) -> El {
         Some(n) => format!("{place} · {n}"),
         None => place,
     };
-    row()
-        .role("button")
-        .label(format!("{}, {}, {}", p.store, dollars(p.amount, true), if new { "to categorize" } else { &p.category }))
-        .focusable(true)
-        .w_full()
-        .h(ROW)
-        .px(EDGE)
-        .gap(12.0)
-        .center_y()
-        .press_fill(t.sunken)
-        .child(
-            col()
-                .w(0.0)
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(p.store.clone()).font(BODY_BOLD).color(t.ink).truncate())
-                .child(text(under).font(SMALL).color(ink).truncate()),
-        )
-        .child(text(dollars(p.amount, true)).font(BODY).color(if p.amount < 0 { t.accent } else { t.ink }))
+    let said = format!("{}, {}, {}", p.store, dollars(p.amount, true), if new { "to categorize" } else { &p.category });
+    thing(Thing::Purchase, p.store.clone())
+        .under(under, ink)
+        .amount(dollars(p.amount, true), if p.amount < 0 { t.accent } else { t.ink }, f)
+        .build(None, said, f)
         .on_press(move |s: &mut State, tx: &mut Tx| s.open_sheet(&id, tx))
 }

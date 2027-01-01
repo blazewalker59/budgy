@@ -1,17 +1,12 @@
 //! Rules: where each Store always goes, what that covers, and the ones worth making.
 
-use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text, text_input};
+use rune::{Color, El, TextEdit, Tx, col, row, text, text_input};
 
-use super::theme::*;
+use super::parts::{card, feed, round, thing};
+use super::theme::{shape, space, *};
 use super::{Frame, TOUCH, icons, tiles};
 use crate::model::{Rule, Suggested};
 use crate::state::State;
-
-const EDGE: f32 = 20.0;
-
-fn round(key: &'static str, name: &'static str, glyph: &'static rune::Icon, ink: Color) -> El {
-    el().key(key).role("button").label(name).focusable(true).size(TOUCH, TOUCH).center().press_scale(0.9).child(icon(glyph, 22.0).color(ink))
-}
 
 fn count(n: u32) -> String {
     if n == 1 { "1 purchase".into() } else { format!("{n} purchases") }
@@ -25,9 +20,9 @@ pub fn view(s: &State, f: Frame) -> El {
         .px(8.0)
         .center_y()
         .justify_between()
-        .child(round("back", "Back", &icons::LEFT, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.back(tx)))
-        .child(round("new-rule", "New rule", &icons::PLUS, t.accent).on_press(|s: &mut State| s.new_rule()));
-    let mut body = col().w_full().px(EDGE).pb(f.end() + 60.0).gap(28.0).child(text("Rules").role("heading").font(TITLE).color(t.ink));
+        .child(round("back", "Back", &icons::LEFT, 22.0, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.back(tx)))
+        .child(round("new-rule", "New rule", &icons::PLUS, 22.0, t.accent).on_press(|s: &mut State| s.new_rule()));
+    let mut body = col().w_full().px(space::EDGE).pb(f.end() + 60.0).gap(28.0).child(text("Rules").role("heading").font(TITLE).color(t.ink));
     if let Some(list) = &s.rules {
         if !list.suggestions.is_empty() {
             let mut c = col().key("suggested").w_full().gap(12.0);
@@ -45,7 +40,7 @@ pub fn view(s: &State, f: Frame) -> El {
         }
         body = body.child(c);
     }
-    let feed = col().key("rules-scroll").role("main").w_full().h(0.0).grow(1.0).min_h(0.0).child(body).scroll(ScrollSpec::default()).always_bounce_y(true);
+    let feed = feed("rules-scroll", body);
     col().key("rules-page").w_full().h_full().child(col().w_full().pt(f.top).child(bar)).child(feed)
 }
 
@@ -53,15 +48,10 @@ fn suggested(x: &Suggested, f: Frame) -> El {
     let t = f.t;
     let (yes, no) = (x.clone(), x.clone());
     let key = |key: String, name: &'static str| row().key(key).role("button").label(name).focusable(true).h(TOUCH).center_y().child(text(name).font(BODY_BOLD).color(t.accent));
-    col()
-        .key(format!("suggested-{}", x.store))
-        .w_full()
-        .px(16.0)
+    card(format!("suggested-{}", x.store), Thing::Rule, f)
         .pt(16.0)
         .pb(6.0)
         .gap(4.0)
-        .radius(22.0)
-        .fill(t.surface)
         .child(text(format!("Always put {} in {}?", x.store, x.category)).font(BODY_BOLD).color(t.ink).wrap())
         .child(text(format!("{} of {} purchases moved there", x.moved, x.purchases)).font(SMALL).color(t.muted).wrap())
         .child(
@@ -81,26 +71,11 @@ fn line(r: &Rule, f: Frame) -> El {
         None => count(r.purchases),
     };
     let rule = r.clone();
-    // Large text: the Category goes under the Store, so neither is cut short.
-    let tall = f.width < 300.0;
-    let names = col().gap(2.0).child(text(r.store.clone()).font(BODY_BOLD).color(t.ink).truncate()).child(text(covers.clone()).font(SMALL).color(t.muted).truncate());
-    let to = text(place.clone()).font(BODY).color(t.accent).truncate();
-    let inside = if tall {
-        col().w_full().gap(2.0).child(names).child(to)
-    } else {
-        row().w_full().gap(12.0).center_y().child(names.w(0.0).grow(1.0).min_w(0.0)).child(to.shrink().min_w(0.0))
-    };
-    row()
-        .key(format!("rule-{}-{}", r.store, r.source.as_deref().unwrap_or("")))
-        .role("button")
-        .label(format!("{} always goes in {place}, {covers}", r.store))
-        .focusable(true)
-        .w_full()
-        .min_h(64.0)
-        .py(8.0)
-        .center_y()
-        .press_scale(0.98)
-        .child(inside)
+    let said = format!("{} always goes in {place}, {covers}", r.store);
+    thing(Thing::Rule, r.store.clone())
+        .under(covers, t.muted)
+        .end(text(place).font(t.look(Thing::Rule).end).color(t.accent).truncate().shrink().min_w(0.0))
+        .build(Some(format!("rule-{}-{}", r.store, r.source.as_deref().unwrap_or(""))), said, f)
         .on_press(move |s: &mut State| s.open_rule(rule.clone()))
 }
 
@@ -144,7 +119,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
 
 fn choose_store(s: &State, find: &TextEdit, f: Frame) -> El {
     let t = f.t;
-    let field = text_input(find, TextStyle::new(17.0, 500.0))
+    let field = text_input(find, TYPED)
         .key("rule-find")
         .label("Find a Store")
         .single_line()
@@ -154,7 +129,7 @@ fn choose_store(s: &State, find: &TextEdit, f: Frame) -> El {
         .h(TOUCH)
         .px(14.0)
         .py(11.0)
-        .radius(14.0)
+        .radius(shape::SEARCH)
         .fill(t.sunken)
         .on_edit(|s: &mut State| match &mut s.editing {
             Some(e) => &mut e.find,

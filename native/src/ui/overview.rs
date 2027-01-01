@@ -2,12 +2,12 @@
 
 use rune::{Drag, El, Phase, ScrollSpec, Transition, Tx, col, el, icon, row, text};
 
-use super::theme::*;
+use super::theme::space::EDGE;
+use super::theme::{motion, shape, *};
 use super::{Frame, TOUCH, figure, icons, tiles};
 use crate::model::{CategoryRow, Overview, Purchase, day, dollars, month_title};
 use crate::state::{State, TURN};
 
-const EDGE: f32 = 20.0;
 
 pub fn view(s: &State, f: Frame) -> El {
     let width = f.width;
@@ -182,7 +182,7 @@ fn categorize(s: &State, f: Frame) -> El {
         // Taller to a finger than it looks.
         title = title.child(undo.my(-8.0).on_press(|s: &mut State, tx: &mut Tx| s.undo(tx)));
     }
-    let mut card = col().key("categorize").w_full().px(16.0).pt(18.0).pb(8.0).gap(16.0).radius(24.0).fill(t.surface).child(title);
+    let mut card = col().key("categorize").w_full().px(16.0).pt(18.0).pb(8.0).gap(16.0).radius(shape::FRONT).fill(t.surface).child(title);
     let mut up = col()
         .key("up")
         .w_full()
@@ -209,7 +209,7 @@ fn categorize(s: &State, f: Frame) -> El {
         // Under everything else, so nothing a finger is on its way to moves.
         super::always(d, t.accent, t.muted).pt(6.0).border_sides([1.0, 0.0, 0.0, 0.0], t.border)
     }))
-    .clip_rounded(24.0)
+    .clip_rounded(shape::FRONT)
 }
 
 fn purchase(s: &State, p: &Purchase, f: Frame) -> El {
@@ -278,7 +278,7 @@ fn category(o: &Overview, r: &CategoryRow, f: Frame) -> El {
         .w_full()
         .py(9.0)
         .gap(8.0)
-        .press_scale(0.98)
+        .press_scale(motion::PRESS_ROW)
         .on_press(move |s: &mut State, tx: &mut Tx| s.show_only(crate::state::Only::Category(name.clone()), tx))
         .child(
             row()

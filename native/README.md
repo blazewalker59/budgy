@@ -17,3 +17,10 @@ Totals come from the server. The app never adds them up, and shows a change's to
 - `src/live.rs` reads and saves; `src/store.rs` is the phone's own copy. `cargo test two_phones -- --ignored` runs two Members' phones against a
   local Worker (`BUDGY_TEST_URL`, `BUDGY_TEST_A`, `BUDGY_TEST_B`).
 - A simulator build made with `TOUR=` set takes `BUDGY_URL` and `BUDGY_TOKEN` when launched (`SIMCTL_CHILD_…`). A shipped build takes neither.
+
+## Changing how it looks
+
+- `src/ui/theme.rs` has the colours, type, room (`space`), roundness (`shape`) and movement (`motion`), each named for what it's for.
+- `Thing` is what something on screen is (a purchase, a Category, a bill, pay, a rule, an Account, Money in), and `Theme::look` is how each looks.
+- `src/ui/parts.rs` draws them: `total`, `heading`, `thing` (a row), `card`, `action`, `danger`, `main_action`, `answer`, `choose`, `fact`, `page`.
+  A screen says what's there; it doesn't say how it looks.

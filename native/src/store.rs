@@ -129,6 +129,17 @@ pub fn chart() -> usize {
     dir().and_then(|d| std::fs::read_to_string(d.join(CHART)).ok()).and_then(|x| x.parse().ok()).unwrap_or(0)
 }
 
+/// A choice of how a screen shows, kept under its own name.
+pub fn keep_flag(name: &str, on: bool) {
+    if let Some(dir) = dir() {
+        let _ = write_in(&dir, name, if on { b"1" } else { b"0" });
+    }
+}
+
+pub fn flag(name: &str) -> bool {
+    dir().and_then(|d| std::fs::read(d.join(name)).ok()).is_some_and(|x| x == b"1")
+}
+
 pub fn keep_views(session: u64, v: &Views) {
     keep(session, VIEWS, v);
 }

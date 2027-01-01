@@ -155,7 +155,10 @@ impl Edit {
             Edit::Bill { to, was } => {
                 let id = to.as_ref().or(was.as_ref()).map(|b| b.id.clone()).unwrap_or_default();
                 let at = plan.bills.iter().position(|b| b.plan.id == id);
-                let Some(b) = to else { return plan.bills.retain(|b| b.plan.id != id) };
+                let Some(b) = to else {
+                    plan.bills.retain(|b| b.plan.id != id);
+                    return crate::bills::regroup(plan, &id);
+                };
                 let status = if b.active { Status::Later } else { Status::Paused };
                 match at {
                     Some(i) => {
@@ -165,8 +168,9 @@ impl Edit {
                         }
                         line.plan = b.clone();
                     }
-                    None => plan.bills.push(BillLine { next: b.active.then(|| b.anchor.clone()), plan: b.clone(), status, more: 0, monthly: 0, in_target: b.cadence == Cadence::Monthly, paid: vec![] }),
+                    None => plan.bills.push(BillLine { next: b.active.then(|| b.anchor.clone()), plan: b.clone(), status, more: 0, monthly: 0, in_target: b.cadence == Cadence::Monthly, when: String::new(), unpaid: None, paid: vec![] }),
                 }
+                crate::bills::regroup(plan, &id);
             }
             Edit::Pay { to, was } => {
                 let id = to.as_ref().or(was.as_ref()).map(|p| p.id.clone()).unwrap_or_default();
@@ -399,11 +403,11 @@ impl State {
         self.form = Some(Form::Target { category: category.into(), amount, from });
     }
 
-    /// The next month, or back to this one.
+    /// The next month, or back as far as the last one.
     pub fn target_from(&mut self, later: bool) {
         let now = self.plan.as_ref().map_or(String::new(), |p| p.month.clone());
         if let Some(Form::Target { from, .. }) = &mut self.form {
-            *from = if later { next_month(from, 1) } else if *from > now { next_month(from, -1) } else { now };
+            *from = if later { next_month(from, 1) } else if *from >= now { next_month(from, -1) } else { from.clone() };
         }
     }
 

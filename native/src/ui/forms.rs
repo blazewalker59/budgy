@@ -180,7 +180,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
     let Some(form) = &s.form else { return vec![] };
     let (name, inside) = match form {
         Form::Target { category, amount, from } => {
-            let now = s.plan.as_ref().is_some_and(|p| p.month == *from);
+            let first = s.plan.as_ref().is_some_and(|p| *from < p.month);
             let turn = |key: &'static str, name: &'static str, glyph: &'static rune::Icon, later: bool, on: bool| {
                 round(key, name, glyph, 20.0, if on { t.accent } else { t.border }).disabled(!on).on_press(move |s: &mut State| s.target_from(later))
             };
@@ -188,7 +188,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
                 .w_full()
                 .center_y()
                 .justify_between()
-                .child(turn("sooner", "An earlier month", &icons::LEFT, false, !now))
+                .child(turn("sooner", "An earlier month", &icons::LEFT, false, !first))
                 .child(text(s.from_words(from)).key("from").role("status").font(BODY_BOLD).color(t.ink))
                 .child(turn("later", "A later month", &icons::RIGHT, true, true));
             // This one is only a number: the keypad is up with it.

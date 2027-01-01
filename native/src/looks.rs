@@ -1,0 +1,163 @@
+//! What's read only when it's looked at, on Plan: the Stores behind a Category, and the Plan against one person's
+//! months. The server's, and not kept on the phone.
+
+use rune::{Haptic, Tx};
+
+use crate::model::{CategoryStores, Plan};
+use crate::state::{Page, State, Tab};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Look {
+    /// A Category's Stores.
+    Stores(String),
+    /// The Plan with one person's typical months.
+    Theirs(String),
+}
+
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Debug, PartialEq)]
+pub enum Seen {
+    Stores(CategoryStores),
+    Theirs(Plan),
+}
+
+#[derive(Default)]
+pub struct Looks {
+    /// Each with the moment it's from, the latest last.
+    pub got: Vec<(Look, String, Seen)>,
+    pub asked: Option<Look>,
+    /// Which couldn't be had, why, and when to ask again.
+    pub trouble: Option<(Look, String, f64)>,
+    /// Whose months Plan shows; everyone's if none.
+    pub who: Option<String>,
+    /// The list of people is open.
+    pub choosing: bool,
+    /// Every Store and every month, not only the first few.
+    pub stores: bool,
+    pub months: bool,
+}
+
+const KEPT: usize = 8;
+
+impl State {
+    fn seen(&self, look: &Look) -> Option<&Seen> {
+        self.looks.got.iter().find(|(l, ..)| l == look).map(|(_, _, x)| x)
+    }
+
+    pub fn stores_in(&self, name: &str) -> Option<&CategoryStores> {
+        match self.seen(&Look::Stores(name.into()))? {
+            Seen::Stores(x) => Some(x),
+            Seen::Theirs(_) => None,
+        }
+    }
+
+    pub fn theirs(&self) -> Option<&Plan> {
+        match self.seen(&Look::Theirs(self.looks.who.clone()?))? {
+            Seen::Theirs(x) => Some(x),
+            Seen::Stores(_) => None,
+        }
+    }
+
+    /// Why what's being looked at isn't here, if it's Budgy's doing.
+    pub fn unseen(&self) -> Option<&str> {
+        let now = self.looking_at()?;
+        self.looks.trouble.as_ref().filter(|(l, ..)| *l == now).map(|(_, code, _)| code.as_str())
+    }
+
+    fn looking_at(&self) -> Option<Look> {
+        match self.nav.top() {
+            Page::Category => Some(Look::Stores(self.looking.clone())),
+            Page::Tabs if self.tab == Tab::Plan && !self.on_bills => self.looks.who.clone().map(Look::Theirs),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn next_look(&self, now: f64) -> Option<Look> {
+        let look = self.looking_at()?;
+        let wait = self.looks.trouble.as_ref().is_some_and(|(l, _, at)| *l == look && now < *at);
+        let have = self.looks.got.iter().any(|(l, tag, _)| *l == look && *tag == self.live.tag);
+        (self.looks.asked.is_none() && !wait && !have).then_some(look)
+    }
+
+    pub(crate) fn saw(&mut self, look: Look, tag: String, x: Seen) {
+        let got = &mut self.looks.got;
+        got.retain(|(l, ..)| *l != look);
+        if got.len() >= KEPT {
+            got.remove(0);
+        }
+        got.push((look, tag, x));
+        self.looks.trouble = None;
+    }
+
+    /// What's looked at is another: ask for it now.
+    pub(crate) fn look(&mut self, tx: &mut Tx) {
+        if self.is_live() {
+            return self.live_poll(tx);
+        }
+        if let Some(look) = self.next_look(tx.clock())
+            && let Some(x) = crate::demo::seen(&look)
+        {
+            self.saw(look, String::new(), x);
+        }
+    }
+
+    pub fn plan_for(&mut self, who: Option<String>, tx: &mut Tx) {
+        (self.looks.who, self.looks.choosing) = (who, false);
+        tx.haptic(Haptic::Selection);
+        tx.animated();
+        self.look(tx);
+    }
+
+    pub fn open_category(&mut self, name: &str, tx: &mut Tx) {
+        (self.looks.stores, self.looks.months) = (false, false);
+        self.open_page(Page::Category, name, tx);
+        self.look(tx);
+    }
+
+    /// Everyone there is, to choose one by.
+    pub fn people(&self) -> Vec<String> {
+        let mut people: Vec<String> = self.accounts.iter().flat_map(|a| a.owners.clone()).collect();
+        for p in self.purchases.items.iter().map(|p| &p.owner) {
+            if !people.contains(p) {
+                people.push(p.clone());
+            }
+        }
+        people
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_persons_months_are_part_of_everyones() {
+        let (mut s, tx) = (State::demo(), &mut Tx::at(1.0));
+        s.tab = Tab::Plan;
+        let all = s.plan.as_ref().unwrap().spans[0].typical;
+        let mut sum = 0;
+        for who in ["Sam", "Riley"] {
+            s.plan_for(Some(who.into()), tx);
+            let p = s.theirs().unwrap();
+            assert!(p.targets == s.plan.as_ref().unwrap().targets && p.spans[0].typical < all);
+            sum += p.spans[0].typical;
+        }
+        assert!((sum - all).abs() < 30);
+        s.plan_for(None, tx);
+        assert!(s.theirs().is_none());
+    }
+
+    #[test]
+    fn a_stores_tag_is_set_from_its_category_and_undone() {
+        let (mut s, tx) = (State::demo(), &mut Tx::at(1.0));
+        s.open_category("Groceries", tx);
+        let x = s.stores_in("Groceries").unwrap().stores[0].clone();
+        let list = s.rules.clone();
+        s.open_store(&x, "Groceries");
+        s.tag_store(Some(crate::model::Tag::Fluff), tx);
+        let r = s.rules.as_ref().unwrap().rules.iter().find(|r| r.store == x.store).unwrap();
+        assert!(r.tag == Some(crate::model::Tag::Fluff) && r.category.is_none() && r.source.as_deref() == Some("Groceries"));
+        s.undo_rule(tx);
+        assert_eq!(s.rules, list);
+    }
+}

@@ -175,6 +175,8 @@ pub struct State {
     pub all_held: bool,
     /// Plan shows its bills, not the Budget.
     pub on_bills: bool,
+    /// Bills go by date, not by how often.
+    pub by_date: bool,
     /// Which of the Plan's spans a typical month averages.
     pub span: usize,
     /// The Category or bill whose page is open.
@@ -204,6 +206,8 @@ pub struct State {
     pub lens: Lens,
     /// Overview's own.
     pub glance: crate::glance::Glance,
+    /// What Plan reads only when it's looked at.
+    pub looks: crate::looks::Looks,
     /// Spending's charts.
     pub explore: crate::explore::Explore,
     /// The ones kept; None from a server that doesn't say yet.
@@ -268,6 +272,7 @@ impl State {
             held: None,
             all_held: false,
             on_bills: false,
+            by_date: false,
             span: 0,
             looking: String::new(),
             picked: None,
@@ -289,6 +294,7 @@ impl State {
             lens: Lens::default(),
             glance: Default::default(),
             explore: Default::default(),
+            looks: Default::default(),
             lenses: None,
             order: Order::Newest,
             ordering: false,

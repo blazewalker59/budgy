@@ -6,7 +6,7 @@ use super::parts::{Against, against, column, columns, rows, thing};
 use super::theme::space::EDGE;
 use super::theme::{shape, *};
 use super::{Frame, TOUCH, figure, glyphs, icons, tiles};
-use crate::model::{CategoryRow, Coming, MonthBill, Overview, Purchase, away, day, dollars, month_name, month_title};
+use crate::model::{CategoryRow, Coming, MonthBill, Overview, Purchase, away, day, dollars, month_name, month_title, Unpaid};
 use crate::live::Part;
 use crate::state::{Page, State, TURN};
 
@@ -294,6 +294,7 @@ fn category(s: &State, o: &Overview, r: &CategoryRow, f: Frame) -> El {
         beside: (r.planned_left > 0).then(|| format!("+{} due", dollars(r.planned_left, false))),
         all: None,
         on: false,
+        trend: None,
     };
     against(&x, f).on_press(move |s: &mut State, tx: &mut Tx| s.find_only(lens.clone(), tx))
 }
@@ -344,12 +345,20 @@ fn bill(s: &State, o: &Overview, x: &MonthBill, f: Frame) -> El {
     let t = f.t;
     let usual = x.status == "usual";
     let about = if usual { "about " } else { "" };
-    let under = match (x.status.as_str(), &x.more) {
+    // Its own bill, when this is the date it's waiting on: overdue there is overdue here.
+    let open = s.plan.iter().flat_map(|p| &p.bills).find(|b| b.plan.name == x.name && x.status == "due" && b.next == x.date);
+    let (under, under_ink) = match (open.and_then(|b| b.unpaid.as_ref()), x.date.as_deref() < Some(o.today.as_str())) {
+        (Some(Unpaid::Late), _) => (Some("overdue"), t.over),
+        (Some(Unpaid::Maybe { .. }), _) => (Some("looks paid"), t.muted),
+        (_, true) if x.status == "due" => (Some("due"), t.muted),
+        _ => (None, t.muted),
+    };
+    let under = under.map(String::from).unwrap_or_else(|| match (x.status.as_str(), &x.more) {
         (_, Some(m)) => format!("about {} more by {}", dollars(m.amount, false), day(&m.date)),
         ("paid", _) => "paid".to_string(),
         ("due", _) => x.date.as_ref().map_or("due".into(), |d| away(d, &o.today)),
         _ => "usually".into(),
-    };
+    });
     let when = x.date.as_deref().map_or(String::new(), day);
     let money = format!("{}{}", if usual { "~" } else { "" }, dollars(x.amount, false));
     let said = format!("{}, {about}{}, {when}, {under}", x.name, dollars(x.amount, false));
@@ -357,7 +366,7 @@ fn bill(s: &State, o: &Overview, x: &MonthBill, f: Frame) -> El {
     let row = |still: bool| {
         thing(Thing::Bill, x.name.clone())
             .due(&when, if x.status == "paid" { t.muted } else { t.planned })
-            .under(under.clone(), t.muted)
+            .under(under.clone(), under_ink)
             .amount(money.clone(), ink, f)
             .still(still)
             .build(Some(format!("bill-{}-{}-{when}", x.status, x.name)), said.clone(), f)
@@ -406,16 +415,35 @@ fn coming(s: &State, o: &Overview, f: Frame) -> Option<El> {
         return None;
     }
     let has = |x: &Coming| s.plan.as_ref().is_some_and(|p| p.bills.iter().any(|b| b.plan.id == x.plan));
-    let sum: i64 = all.iter().map(|x| x.amount).sum();
-    let end = (all.len() > 1).then(|| text(dollars(sum, false)).font(SMALL).color(f.t.muted));
-    let lines = all.into_iter().map(|x| {
-        let when = away(&x.due, &o.today);
+    // Under the months they fall in, as on Plan.
+    let mut months: Vec<(&str, Vec<&Coming>)> = vec![];
+    for x in all {
+        let m = x.due.get(..7).unwrap_or("");
+        match months.last_mut() {
+            Some((last, list)) if *last == m => list.push(x),
+            _ => months.push((m, vec![x])),
+        }
+    }
+    let line = |x: &Coming| {
+        let open = s.plan.iter().flat_map(|p| &p.bills).find(|b| b.plan.id == x.plan && b.next.as_ref() == Some(&x.due)).and_then(|b| b.unpaid.as_ref());
+        let (when, ink) = match open {
+            Some(Unpaid::Late) => ("overdue".to_string(), f.t.over),
+            Some(Unpaid::Maybe { .. }) => ("looks paid".into(), f.t.muted),
+            _ if x.due < o.today => ("due".into(), f.t.muted),
+            _ => (away(&x.due, &o.today), f.t.muted),
+        };
         let said = format!("{}, {}, {}, {when}", x.name, dollars(x.amount, false), day(&x.due));
         let (id, open) = (x.plan.clone(), has(x));
-        let r = thing(Thing::Bill, x.name.clone()).due(&day(&x.due), f.t.planned).under(when, f.t.muted).amount(dollars(x.amount, false), f.t.ink, f).still(!open).build(Some(format!("coming-{}-{}", x.plan, x.due)), said, f);
+        let r = thing(Thing::Bill, x.name.clone()).due(&day(&x.due), f.t.planned).under(when, ink).amount(dollars(x.amount, false), f.t.ink, f).still(!open).build(Some(format!("coming-{}-{}", x.plan, x.due)), said, f);
         if open { r.on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Bill, &id, tx)) } else { r }
+    };
+    let parts = months.into_iter().map(|(m, list)| {
+        let sum: i64 = list.iter().map(|x| x.amount).sum();
+        let name = if m == &o.today[..7] { format!("Also due in {}", month_name(m)) } else { month_title(m, &o.today) };
+        let end = (list.len() > 1).then(|| text(dollars(sum, false)).font(SMALL).color(f.t.muted));
+        col().key(format!("coming-{m}")).w_full().child(super::parts::heading(&name, end, f)).child(rows(list.into_iter().map(line), f))
     });
-    Some(col().key("coming").w_full().child(super::parts::heading("Coming up", end, f)).child(rows(lines, f)))
+    Some(col().key("coming").w_full().gap(space::PARTS).children(parts))
 }
 
 /// Plain words for a message: the website's own summary.

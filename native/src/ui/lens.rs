@@ -143,8 +143,8 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
     if !month {
         c = c.child(group("when", "When", spans(&s.today).into_iter().map(|(_, a, b)| Filter::When(a, b)), month, s, f));
     }
-    let mut people: Vec<String> = s.accounts.iter().flat_map(|a| a.owners.clone()).collect();
-    for p in s.purchases.items.iter().map(|p| &p.owner).chain(&on.people) {
+    let mut people = s.people();
+    for p in &on.people {
         if !people.contains(p) {
             people.push(p.clone());
         }

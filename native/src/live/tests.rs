@@ -250,7 +250,7 @@ fn two_phones_keep_one_budget() {
         let had = phones[0].rule_for(&p.store);
         match (category, had) {
             (Some(c), had) => {
-                phones[0].editing = Some(crate::rules::Editing { store: Some(p.store.clone()), rule: had, find: rune::TextEdit::new(""), every: false });
+                phones[0].editing = Some(crate::rules::Editing { store: Some(p.store.clone()), rule: had, find: rune::TextEdit::new(""), every: false, now: None });
                 phones[0].choose_rule(c, &mut Tx::at(now));
             }
             (None, Some(had)) => {
@@ -479,7 +479,7 @@ fn a_kept_copy_with_a_part_missing_is_read_again_whole() {
         }
     };
     assert_eq!(asked(full.clone()), "t1");
-    for cut in [|v: &mut store::Views| v.accounts = None, |v: &mut store::Views| v.plan = None, |v: &mut store::Views| v.rules = None, |v: &mut store::Views| v.lenses = None] {
+    for cut in [|v: &mut store::Views| v.accounts = None, |v: &mut store::Views| v.plan.as_mut().unwrap().by_cadence = None, |v: &mut store::Views| v.plan = None, |v: &mut store::Views| v.rules = None, |v: &mut store::Views| v.lenses = None] {
         let mut v = full.clone();
         cut(&mut v);
         assert_eq!(asked(v), "", "it passed for the newest");

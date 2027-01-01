@@ -129,6 +129,21 @@ impl Client {
         }
     }
 
+    /// What's read only when it's looked at.
+    pub fn look(&self, look: &crate::looks::Look) -> Result<(crate::looks::Seen, String), Error> {
+        use crate::looks::{Look, Seen};
+        fn new<T>(r: Read<T>) -> Result<(T, String), Error> {
+            match r {
+                Read::New(x, tag) => Ok((x, tag)),
+                Read::Same => Err(Error::Trouble("T".into())),
+            }
+        }
+        match look {
+            Look::Stores(name) => new(self.read(&format!("category?name={}", encode(name)), None)?).map(|(x, tag)| (Seen::Stores(x), tag)),
+            Look::Theirs(who) => new(self.read(&format!("plan?person={}", encode(who)), None)?).map(|(x, tag)| (Seen::Theirs(x), tag)),
+        }
+    }
+
     /// Spending's charts.
     pub fn spending(&self, ask: &crate::explore::Ask) -> Result<(crate::model::Spend, String), Error> {
         let lens = serde_json::to_string(&ask.lens).unwrap_or_default();
@@ -260,8 +275,11 @@ impl Client {
 
     /// Make `rule` so; `was` is the Category it gave as the person saw it. `back`, when this undoes another, is where
     /// the Moves that one cleared were.
-    pub fn rule(&self, rule: &Rule, was: Option<&str>, back: Option<(&str, &AlwaysWas)>) -> Result<Changed, Error> {
+    pub fn rule(&self, rule: &Rule, tagged: bool, was: Option<&str>, back: Option<(&str, &AlwaysWas)>) -> Result<Changed, Error> {
         let mut sent = json!({ "store": rule.store, "source": rule.source, "category": rule.category, "was": was });
+        if tagged {
+            sent["tag"] = json!(rule.tag);
+        }
         if let Some((category, undo)) = back {
             sent["tag"] = json!(rule.tag);
             // A removal took no Moves.

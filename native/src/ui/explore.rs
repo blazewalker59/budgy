@@ -47,7 +47,7 @@ pub fn view(s: &State, f: Frame) -> El {
 }
 
 /// It couldn't be had, and the way to ask again.
-fn missed(code: &str, f: Frame) -> El {
+pub fn missed(code: &str, f: Frame) -> El {
     row()
         .key("missed")
         .w_full()
@@ -222,6 +222,7 @@ fn category(s: &State, x: &Spend, c: &CategoryShare, f: Frame) -> El {
         beside: None,
         all: x.selecting.then_some(c.total),
         on,
+        trend: None,
     };
     against(&a, f).checked(on).description("Filters to it").on_press(move |s: &mut State, tx: &mut Tx| s.filter(Filter::Category(name.clone()), tx))
 }

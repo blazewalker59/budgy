@@ -91,6 +91,19 @@ pub struct Against<'a> {
     pub all: Option<i64>,
     /// The filter is on it.
     pub on: bool,
+    /// Its last months, oldest first, and how many of them the figure averages.
+    pub trend: Option<(&'a [i64], usize)>,
+}
+
+/// Months as a row of small marks, those past the Target in its colour.
+fn spark(all: &[i64], strong: usize, target: Option<i64>, t: &super::theme::Theme) -> El {
+    let all = &all[all.len().saturating_sub(12)..];
+    let most = all.iter().copied().chain(target).max().unwrap_or(0).max(1) as f32;
+    let bars = all.iter().enumerate().map(|(i, v)| {
+        let ink = if target.is_some_and(|x| *v > x) { t.over } else { t.accent };
+        el().size(2.5, (*v as f32 / most * 18.0).clamp(1.0, 18.0)).radius(1.0).fill(if i + strong >= all.len() { ink } else { t.muted.alpha(0.45) })
+    });
+    row().h(18.0).gap(1.5).items_end().a11y_hidden().children(bars)
 }
 
 /// What the columns under it are, at the end of their part's own line. Large text has no columns: each row says it
@@ -137,6 +150,7 @@ pub fn against(x: &Against, f: Frame) -> El {
                 .gap(space::COLUMN)
                 .center_y()
                 .child(name)
+                .children(x.trend.filter(|_| f.width > 385.0).map(|(all, n)| spark(all, n, x.target, &t)))
                 .child(row().min_w(space::NOW).justify_end().child(figure(format!("{}-now", x.figures), now, BODY, now_ink, f)))
                 .child(row().min_w(space::TARGET).justify_end().child(target(BODY_BOLD))),
         )
@@ -374,6 +388,7 @@ pub struct Row {
     title: String,
     /// Before it all.
     lead: Option<El>,
+    lead_w: f32,
     /// Before its name.
     chip: Option<(El, usize)>,
     quiet: bool,
@@ -385,7 +400,7 @@ pub struct Row {
 }
 
 pub fn thing(thing: Thing, title: impl Into<String>) -> Row {
-    Row { thing, title: title.into(), lead: None, chip: None, quiet: false, still: false, under: None, end: None, end_w: 0.0 }
+    Row { thing, title: title.into(), lead: None, lead_w: 0.0, chip: None, quiet: false, still: false, under: None, end: None, end_w: 0.0 }
 }
 
 /// About how wide words are, in a size of type.
@@ -395,8 +410,14 @@ fn wide(words: &str, size: f32) -> f32 {
 
 impl Row {
     /// The day it's due, in the days' own column.
-    pub fn due(mut self, day: &str, ink: Color) -> Row {
-        self.lead = Some(row().w(space::DATE - 10.0).child(text(day.to_string()).font(SMALL_BOLD).color(ink)));
+    pub fn due(self, day: &str, ink: Color) -> Row {
+        self.due_in(day, ink, space::DATE)
+    }
+
+    /// The same, in a column of its own width.
+    pub fn due_in(mut self, day: &str, ink: Color, w: f32) -> Row {
+        self.lead_w = w;
+        self.lead = Some(row().w(w - 10.0).child(text(day.to_string()).font(SMALL_BOLD).color(ink)));
         self
     }
 
@@ -439,7 +460,7 @@ impl Row {
     /// `said` is all of it, aloud.
     pub fn build(self, key: Option<String>, said: String, f: Frame) -> El {
         let t = f.t;
-        let room = f.width - 2.0 * space::EDGE - self.lead.as_ref().map_or(0.0, |_| space::DATE) - self.end_w - 10.0 - self.chip.as_ref().map_or(0.0, |c| c.1 as f32 * 8.0 + 26.0);
+        let room = f.width - 2.0 * space::EDGE - self.lead_w - self.end_w - 10.0 - self.chip.as_ref().map_or(0.0, |c| c.1 as f32 * 8.0 + 26.0);
         let one = !f.tight() && self.under.as_ref().is_none_or(|(u, _)| wide(&self.title, 17.0) + wide(u, 14.0) + 12.0 < room);
         let name = text(self.title).font(BODY_BOLD).color(if self.quiet { t.muted } else { t.ink }).wrap().shrink().min_w(0.0);
         let under = self.under.map(|(words, ink)| text(words).font(SMALL).color(ink));

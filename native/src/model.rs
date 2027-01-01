@@ -51,6 +51,27 @@ pub struct Overview {
     pub due: Vec<MonthDue>,
 }
 
+/// The Stores behind a Category, over the Plan's months.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryStores {
+    pub months: u32,
+    /// Purchases moved there one at a time, which aren't in `stores`.
+    pub moved: u32,
+    pub stores: Vec<StoreIn>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StoreIn {
+    pub store: String,
+    /// What the bank calls its purchases.
+    pub source: String,
+    pub amount: i64,
+    pub purchases: u32,
+    /// Where its own rule puts it, if it has one.
+    pub rule: Option<String>,
+    pub tag: Option<Tag>,
+}
+
 /// What Spending's charts are over.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Period {
@@ -403,6 +424,12 @@ pub struct Plan {
     pub spans: Vec<Span>,
     pub categories: Vec<PlanCategory>,
     pub bills: Vec<BillLine>,
+    /// Bills by how often they're paid; None from a copy kept before there was such a thing.
+    #[serde(default)]
+    pub by_cadence: Option<BillGroups>,
+    /// Every due date of a year, and any of last month's that's still open.
+    #[serde(default)]
+    pub by_month: Vec<BillMonth>,
     pub forecast: Vec<Ahead>,
     pub suggestions: Vec<BillIdea>,
     pub pay: Pays,
@@ -494,6 +521,17 @@ impl Cadence {
         }
     }
 
+    /// Over its group.
+    pub fn group(self) -> &'static str {
+        match self {
+            Cadence::Once => "One-off",
+            Cadence::Monthly => "Monthly",
+            Cadence::Quarterly => "Every 3 months",
+            Cadence::Semiannual => "Twice a year",
+            Cadence::Annual => "Yearly",
+        }
+    }
+
     pub fn months(self) -> i64 {
         match self {
             Cadence::Once => 0,
@@ -545,7 +583,69 @@ pub struct BillLine {
     /// Its share of a month, kept out of Targets.
     pub monthly: i64,
     pub in_target: bool,
+    /// When it's paid, as suits how often: "21st", "Feb 5 · Aug 5".
+    #[serde(default)]
+    pub when: String,
+    /// Past due with no payment: why, as far as can be told.
+    #[serde(default)]
+    pub unpaid: Option<Unpaid>,
     pub paid: Vec<Due>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "lowercase")]
+pub enum Unpaid {
+    /// A charge can take a few days.
+    Posting,
+    /// What usually pays it has nothing since before it was due.
+    Behind { account: String, last: String },
+    /// This looks like it, under another name or Category.
+    Maybe { charge: Payment },
+    Late,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Payment {
+    pub id: String,
+    pub date: String,
+    pub store: String,
+    pub category: String,
+    pub amount: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BillGroups {
+    /// Every bill that repeats, a month and a year.
+    pub monthly: i64,
+    pub yearly: i64,
+    pub groups: Vec<BillGroup>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BillGroup {
+    pub cadence: Cadence,
+    /// Each time they're all paid, and what that is a month.
+    pub total: i64,
+    pub monthly: i64,
+    /// Their ids, in the order of the month or the year.
+    pub plans: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BillMonth {
+    pub month: String,
+    /// Of bills paid every month, and of the rest.
+    pub monthly: i64,
+    pub rest: i64,
+    pub bills: Vec<DueDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DueDate {
+    pub plan: String,
+    pub due: String,
+    pub amount: i64,
+    pub paid: Option<String>,
 }
 
 /// A day a bill was due, and the payment if there was one.
@@ -584,6 +684,15 @@ pub struct BillIdea {
     pub cadence: Cadence,
     pub amount: i64,
     pub next_due: String,
+    /// The last few it's known by.
+    #[serde(default)]
+    pub charges: Vec<Charge>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Charge {
+    pub date: String,
+    pub amount: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -18,6 +18,19 @@ pub fn people(lens: &crate::lens::Lens) -> HashMap<String, (crate::lens::Lens, S
     all.into_iter().filter(|o| lens.people.len() == 1 && o.person == lens.people.first().cloned()).map(|o| (o.month.clone(), (lens.clone(), String::new(), o))).collect()
 }
 
+/// What's read only when it's looked at.
+pub fn seen(look: &crate::looks::Look) -> Option<crate::looks::Seen> {
+    use crate::looks::{Look, Seen};
+    let named = |all: &str, key: &str, name: &str| -> Option<serde_json::Value> {
+        let all: Vec<serde_json::Value> = serde_json::from_str(all).expect("the demo's own");
+        all.into_iter().find(|x| x[key] == name)
+    };
+    Some(match look {
+        Look::Stores(name) => Seen::Stores(serde_json::from_value(named(include_str!("demo/stores.json"), "name", name)?).expect("the demo's Stores")),
+        Look::Theirs(who) => Seen::Theirs(serde_json::from_value(named(include_str!("demo/plan-people.json"), "person", who)?["plan"].take()).expect("the demo's people")),
+    })
+}
+
 /// Spending's charts: any period, or the last three months with one filter on.
 pub fn spend(ask: &crate::explore::Ask) -> Option<crate::model::Spend> {
     use crate::model::{Period, Spend};

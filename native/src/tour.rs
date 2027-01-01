@@ -65,7 +65,7 @@ fn steps() -> &'static [Step] {
             (21.0, |s, tx| s.back(tx)),
             (21.5, |s, _| s.tab = Tab::Plan),
             (24.0, |s, _| s.on_bills = true),
-            (27.0, |s, tx| s.open_page(Page::Category, "Groceries", tx)),
+            (27.0, |s, tx| s.open_category("Groceries", tx)),
             (30.0, |s, tx| s.back(tx)),
             (30.5, |s, _| s.tab = Tab::Accounts),
             (33.0, |s, _| s.on_money = true),

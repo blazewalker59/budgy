@@ -2,7 +2,7 @@
 
 use rune::{El, TextEdit, Tx, col, icon, row, text, text_input};
 
-use super::parts::{act, above, boxed, danger, now as here, page, round, rows, thing, tool};
+use super::parts::{act, above, boxed, choose, danger, now as here, page, round, rows, thing, tool};
 use super::theme::{space, *};
 use super::{Frame, TOUCH, icons, tiles};
 use crate::model::{Rule, Suggested};
@@ -77,7 +77,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
             }
             let first = s.suggested_for(store);
             let names = if e.every { tiles::all(s, &first) } else { first };
-            let now = e.rule.as_ref().and_then(|r| r.category.as_deref());
+            let now = e.now.as_deref().or(e.rule.as_ref().and_then(|r| r.category.as_deref()));
             let grid = tiles::grid(s, &names, now, None, f, |name| move |s: &mut State, tx: &mut Tx| s.choose_rule(&name, tx));
             let more = tiles::more("rule-more", e.every, f).on_press(|s: &mut State| {
                 if let Some(e) = &mut s.editing {
@@ -91,9 +91,16 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
                 if r.source.is_some() && r.category.is_some() && s.rule_for(&r.store).is_none() {
                     acts.push(here("rule-widen", "Use for every purchase", f).on_press(|s: &mut State, tx: &mut Tx| s.widen_rule(tx)));
                 }
-                acts.push(danger("rule-remove", "Remove rule", f).on_press(|s: &mut State, tx: &mut Tx| s.remove_rule(tx)));
+                if r.category.is_some() || r.tag.is_some() {
+                    acts.push(danger("rule-remove", "Remove rule", f).on_press(|s: &mut State, tx: &mut Tx| s.remove_rule(tx)));
+                }
             }
-            let inside = col().w_full().gap(18.0).child(head).child(grid).child(row().w_full().mt(-10.0).child(more));
+            let mut inside = col().w_full().gap(18.0).child(head).child(grid).child(row().w_full().mt(-10.0).child(more));
+            if let Some(r) = &e.rule {
+                let mut all = vec![(None, "As its Category", t.accent)];
+                all.extend(super::plan::tags(&t).map(|(x, name, ink)| (Some(x), name, ink)));
+                inside = inside.child(choose("store-tag", &all, r.tag, |s, x, tx| s.tag_store(x, tx), f).mt(-8.0));
+            }
             if acts.is_empty() { inside } else { inside.child(above(rows(acts, f), f).mt(-10.0)) }
         }
     };

@@ -33,7 +33,14 @@ pub enum Save {
     Unalways { store: String, category: String, undo: Option<AlwaysWas> },
     /// A rule as it should be, no Category to remove it. `back`, when it undoes one: where that one put things, and
     /// what its answer said it took.
-    Rule { rule: Rule, was: Option<String>, back: Option<(String, Option<AlwaysWas>)> },
+    /// `tagged` when its Tag is what changes: otherwise the server keeps the one there is.
+    Rule {
+        rule: Rule,
+        #[serde(default)]
+        tagged: bool,
+        was: Option<String>,
+        back: Option<(String, Option<AlwaysWas>)>,
+    },
     Dismiss { store: String, category: String },
     Plan(Edit),
 }
@@ -141,6 +148,8 @@ pub enum Job {
     Month(String),
     /// A month with Overview's filter on.
     Glance(Box<crate::lens::Lens>, String),
+    /// What's read only when it's looked at.
+    Look(crate::looks::Look),
     /// Spending's charts.
     Explore(Box<crate::explore::Ask>),
     House(Ask),
@@ -152,6 +161,7 @@ pub enum Answer {
     Saved(Save, Result<Box<Changed>, Error>),
     Budget(u64, Result<Option<Box<Budget>>, Error>),
     Month(String, Result<Box<(Overview, String)>, Error>),
+    Look(crate::looks::Look, Result<Box<(crate::looks::Seen, String)>, Error>),
     Explore(Box<crate::explore::Ask>, Result<Box<(crate::model::Spend, String)>, Error>),
     Glance(Box<crate::lens::Lens>, String, Result<Box<(Overview, String)>, Error>),
     House(Ask, Result<Told, Error>),
@@ -253,9 +263,9 @@ impl Job {
                     Save::Note { id, to, was, .. } => c.note(id, to.as_deref(), was.as_deref()),
                     Save::Always { store, category, was } => c.always(store, Some(category), was.as_deref()),
                     Save::Unalways { store, category, undo } => c.undo_always(store, category, undo.as_ref().unwrap_or(&AlwaysWas::default())),
-                    Save::Rule { rule, was, back } => {
+                    Save::Rule { rule, tagged, was, back } => {
                         let back = back.as_ref().and_then(|(c, u)| Some((c.as_str(), u.as_ref()?)));
-                        c.rule(rule, was.as_deref(), back)
+                        c.rule(rule, *tagged, was.as_deref(), back)
                     }
                     Save::Dismiss { store, category } => c.dismiss(store, category),
                     Save::Plan(edit) => c.edit(edit),
@@ -270,6 +280,10 @@ impl Job {
             Job::Glance(lens, m) => {
                 let r = c.glance(&m, &lens).map(Box::new);
                 Answer::Glance(lens, m, r)
+            }
+            Job::Look(look) => {
+                let r = c.look(&look).map(Box::new);
+                Answer::Look(look, r)
             }
             Job::Explore(ask) => {
                 let r = c.spending(&ask).map(Box::new);
@@ -379,10 +393,11 @@ impl State {
                 return on_ui(|s, _| s.live.auth = Auth::Out(None));
             };
             let session = store::begin();
-            let (copy, chart) = (store::load(), store::chart());
+            let (copy, chart, by_date) = (store::load(), store::chart(), store::flag("bills-by-date"));
             on_ui(move |s, tx| {
                 s.card.tab = chart;
                 s.open(Client::new(&base, &token), session, copy, tx);
+                s.by_date = by_date;
                 tx.instant();
             });
         });
@@ -401,7 +416,7 @@ impl State {
         let whole = copy.purchases.is_some() && !v.overviews.is_empty();
         self.live = Live { auth: Auth::In, client: Some(client), session, at: v.at, me: v.me, saves: copy.saves.into(), ..Live::default() };
         // Nor one with a part missing: an older build, or an older server, may have left it out.
-        let whole = whole && v.rules.is_some() && v.plan.is_some() && v.accounts.is_some() && v.lenses.is_some();
+        let whole = whole && v.rules.is_some() && v.plan.as_ref().is_some_and(|p| p.by_cadence.is_some()) && v.accounts.is_some() && v.lenses.is_some();
         self.live.tag = if whole { v.tag } else { String::new() };
         (self.months, self.views, self.choices, self.rules, self.plan, self.accounts) = (v.months, v.overviews, v.choices, v.rules, v.plan, v.accounts);
         (self.house, self.lenses, self.banks) = (v.house, v.lenses, v.banks);
@@ -556,6 +571,12 @@ impl State {
         if now < self.live.next {
             tx.wake_at(self.live.next);
             if self.live.fails == 0
+                && let Some(look) = self.next_look(now)
+            {
+                self.looks.asked = Some(look.clone());
+                self.ask(Job::Look(look));
+            }
+            if self.live.fails == 0
                 && let Some(job) = self.next_explore(now)
             {
                 if let Job::Explore(ask) = &job {
@@ -608,6 +629,24 @@ impl State {
                             Some(b) => self.newest(*b, tx),
                         }
                         self.keep_views();
+                    }
+                    Err(e) => self.failed(e, tx),
+                }
+            }
+            Answer::Look(look, r) => {
+                self.looks.asked = None;
+                match r {
+                    Ok(got) => {
+                        let (x, tag) = *got;
+                        if tag != self.live.tag {
+                            self.sooner(tx);
+                        }
+                        self.saw(look, tag, x);
+                        tx.animated();
+                    }
+                    Err(e @ (Error::Trouble(_) | Error::Refused(_))) => {
+                        let part = if matches!(look, crate::looks::Look::Stores(_)) { Part::Categories } else { Part::Plan };
+                        self.looks.trouble = Some((look, part.code(&e), tx.clock() + AGAIN));
                     }
                     Err(e) => self.failed(e, tx),
                 }
@@ -681,7 +720,7 @@ impl State {
     /// Someone's asked for it.
     pub fn try_again(&mut self, tx: &mut Tx) {
         self.soon(tx);
-        self.explore.trouble = None;
+        (self.explore.trouble, self.looks.trouble) = (None, None);
         tx.haptic(rune::Haptic::Selection);
         self.live_poll(tx);
     }
@@ -885,7 +924,7 @@ impl State {
                 self.live.notice = Some(said);
                 return;
             }
-            Save::Rule { rule, back: None, .. } => Save::Rule { rule, was: now.clone(), back: None },
+            Save::Rule { rule, tagged, back: None, .. } => Save::Rule { rule, tagged, was: now.clone(), back: None },
             Save::Unalways { store, .. } | Save::Rule { rule: Rule { store, .. }, .. } => {
                 self.live.notice = Some(format!("{store}'s rule was just changed, so it stays."));
                 return;

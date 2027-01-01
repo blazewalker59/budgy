@@ -286,6 +286,6 @@ mod tests {
         s.open_search(&mut Tx::at(1.0));
         let n = s.with_words("groceries", 3).1;
         s.find_only(s.read_search("groceries"), &mut Tx::at(2.0));
-        assert!(!s.searching && s.tab == Tab::Spending && s.found().0 == n && n > 3);
+        assert!(!s.searching && s.tab == Tab::Spending && s.found() == n && n > 3);
     }
 }

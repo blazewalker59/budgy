@@ -1,21 +1,24 @@
-//! Spending: every purchase, in the order chosen, a line each.
+//! Spending: its charts over its purchases, in the order chosen, a line each.
 
 use std::borrow::Cow;
 
-use rune::{El, KeyboardDismissMode, ScrollPos, ScrollSpec, Transition, Tx, col, el, icon, row, text};
+use rune::{El, KeyboardDismissMode, ScrollSpec, Transition, Tx, col, el, icon, row, text};
 
-use super::parts::{dates_w, mark, round, tool, words};
+use super::explore::{self, Split};
+use super::parts::{dates_w, mark};
 use super::theme::space::{DATE, EDGE};
 use super::theme::{rule, shape, *};
-use super::{Frame, TOUCH, glyphs, icons, stage};
+use super::{Frame, TOUCH, glyphs, icons};
 use crate::demo::UNSORTED;
 use crate::model::{Purchase, day, dollars, near};
 use crate::state::{Order, State};
 
 /// About a screenful of lines.
 const SHORT: usize = 20;
-/// The filters in use, the order and Rules: one row, that goes up out of the way as the list goes down.
-const TOOLS: f32 = 48.0;
+/// A purchase on one line.
+const LINE: f32 = 46.0;
+/// Over a part of the list.
+pub const HEAD_H: f32 = 30.0;
 
 /// What needn't be on every line: the filter says it already.
 #[derive(Clone, Copy, PartialEq)]
@@ -73,7 +76,7 @@ fn line_h(s: &State, p: &Purchase, said: Said, f: Frame) -> f32 {
     } else if f.tight() || (p.note.is_some() && parts(p, said).2.is_some()) {
         60.0
     } else {
-        46.0
+        LINE
     }
 }
 
@@ -98,15 +101,21 @@ pub fn view(s: &State, f: Frame) -> El {
             .transition_motion(crate::state::TURN, rune::Anim::INSTANT)
             .growth(rune::GrowthSpec::default())
             .virtual_rows(
-                count,
-                46.0,
-                |s: &State, i| s.lines.get(i).map_or(Cow::Borrowed(""), |l| Cow::Owned(format!("buy-{}", s.purchases.items[l.at].id))),
+                count + usize::from(s.others > 0),
+                LINE,
+                |s: &State, i| s.lines.get(i).map_or(Cow::Borrowed("others"), |l| Cow::Owned(format!("buy-{}", s.purchases.items[l.at].id))),
                 move |s: &State, i| match s.lines.get(i) {
-                    Some(l) => line(s, &s.purchases.items[l.at], said, l.dated, l.sum, i > 0, f),
-                    None => el(),
+                    Some(l) => {
+                        let r = line(s, &s.purchases.items[l.at], said, l.dated, l.sum, i > 0 && l.head.is_none(), f);
+                        match l.head {
+                            Some(h) => col().w_full().child(explore::head(s, h, f).key("head")).child(r.key("line")),
+                            None => r,
+                        }
+                    }
+                    None => explore::others(s, f),
                 },
             )
-            .virtual_row_heights(move |s: &State, i| s.lines.get(i).map_or(46.0, |l| line_h(s, &s.purchases.items[l.at], said, f)))
+            .virtual_row_heights(move |s: &State, i| s.lines.get(i).map_or(64.0, |l| line_h(s, &s.purchases.items[l.at], said, f) + if l.head.is_some() { HEAD_H } else { 0.0 }))
             .virtual_rows_version(s.lines_rev)
     };
     let feed = col()
@@ -116,66 +125,17 @@ pub fn view(s: &State, f: Frame) -> El {
         .h(0.0)
         .grow(1.0)
         .min_h(0.0)
-        .child(list.pt(f.top + TOOLS).pb(f.end()))
+        .child(list.pb(f.end()))
         .scroll(ScrollSpec::default())
         .always_bounce_y(true)
-        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-        .on_scroll_offset(|p: ScrollPos| stage::tucked(p.offset[1], p.max[1], TOOLS));
-    let tools = row()
-        .key("tools")
-        .absolute(0.0, f.top)
-        .w_full()
-        .h(TOOLS)
-        .px(EDGE)
-        .center_y()
-        .fill(t.background)
-        .child(tools(s, f))
-        .paint_order(1)
-        .live_offset(&stage::tuck());
-    // The clock and the battery keep their own ground, and the tools go up behind it.
-    let cap = el().key("cap").absolute(0.0, 0.0).w_full().h(f.top).fill(t.background).paint_order(2).inert();
-    // Over the list, and read before it.
-    col().key("spending").w_full().h_full().child(tools).child(cap).child(feed).children(orders(s, f))
-}
-
-/// One row: what it's narrowed to and comes to, how it's ordered, and the way to Rules.
-fn tools(s: &State, f: Frame) -> El {
-    let t = f.t;
-    let open = |s: &mut State, tx: &mut Tx| {
-        tx.blur();
-        s.lens_form(false);
-    };
-    let order = |s: &mut State, tx: &mut Tx| {
-        s.ordering = !s.ordering;
-        tx.blur();
-    };
-    let on = s.lens.filters();
-    let said = s.query.text.trim().to_string();
-    if on.is_empty() && said.is_empty() {
-        let mut left = row().gap(14.0).child(tool("filter", "Filter", Some(&icons::FILTER), f).on_press(open));
-        // Where what's categorized by itself is looked after.
-        if s.rules.is_some() {
-            left = left.child(words("open-rules", "Rules", None, None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)));
-        }
-        left = left.child(words("open-charts", "Charts", None, None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.open_charts(tx)));
-        // Large text leaves no room for its name.
-        let button = if f.width < 340.0 { round("order", "Sort", &icons::ORDER, 20.0, t.accent).mr(-9.0) } else { words("order", s.order.name(), Some(&icons::ORDER), None, t.accent).label("Sort") };
-        let order = button.a11y_value(s.order.name()).expanded(s.ordering).on_press(order);
-        return row().w_full().gap(12.0).justify_between().child(left).child(order);
+        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag);
+    let page = col().key("spending").w_full().h_full().pt(f.top);
+    // Nothing to draw a chart of.
+    if s.purchases.items.is_empty() {
+        return page.child(feed);
     }
-    let (n, sum) = s.found();
-    let small = |key: &'static str, name: &str, glyph| round(key, name, glyph, 20.0, t.accent).w(38.0);
-    let total = text(dollars(sum, false)).key("found").role("status").label(format!("{} in {n} {}", dollars(sum, true), if n == 1 { "purchase" } else { "purchases" })).font(BODY_BOLD).color(t.ink).pl(8.0).pr(2.0);
-    let chips = row().key("chips").w(0.0).grow(1.0).min_w(0.0).h(TOUCH).child(super::lens::chips(s, on, said, false, f)).scroll_x();
-    row()
-        .w_full()
-        .center_y()
-        .child(small("filter", "Filter", &icons::FILTER).ml(-9.0).on_press(open))
-        .child(chips)
-        .children((n > 0).then_some(total))
-        .child(small("order", "Sort", &icons::ORDER).a11y_value(s.order.name()).expanded(s.ordering).on_press(order))
-        // Rules is there with no filter on; what these come to over time is what's asked of a filter.
-        .child(small("open-charts", "Charts", &icons::CHARTS).mr(-9.0).on_press(|s: &mut State, tx: &mut Tx| s.open_charts(tx)))
+    let split = Split::of(s, f, if f.narrow() { 66.0 } else if f.tight() { 60.0 } else { LINE });
+    page.child(explore::view(s, split, f)).child(explore::handle(s, split, f)).child(feed).children(orders(s, f)).children(explore::periods(s, f))
 }
 
 /// The orders to choose from, under their button.

@@ -177,7 +177,7 @@ fn i_first(s: &State, o: &Overview) -> bool {
     s.months.get(s.at) == Some(&o.month)
 }
 
-fn short(cents: i64) -> String {
+pub(super) fn short(cents: i64) -> String {
     let d = (cents as f64 / 100.0).round() as i64;
     if d >= 10_000 || (d >= 1000 && d % 1000 == 0) {
         format!("${}k", d / 1000)

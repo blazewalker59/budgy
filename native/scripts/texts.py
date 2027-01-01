@@ -9,7 +9,7 @@ APP = "./target/debug/budgy-phone"
 SIZES = ["375x667", "402x874", "440x956"]
 TEXTS = ["1", "1.35", "1.9"]
 # The demo is on Dec 18, mid-month. These are it on a year's first and last day, a month's last and a leap day.
-MENU = re.compile(r"/(months-menu|orders|only|whose)(/|$)")
+MENU = re.compile(r"/(months-menu|orders|periods|only|whose)(/|$)")
 NEW = ["overview", "setup-card", "spending", "budget", "bills", "bills-by-date", "accounts", "money-in", "pay", "worth", "updates", "first-targets", "filter", "search"]
 DAYS = sorted(os.listdir("scripts/days"))
 
@@ -56,6 +56,9 @@ def things(tree):
             clips[e["path"]] = e["rect"]
         x, y, w, h = e["rect"]
         painted = e.get("fill", "#00000000")[7:] not in ("", "00")
+        # Everyone's bar, that a figure is written on.
+        if e.get("key") == "ground":
+            continue
         # A hairline is a rule, and something as wide as the phone is the ground.
         if e["opacity"] * e["layerOpacity"] < 0.05 or not (e["role"] == "icon" or painted) or min(w, h) < 3 or w > wide - 2:
             continue
@@ -103,7 +106,7 @@ def check(job):
             elif over[0] > -3 and over[1] > 1 and min(len(a), len(b)) > 1:
                 bad.append(f"{where}: {a!r} touches {b!r}")
         for q, glyph, name, y in paint:
-            if layer(p) != layer(q) or p.startswith(q + "/") or q.startswith(p + "/"):
+            if p == q or layer(p) != layer(q) or p.startswith(q + "/") or q.startswith(p + "/"):
                 continue
             over = min(x[2], y[2]) - max(x[0], y[0]), min(x[3], y[3]) - max(x[1], y[1])
             if over[1] > 1 and over[0] > (0 if glyph else 1):

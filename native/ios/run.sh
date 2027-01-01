@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the iPhone app for the simulator, installs it on DEVICE and opens it, on the demo.
 #   [DEVICE="iPhone 17e"] [CONFIG=Release] ios/run.sh
-#   TOUR=categorize|order|all|move|month ios/run.sh plays that by itself, to record (src/tour.rs)
+#   TOUR=categorize|order|all|move|month|halves ios/run.sh plays that by itself, to record (src/tour.rs)
 # Development only: under its own id, signed for no team.
 set -e
 cd "$(dirname "$0")/.."

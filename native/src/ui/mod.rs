@@ -110,7 +110,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .motion(motion::PAGE)
         .page(move |p| {
             let (key, page) = match (p, s.tab) {
-                (Page::Charts, _) => ("charts", explore::view(s, f)),
                 (Page::Rules, _) => ("rules", rules::view(s, f)),
                 (Page::Category, _) => ("category", plan::category(s, f)),
                 (Page::Bill, _) => ("bill", plan::bill(s, f)),

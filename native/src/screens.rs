@@ -4,6 +4,9 @@
 use rune::{TextEdit, Tx};
 use serde_json::Value;
 
+use crate::explore::{Chart, Size};
+use crate::lens::Filter;
+use crate::model::Period;
 use crate::plan::Form;
 use crate::state::{Order, Page, State, Tab};
 
@@ -25,9 +28,84 @@ pub const ALL: &[(&str, Show)] = &[
     ("months", |s, _| s.choosing_month = true),
     ("month-before", |s, tx| s.turn_to(s.at - 1, 402.0, true, tx)),
     ("search", |s, tx| s.open_search(tx)),
-    ("charts", |s, tx| {
+    ("spending-one", |s, tx| {
         s.tab = Tab::Spending;
-        s.open_charts(tx)
+        let name = s.spend().unwrap().0.categories[2].name.clone();
+        s.tap_bar(&name, tx)
+    }),
+    ("spending-accounts", |s, tx| {
+        s.tab = Tab::Spending;
+        let name = s.spend().unwrap().0.categories[0].name.clone();
+        s.tap_bar(&name, tx);
+        s.use_chart(Chart::Accounts, tx)
+    }),
+    ("spending-stores", |s, tx| {
+        s.tab = Tab::Spending;
+        s.use_chart(Chart::Stores, tx)
+    }),
+    ("spending-months", |s, tx| {
+        s.tab = Tab::Spending;
+        s.use_chart(Chart::Months, tx);
+        let m = s.spend().unwrap().0.trend[4].month.clone();
+        s.tap_bar(&m, tx)
+    }),
+    // The last bar, and the last purchase with the way to the earlier ones.
+    ("spending-ends", |s, tx| {
+        s.tab = Tab::Spending;
+        tx.scroll_to_instant("chart-0-scroll", 0.0, 1e6);
+        tx.scroll_to_instant("spending-scroll", 0.0, 1e6)
+    }),
+    ("spending-year", |s, tx| {
+        s.tab = Tab::Spending;
+        s.use_chart(Chart::Months, tx);
+        s.use_span(Period::Twelve, None, tx)
+    }),
+    ("spending-months-one", |s, tx| {
+        s.tab = Tab::Spending;
+        s.filter(Filter::Category("Groceries".into()), tx);
+        s.use_chart(Chart::Months, tx)
+    }),
+    ("spending-person", |s, tx| {
+        s.tab = Tab::Spending;
+        s.filter(Filter::Person(s.accounts.as_ref().unwrap().owners[1].clone()), tx)
+    }),
+    ("spending-small", |s, tx| {
+        s.tab = Tab::Spending;
+        s.use_size(Size::Small, tx)
+    }),
+    ("spending-list", |s, tx| {
+        s.tab = Tab::Spending;
+        s.use_size(Size::Shut, tx)
+    }),
+    ("spending-periods", |s, _| (s.tab, s.explore.choosing) = (Tab::Spending, true)),
+    ("spending-others", |s, tx| {
+        s.tab = Tab::Spending;
+        s.show_others(tx);
+        tx.scroll_to_instant("spending-scroll", 0.0, 1e6)
+    }),
+    // A month with nothing in it, and a Household with no Targets.
+    ("spending-none", |s, tx| {
+        s.tab = Tab::Spending;
+        s.use_span(Period::Month, Some("2026-07".into()), tx);
+        let (ask, mut x) = (s.charting(), s.spend().unwrap().0.clone());
+        x.categories.iter_mut().for_each(|c| (c.total, c.selected) = (0, 0));
+        (x.totals.total, x.totals.selected, x.count) = (0, 0, 0);
+        s.explored(ask, String::new(), x);
+        s.purchases.items.retain(|p| !p.date.starts_with("2026-07"));
+        s.relist()
+    }),
+    ("spending-no-targets", |s, tx| {
+        s.tab = Tab::Spending;
+        let (ask, mut x) = (s.charting(), s.spend().unwrap().0.clone());
+        x.categories.iter_mut().for_each(|c| c.target = None);
+        x.totals.target = 0;
+        s.explored(ask, String::new(), x);
+        tx.animated()
+    }),
+    ("spending-trouble", |s, _| {
+        s.tab = Tab::Spending;
+        s.explore.got.clear();
+        s.explore.trouble = Some(("SP-S500".into(), 1e9))
     }),
     ("purchase", |s, tx| {
         s.tab = Tab::Spending;
@@ -208,6 +286,27 @@ pub fn data(name: &str, json: &str) -> String {
     }
     let mut x: Value = serde_json::from_str(json).expect("the demo's own");
     stretch(&mut x, "");
+    // As many Categories as a long-lived Household's, one of them more money back than spent, and some with no Target.
+    if name.starts_with("spending") {
+        for v in x.as_array_mut().into_iter().flatten() {
+            let v = if v.get("view").is_some() { &mut v["view"] } else { v };
+            let Some(all) = v["categories"].as_array_mut() else { continue };
+            for i in 0..9 {
+                let mut c = all[i].clone();
+                c["name"] = format!("{} {}", c["name"].as_str().unwrap_or(""), i + 2).into();
+                for key in ["total", "selected"] {
+                    c[key] = (c[key].as_i64().unwrap_or(0) / 40).into();
+                }
+                if i % 3 == 0 {
+                    c["target"] = Value::Null;
+                }
+                if i == 8 {
+                    (c["total"], c["selected"]) = ((-123_456).into(), (-123_456).into());
+                }
+                all.push(c);
+            }
+        }
+    }
     // The last of the purchases from years ago: their days say so.
     if name == "purchases" {
         for p in x["items"].as_array_mut().into_iter().flatten().rev().take(9) {

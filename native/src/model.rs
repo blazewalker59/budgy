@@ -136,6 +136,9 @@ pub struct SourceShare {
     pub account: String,
     pub amount: i64,
     pub selected: bool,
+    /// What of it the filter finds; None from a server that doesn't say yet.
+    #[serde(default)]
+    pub part: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

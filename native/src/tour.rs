@@ -30,6 +30,14 @@ fn steps() -> &'static [Step] {
             (8.0, |_, tx| tx.blur()),
         ],
         Ok("spending") => &[(1.0, |s, _| s.tab = Tab::Spending)],
+        Ok("halves") => &[
+            (3.0, |s, _| s.tab = Tab::Spending),
+            (5.0, |s, tx| s.tap_bar("Groceries", tx)),
+            (7.0, |s, tx| s.use_chart(crate::explore::Chart::Accounts, tx)),
+            (9.0, |s, tx| s.use_chart(crate::explore::Chart::Months, tx)),
+            (11.0, |s, tx| s.use_size(crate::explore::Size::Small, tx)),
+            (13.0, |s, tx| s.use_size(crate::explore::Size::Half, tx)),
+        ],
         Ok("sign-in") => &[(2.0, |s, _| s.sign_in())],
         Ok("order") => &[
             (2.0, |s, _| s.tab = Tab::Spending),

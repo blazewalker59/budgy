@@ -42,6 +42,9 @@ def check(job):
         zoom = float(scale)
         # A tab's word can be short: there's room beside it, and a near miss lands on it.
         least = [30 if x["role"] == "tab" else 43.5, 43.5]
+        # Spending's bars are a row each, edge to edge, and a second tap takes one back.
+        if (x.get("key") or "").startswith("by-"):
+            least = [22, 33.5]
         if "disabled" not in x.get("states", []) and any(a < b / max(1, min(zoom, 1.4)) - 0.5 for a, b in zip((w, h), least)) and w > 0 and h > 0:
             bad.append(f"{where}: {x['name']!r} is {w:.0f} by {h:.0f}")
         if x["role"] != "tab":
@@ -49,6 +52,9 @@ def check(job):
     for a, b in zip(all, all[1:]):
         # The bar at the bottom and a sheet float: they're read after what's under them.
         if b["role"] == "menu":
+            continue
+        # What's scrolled out of sight is under the next thing only on paper.
+        if {k for k in a["inside"] if k.endswith("-scroll")} != {k for k in b["inside"] if k.endswith("-scroll")}:
             continue
         if a["inside"][:5] == b["inside"][:5] and b["bounds"][1] + b["bounds"][3] < a["bounds"][1] + 1 and b["bounds"][0] < a["bounds"][0] + a["bounds"][2]:
             bad.append(f"{where}: {b['name']!r} is read after {a['name']!r}, under it")

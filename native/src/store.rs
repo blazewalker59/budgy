@@ -36,6 +36,9 @@ pub struct Views {
     pub banks: Option<crate::banks::Banks>,
     #[serde(default)]
     pub lenses: Option<Vec<crate::lens::Saved>>,
+    /// Spending's charts, with no filter on.
+    #[serde(default)]
+    pub spent: Vec<crate::explore::Got>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -99,6 +102,7 @@ fn parts(mut v: serde_json::Value) -> Views {
         house: part(&mut v, "house").flatten(),
         banks: part(&mut v, "banks").flatten(),
         lenses: part(&mut v, "lenses").flatten(),
+        spent: part(&mut v, "spent").unwrap_or_default(),
     }
 }
 
@@ -134,6 +138,17 @@ pub fn keep_flag(name: &str, on: bool) {
     if let Some(dir) = dir() {
         let _ = write_in(&dir, name, if on { b"1" } else { b"0" });
     }
+}
+
+/// The same, for one of a few.
+pub fn keep_small(name: &str, x: u8) {
+    if let Some(dir) = dir() {
+        let _ = write_in(&dir, name, x.to_string().as_bytes());
+    }
+}
+
+pub fn small(name: &str) -> u8 {
+    dir().and_then(|d| std::fs::read_to_string(d.join(name)).ok()).and_then(|x| x.parse().ok()).unwrap_or(0)
 }
 
 /// Light or dark is the phone's, not the person's: it stays when they sign out.

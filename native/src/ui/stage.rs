@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::time::Duration;
 
-use rune::{Color, El, Live, LiveShape, Shape, Tx, canvas_live};
+use rune::{Color, El, LiveShape, Shape, Tx, canvas_live};
 
 use super::theme::Theme;
 use crate::model::{Flow, Pace, Rings, Tag};
@@ -661,14 +661,6 @@ pub fn flow(key: &str, laid: &Laid, inks: Vec<Color>, on: Option<Touched>, size:
 
 // ------------------------------------------------------------ All of it
 
-/// Spending's row of tools: how far it has gone up out of the way.
-#[derive(Default)]
-struct Tuck {
-    up: Option<Live<[f32; 2]>>,
-    at: f32,
-    was: f32,
-}
-
 #[derive(Default)]
 struct Stage {
     now: f64,
@@ -678,7 +670,6 @@ struct Stage {
     rings: HashMap<String, Ring>,
     paces: HashMap<String, Pacing>,
     flows: HashMap<String, Flowing>,
-    tuck: Tuck,
 }
 
 /// A few months' charts are kept.
@@ -745,26 +736,6 @@ pub fn poll(tx: &mut Tx) {
     if on {
         wake(tx);
     }
-}
-
-/// How far up the tools are, for what they're drawn in.
-pub fn tuck() -> Live<[f32; 2]> {
-    with(|st| st.tuck.up.get_or_insert_with(|| Live::new([0.0; 2])).clone())
-}
-
-/// They go up as the list goes down it, and come back with the first move the other way. `by` is as far as they go.
-pub fn tucked(offset: f32, max: f32, by: f32) {
-    with(|st| {
-        let t = &mut st.tuck;
-        // What springs back at either end isn't anyone scrolling.
-        let here = offset.clamp(0.0, max.max(0.0));
-        t.at = if here <= 0.0 { 0.0 } else { (t.at + here - t.was).clamp(0.0, by.min(here)) };
-        t.was = here;
-        let at = t.at;
-        if let Some(up) = &t.up {
-            up.set([0.0, -at]);
-        }
-    });
 }
 
 #[cfg(test)]
@@ -836,27 +807,5 @@ mod tests {
             frames = i;
         }
         assert!((20..180).contains(&frames), "{frames} frames");
-    }
-
-    #[test]
-    fn the_tools_go_up_with_the_list_and_come_back_at_once() {
-        let up = tuck();
-        let at = || up.get()[1];
-        tucked(0.0, 900.0, 44.0);
-        tucked(30.0, 900.0, 44.0);
-        assert_eq!(at(), -30.0);
-        tucked(300.0, 900.0, 44.0);
-        assert_eq!(at(), -44.0);
-        tucked(290.0, 900.0, 44.0);
-        assert_eq!(at(), -34.0);
-        tucked(100.0, 900.0, 44.0);
-        assert_eq!(at(), 0.0);
-        // Pulled past the top, and springing back from past the end.
-        tucked(-60.0, 900.0, 44.0);
-        assert_eq!(at(), 0.0);
-        tucked(900.0, 900.0, 44.0);
-        tucked(960.0, 900.0, 44.0);
-        tucked(900.0, 900.0, 44.0);
-        assert_eq!(at(), -44.0);
     }
 }

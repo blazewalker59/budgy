@@ -51,7 +51,7 @@ pub fn bars(key: &str, label: String, all: Vec<Bar>, line: Option<(i64, Color)>,
 }
 
 /// A mark to measure against: broken, so it isn't taken for the line under a part's name.
-fn dashes(w: f32, ink: Color) -> El {
+pub(super) fn dashes(w: f32, ink: Color) -> El {
     let (dash, gap) = (6.0, 4.0);
     let mut shape = Shape::new();
     for i in 0..(w / (dash + gap)).ceil() as usize {

@@ -17,7 +17,7 @@ import type {
   RulesView,
   SortView,
 } from '@/lib/api/views'
-import type { Plan } from '@/lib/model/types'
+import type { Plan, SavedLens } from '@/lib/model/types'
 import {
   apiTokens,
   bankAccounts,
@@ -1048,6 +1048,47 @@ describe('changes', () => {
     const res = await post(sam, 'phones/sign-out', { id: 'old' })
     const { phones } = (await res.json()) as HouseholdView
     expect(phones.map((p) => p.id)).toEqual(['d-sam'])
+  })
+
+  it('saved Lenses: kept, changed and forgotten, only as they were seen', async () => {
+    const id = 'ln_abc123'
+    const lenses = async (token: string) =>
+      (await read<{ lenses: Array<SavedLens> }>(token, 'lenses')).lenses
+    const save = (token: string, lens: unknown, was: unknown) =>
+      post(token, 'lenses/save', { id, lens, was })
+    const books = { name: 'Books', lens: { stores: ['Books a'], min: 1000 } }
+    const res = await save(sam, books, null)
+    expect(((await res.json()) as { lenses: unknown }).lenses).toEqual([
+      { id, ...books },
+    ])
+    expect(await lenses(riley)).toEqual([{ id, ...books }])
+    expect(await lenses(bob)).toEqual([])
+    // The same id elsewhere is another Household's own.
+    await save(bob, { name: 'Mine', lens: { q: 'x' } }, null)
+    expect(await lenses(sam)).toEqual([{ id, ...books }])
+
+    // What it finds is what the web finds, to the cent.
+    const found = await read<PurchasesView>(
+      sam,
+      `purchases?lens=${encodeURIComponent(JSON.stringify(books.lens))}`,
+    )
+    expect([found.count, found.total]).toEqual([1, 2050])
+
+    const renamed = { ...books, name: 'Reading' }
+    expect((await save(riley, renamed, books)).status).toBe(200)
+    expect((await save(riley, renamed, books)).status).toBe(200)
+    expect((await save(sam, null, books)).status).toBe(409)
+    expect(await lenses(sam)).toEqual([{ id, ...renamed }])
+    expect((await save(sam, { name: 'None', lens: {} }, renamed)).status).toBe(
+      400,
+    )
+    expect((await save(sam, null, renamed)).status).toBe(200)
+    expect(await lenses(riley)).toEqual([])
+    const both = await Promise.all([
+      save(sam, books, null),
+      save(riley, renamed, null),
+    ])
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409])
   })
 
   it('stop suggesting a rule once it’s dismissed', async () => {

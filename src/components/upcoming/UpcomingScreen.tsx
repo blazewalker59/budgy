@@ -312,7 +312,7 @@ function BillRow({
           <BillMark unpaid={unpaid} past={past} />
           {note && <span className="text-xs text-muted">{note}</span>}
         </span>
-        <span className="shrink-0 font-semibold">{dollars(amount)}</span>
+        <span className="text-right font-semibold">{dollars(amount)}</span>
       </button>
     </li>
   )

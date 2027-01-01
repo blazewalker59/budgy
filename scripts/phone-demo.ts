@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { MoneyIn, MoneyInUse } from '@/lib/model/moneyIn'
 import type { AccountKind, Ledger, Txn } from '@/lib/model/types'
+import type { Lens } from '@/lib/model/lens'
 import {
   PERIODS,
   categoryView,
@@ -277,6 +278,11 @@ save(
 save('sort.json', sortView(book))
 save('rules.json', rulesView(book))
 save('plan.json', planView(book))
+/** The Plan against one person's typical months. */
+save(
+  'plan-people.json',
+  ['Sam', 'Riley'].map((person) => ({ person, plan: planView(book, person) })),
+)
 save('accounts.json', accountsView(book, moneyIn, owners))
 const months = monthRange('2026-12', 6)
 save('spending.json', [
@@ -287,6 +293,19 @@ save('spending.json', [
     spendingView(book, { lens: {}, period: 'month', month }),
   ),
 ])
+/** The last three months with one filter on: each Category, Account and person. */
+const only: Array<Lens> = [
+  ...Object.keys(T).map((c) => ({ categories: [c] })),
+  ...ACCOUNTS.map((a) => ({ accounts: [a] })),
+  ...['Sam', 'Riley'].map((p) => ({ people: [p] })),
+]
+save(
+  'spending-only.json',
+  only.map((lens) => ({
+    lens,
+    view: spendingView(book, { lens, period: '3' }),
+  })),
+)
 save(
   'stores.json',
   planView(book).categories.map((c) => categoryView(book, c.name)),

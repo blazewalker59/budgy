@@ -143,8 +143,12 @@ export function planView(book: Book, person: string | null = null) {
       more: l.more,
       /** "21st", "Feb 5 · Aug 5". */
       when: billWhen(l.plan, today),
-      /** Past due with no payment: why, as far as can be told. */
-      unpaid: l.next ? unpaid(book, l.plan, l.next, claimed) : null,
+      /** Past due with no payment: why, as far as can be told. A one-off's for good. */
+      unpaid: l.next
+        ? unpaid(book, l.plan, l.next, claimed)
+        : l.plan.active && l.plan.cadence === 'once' && !l.lastPaid
+          ? unpaid(book, l.plan, l.plan.anchor, claimed)
+          : null,
       /** Each month's share, when it's kept out of Targets. */
       monthly: monthlySetAside(l.plan),
       inTarget: !setAside(l.plan),

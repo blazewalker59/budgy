@@ -1,14 +1,17 @@
 //! Plan: the Budget's Targets, the Categories themselves, bills and pay. Every change says what the person saw, shows
 //! at once, and can be undone exactly. Totals are the server's.
 
+use std::collections::HashMap;
+
 use rune::{Haptic, TextEdit, Tx};
 use rune_kit_core::shell::NavigationStack;
 use serde::{Deserialize, Serialize};
 
+use crate::accounts::{AccountForm, BalanceForm, Held, MoneyForm};
 use crate::demo;
 use crate::live::Save;
-use crate::model::{Bill, BillLine, Cadence, PayCadence, PayLine, PaySchedule, Plan, PlanCategory, Status, Tag, TargetFrom, dollars, month_title, next_month, parse_dollars};
-use crate::state::{Page, State, Tab, UNDO_FOR};
+use crate::model::{Accounts, Bill, BillLine, Cadence, Label, Overview, PayCadence, PayLine, PaySchedule, Plan, PlanCategory, Status, Tag, TargetFrom, dollars, month_title, next_month, parse_dollars};
+use crate::state::{Only, Page, State, UNDO_FOR};
 
 /// One change to the Plan, and what was there.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -23,6 +26,8 @@ pub enum Edit {
     /// `to` None deletes it, `was` None makes it.
     Bill { to: Option<Bill>, was: Option<Bill> },
     Pay { to: Option<PaySchedule>, was: Option<PaySchedule> },
+    /// Something on Accounts.
+    Held(Held),
 }
 
 impl Edit {
@@ -37,6 +42,7 @@ impl Edit {
             Edit::Hide { name, hidden } => Edit::Hide { name, hidden: !hidden },
             Edit::Bill { to, was } => Edit::Bill { to: was, was: to },
             Edit::Pay { to, was } => Edit::Pay { to: was, was: to },
+            Edit::Held(h) => Edit::Held(h.undone()),
         }
     }
 
@@ -57,6 +63,9 @@ impl Edit {
                 _ => None,
             }
         }
+        if let (Edit::Held(a), Edit::Held(b)) = (self, other) {
+            return a.with(b);
+        }
         (bill(self).is_some() && bill(self) == bill(other)) || (category(self).is_some() && category(self) == category(other))
     }
 
@@ -76,6 +85,7 @@ impl Edit {
             Edit::Pay { to: Some(p), was } => format!("{}'s pay {}", p.name, if was.is_some() { "saved" } else { "added" }),
             Edit::Bill { was: Some(b), .. } => format!("{} deleted", b.name),
             Edit::Pay { was: Some(p), .. } => format!("{}'s pay deleted", p.name),
+            Edit::Held(h) => h.words(),
             Edit::Bill { .. } | Edit::Pay { .. } => String::new(),
         }
     }
@@ -148,16 +158,24 @@ impl Edit {
                     None => plan.pay.schedules.push(PayLine { next: p.anchor.clone(), schedule: p.clone(), monthly: 0 }),
                 }
             }
+            Edit::Held(_) => {}
         }
     }
+}
+
+/// What the demo's own sums are made from.
+struct Before {
+    plan: Option<Plan>,
+    accounts: Option<Accounts>,
+    views: HashMap<String, Overview>,
 }
 
 /// The change just made, for Undo.
 pub struct Edited {
     pub words: String,
     edit: Edit,
-    /// The demo's Plan as it was.
-    before: Option<Plan>,
+    /// The demo as it was.
+    before: Option<Box<Before>>,
     pub at: f64,
 }
 
@@ -210,10 +228,32 @@ pub enum Form {
     Category { was: Option<String>, name: TextEdit, tag: Tag, housing: bool },
     Bill(Box<BillForm>),
     Pay(Box<PayForm>),
+    Balance(Box<BalanceForm>),
+    Account(Box<AccountForm>),
+    Money(Box<MoneyForm>),
+    /// Where net worth is counted from.
+    Start { date: String, month: String },
+    Label { was: Label, name: TextEdit, color: String },
+    /// Whether to delete an Account, which can't be undone.
+    Sure { account: String },
 }
 
-fn typed(cents: i64) -> TextEdit {
-    let words = if cents % 100 == 0 { (cents / 100).to_string() } else { format!("{}.{:02}", cents / 100, cents % 100) };
+impl Form {
+    /// The day its calendar is on, and the month it shows.
+    pub fn day(&mut self) -> Option<(&mut String, &mut String)> {
+        match self {
+            Form::Bill(b) => Some((&mut b.now.anchor, &mut b.month)),
+            Form::Pay(p) => Some((&mut p.now.anchor, &mut p.month)),
+            Form::Balance(b) => Some((&mut b.date, &mut b.month)),
+            Form::Start { date, month } => Some((date, month)),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn typed(cents: i64) -> TextEdit {
+    let (sign, size) = (if cents < 0 { "-" } else { "" }, cents.abs());
+    let words = if size % 100 == 0 { format!("{sign}{}", size / 100) } else { format!("{sign}{}.{:02}", size / 100, size % 100) };
     TextEdit::new(if cents == 0 { String::new() } else { words })
 }
 
@@ -238,7 +278,7 @@ impl State {
 
     /// Makes a change: on screen now, on its way to the server, and undoable.
     pub fn edit(&mut self, edit: Edit, tx: &mut Tx) {
-        let before = self.plan.clone().filter(|_| !self.is_live());
+        let before = (!self.is_live()).then(|| Box::new(Before { plan: self.plan.clone(), accounts: self.accounts.clone(), views: self.views.clone() }));
         let words = edit.words();
         self.form = None;
         tx.blur();
@@ -252,9 +292,8 @@ impl State {
     pub fn undo_edit(&mut self, tx: &mut Tx) {
         let Some(e) = self.edited.take() else { return };
         self.change_plan(&e.edit, tx);
-        if e.before.is_some() {
-            self.plan = e.before;
-            demo::retarget(self);
+        if let Some(b) = e.before {
+            (self.plan, self.accounts, self.views) = (b.plan, b.accounts, b.views);
         }
         tx.haptic(Haptic::Selection);
     }
@@ -267,12 +306,14 @@ impl State {
         let gone = match edit {
             Edit::Drop { name, .. } => *name == self.looking,
             Edit::Bill { to: None, was: Some(b) } => b.id == self.looking,
+            Edit::Held(Held::Account { name, to: None, .. }) => *name == self.looking,
             _ => false,
         };
         if gone && self.nav.can_pop() {
             self.back(tx);
         }
         if !self.is_live() {
+            demo::reworth(self, edit);
             if let Some(p) = &mut self.plan {
                 demo::replan(p);
             }
@@ -282,6 +323,9 @@ impl State {
 
     /// Puts a change on screen.
     pub(crate) fn show_edit(&mut self, edit: &Edit) {
+        if let (Edit::Held(h), Some(a)) = (edit, &mut self.accounts) {
+            return h.apply(a);
+        }
         if let Some(p) = &mut self.plan {
             edit.apply(p);
         }
@@ -303,7 +347,9 @@ impl State {
         for o in self.views.values_mut() {
             o.categories.iter_mut().chain(&mut o.housing).for_each(|c| swap(&mut c.name));
         }
-        self.only.iter_mut().for_each(swap);
+        if let Some(Only::Category(c)) = &mut self.only {
+            swap(c);
+        }
         swap(&mut self.looking);
         self.relist();
     }
@@ -347,6 +393,7 @@ impl State {
     pub fn form_edit(&self) -> Option<Edit> {
         let named = |t: &TextEdit| Some(t.text.trim().to_string()).filter(|n| !n.is_empty() && n.chars().count() <= 60);
         Some(match self.form.as_ref()? {
+            form @ (Form::Balance(_) | Form::Account(_) | Form::Money(_) | Form::Start { .. } | Form::Label { .. } | Form::Sure { .. }) => Edit::Held(self.held_edit(form)?),
             Form::Target { category, amount, from } => {
                 let to = if amount.text.trim().is_empty() { None } else { Some(parse_dollars(&amount.text)?) };
                 let was = self.plan_category(category)?.targets.iter().find(|t| t.starts_month == *from).map(|t| t.amount);
@@ -390,6 +437,7 @@ impl State {
             Edit::Rename { from, to } => from == to,
             Edit::Bill { to, was } => to == was,
             Edit::Pay { to, was } => to == was,
+            Edit::Held(h) => h.same(),
             _ => false,
         };
         if same {
@@ -411,8 +459,7 @@ impl State {
     /// A Category's purchases, in Spending, from its page.
     pub fn show_category(&mut self, name: &str, tx: &mut Tx) {
         self.back(tx);
-        self.tab = Tab::Spending;
-        self.show_only(name, tx);
+        self.show_only(Only::Category(name.into()), tx);
     }
 
     /// "From January", or "Now" for this month.

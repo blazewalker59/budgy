@@ -1,6 +1,7 @@
 //! Budgy for iPhone.
 
-pub mod api;
+pub mod accounts;
+mod api;
 #[cfg(target_os = "ios")]
 pub mod auth_sheet;
 pub mod connect;

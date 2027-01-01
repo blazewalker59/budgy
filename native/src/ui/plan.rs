@@ -17,11 +17,11 @@ pub fn words(key: impl Into<String>, name: impl Into<String>, ink: Color) -> El 
     row().key(key.into()).role("button").label(name.clone()).focusable(true).min_h(TOUCH).center_y().press_scale(0.97).child(text(name).font(BODY_BOLD).color(ink).wrap().shrink().min_w(0.0))
 }
 
-fn heading(name: &str, f: Frame) -> El {
+pub fn heading(name: &str, f: Frame) -> El {
     text(name.to_string()).role("heading").font(HEAD).color(f.t.ink)
 }
 
-fn page(key: &'static str, tools: El, inside: El, f: Frame) -> El {
+pub fn page(key: &'static str, tools: El, inside: El, f: Frame) -> El {
     let back = el()
         .key("back")
         .role("button")

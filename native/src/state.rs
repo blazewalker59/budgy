@@ -8,7 +8,7 @@ use rune::{Haptic, ImpactStrength, Spring, TextEdit, Tx};
 
 use crate::demo;
 use crate::live::{Auth, Live, Save};
-use crate::model::{Choice, Overview, Plan, Purchase, Purchases, Rules, Sort};
+use crate::model::{Accounts, Choice, Overview, Plan, Purchase, Purchases, Rules, Sort};
 use crate::plan::{Edited, Form};
 use crate::rules::Editing;
 
@@ -18,6 +18,28 @@ pub enum Tab {
     Overview,
     Spending,
     Plan,
+    Accounts,
+}
+
+/// What Spending is narrowed to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Only {
+    Category(String),
+    Account(String),
+}
+
+impl Only {
+    pub fn name(&self) -> &str {
+        let (Only::Category(n) | Only::Account(n)) = self;
+        n
+    }
+
+    fn has(&self, p: &Purchase) -> bool {
+        match self {
+            Only::Category(c) => p.category == *c,
+            Only::Account(a) => p.account == *a,
+        }
+    }
 }
 
 /// A purchase as it was, for Undo.
@@ -43,6 +65,8 @@ pub enum Page {
     Category,
     Bill,
     Pay,
+    /// One Account.
+    Account,
 }
 
 /// The purchase just given a Category: what Undo returns, and whether the totals have answered yet.
@@ -144,6 +168,15 @@ pub struct State {
     /// The rule just changed, for Undo.
     pub ruled: Option<crate::rules::Ruled>,
     pub plan: Option<Plan>,
+    pub accounts: Option<Accounts>,
+    /// Accounts shows Money in, not the Accounts.
+    pub on_money: bool,
+    /// What the big chart on Accounts is of: net worth, what's held, what's owed.
+    pub side: usize,
+    /// The day of a line under the finger; it goes with the finger.
+    pub held: Option<usize>,
+    /// A list on Accounts is open to its end: the closed ones, or an Account's Balances.
+    pub all_held: bool,
     /// Plan shows its bills, not the Budget.
     pub on_bills: bool,
     /// Which of the Plan's spans a typical month averages.
@@ -173,7 +206,7 @@ pub struct State {
     pub every: bool,
     pub purchases: Purchases,
     pub query: TextEdit,
-    pub only: Option<String>,
+    pub only: Option<Only>,
     pub order: Order,
     /// The list of orders is open.
     pub ordering: bool,
@@ -215,6 +248,11 @@ impl State {
             editing: None,
             ruled: None,
             plan: None,
+            accounts: None,
+            on_money: false,
+            side: 0,
+            held: None,
+            all_held: false,
             on_bills: false,
             span: 0,
             looking: String::new(),
@@ -259,6 +297,7 @@ impl State {
             loaded: true,
             rules: serde_json::from_str(include_str!("demo/rules.json")).expect("the demo's rules"),
             plan: serde_json::from_str(include_str!("demo/plan.json")).expect("the demo's Plan"),
+            accounts: serde_json::from_str(include_str!("demo/accounts.json")).expect("the demo's Accounts"),
             ..State::empty()
         };
         s.pager.from = at;
@@ -580,9 +619,9 @@ impl State {
 
     // ------------------------------------------------------------ Spending
 
-    /// Only one Category's purchases, from its line on Overview.
-    pub fn show_only(&mut self, category: &str, tx: &mut Tx) {
-        (self.tab, self.only) = (Tab::Spending, Some(category.into()));
+    /// Only one Category's or Account's purchases, from its own line or page.
+    pub fn show_only(&mut self, only: Only, tx: &mut Tx) {
+        (self.tab, self.only) = (Tab::Spending, Some(only));
         self.query = TextEdit::new("");
         self.relist();
         tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
@@ -609,7 +648,7 @@ impl State {
         self.lines_rev += 1;
         let items = &self.purchases.items;
         let mut found: Vec<usize> =
-            (0..items.len()).filter(|i| self.only.as_ref().is_none_or(|c| *c == items[*i].category) && has(&items[*i])).collect();
+            (0..items.len()).filter(|i| self.only.as_ref().is_none_or(|o| o.has(&items[*i])) && has(&items[*i])).collect();
         // They come newest first, and stay so where the order says nothing. Money back is as large as it is.
         match self.order {
             Order::Newest => {}
@@ -774,7 +813,7 @@ mod tests {
         let all = shown(&s).len();
         s.order_by(Order::Largest, &mut Tx::at(1.0));
         assert_eq!((shown(&s).len(), s.lines.len()), (all, all), "no days between them");
-        s.show_only("Groceries", &mut Tx::at(1.0));
+        s.show_only(Only::Category("Groceries".into()), &mut Tx::at(1.0));
         s.query = TextEdit::new("a");
         s.relist();
         let found = shown(&s);

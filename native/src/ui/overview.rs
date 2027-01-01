@@ -279,7 +279,7 @@ fn category(o: &Overview, r: &CategoryRow, f: Frame) -> El {
         .py(9.0)
         .gap(8.0)
         .press_scale(0.98)
-        .on_press(move |s: &mut State, tx: &mut Tx| s.show_only(&name, tx))
+        .on_press(move |s: &mut State, tx: &mut Tx| s.show_only(crate::state::Only::Category(name.clone()), tx))
         .child(
             row()
                 .w_full()

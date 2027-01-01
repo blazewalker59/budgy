@@ -8,7 +8,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::connect::encode;
-use crate::model::{AlwaysWas, Changed, Me, Overview, Plan, Purchases, Rule, Rules, Sort};
+use crate::accounts::Held;
+use crate::model::{Accounts, AlwaysWas, Changed, Me, Overview, Plan, Purchases, Rule, Rules, Sort};
 use crate::plan::Edit;
 
 pub const PRODUCTION: &str = "https://budgy.bid";
@@ -96,6 +97,10 @@ impl Client {
         self.newer("plan")
     }
 
+    pub fn accounts(&self) -> Result<Option<(Accounts, String)>, Error> {
+        self.newer("accounts")
+    }
+
     fn newer<T: DeserializeOwned>(&self, path: &str) -> Result<Option<(T, String)>, Error> {
         match self.read(path, None) {
             Ok(Read::New(r, tag)) => Ok(Some((r, tag))),
@@ -123,6 +128,24 @@ impl Client {
             Edit::Bill { to: None, was } => ("bills/delete", json!({ "was": was })),
             Edit::Pay { to: Some(to), was } => ("pay/save", json!({ "pay": to, "was": was })),
             Edit::Pay { to: None, was } => ("pay/delete", json!({ "was": was })),
+            Edit::Held(h) => match h {
+                Held::Account { name, to: Some(to), was, balance } => {
+                    let mut sent = json!({ "name": name, "account": to, "was": was });
+                    if let Some(b) = balance {
+                        sent["balance"] = json!({ "date": b.date, "amount": b.to, "was": b.was });
+                    }
+                    ("accounts/save", sent)
+                }
+                Held::Account { name, to: None, balance, .. } => ("accounts/delete", json!({ "name": name, "was": balance.as_ref().and_then(|b| b.was) })),
+                Held::Balance { account, day } => ("balances/save", json!({ "account": account, "date": day.date, "amount": day.to, "was": day.was })),
+                Held::Label { to: Some(to), was, on } => {
+                    let on: Vec<Value> = on.iter().map(|(name, shown)| json!({ "name": name, "displayName": shown })).collect();
+                    ("labels/save", json!({ "label": to, "was": was, "accounts": on }))
+                }
+                Held::Label { to: None, was, .. } => ("labels/delete", json!({ "name": was.as_ref().map(|l| &l.name) })),
+                Held::Start { to, was } => ("worth/start", json!({ "date": to, "was": was })),
+                Held::Money { id, to, was, .. } => ("money-in/save", json!({ "id": id, "filing": to, "was": was })),
+            },
         };
         self.change(path, sent)
     }

@@ -7,7 +7,7 @@ use crate::state::State;
 fn signed_in() -> (State, Budget) {
     let d = State::demo();
     let sort: Sort = serde_json::from_str(include_str!("../demo/sort.json")).unwrap();
-    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort, purchases: d.purchases.clone(), rules: d.rules.clone(), plan: d.plan.clone() };
+    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort, purchases: d.purchases.clone(), rules: d.rules.clone(), plan: d.plan.clone(), accounts: None };
     let mut s = State::empty();
     s.open(Client::new("http://127.0.0.1:9", "bgp_x"), 1, store::Copy::default(), &mut Tx::at(0.0));
     assert!(matches!(s.live.asked.pop(), Some(Job::Budget { .. })));
@@ -15,7 +15,7 @@ fn signed_in() -> (State, Budget) {
 }
 
 fn copy(b: &Budget) -> Budget {
-    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone(), rules: b.rules.clone(), plan: b.plan.clone() }
+    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone(), rules: b.rules.clone(), plan: b.plan.clone(), accounts: None }
 }
 
 fn ready() -> (State, Budget) {
@@ -35,7 +35,7 @@ fn sending(s: &mut State) -> Save {
 }
 
 fn answer(b: &Budget, row: Purchase, undo: Option<AlwaysWas>) -> Box<Changed> {
-    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: vec![row], undo, rules: None, plan: None, tag: "t2".into() })
+    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: vec![row], undo, rules: None, plan: None, accounts: None, tag: "t2".into() })
 }
 
 #[test]
@@ -322,4 +322,53 @@ fn two_phones_keep_one_budget() {
     phones[0].edit(Edit::Target { category: c.name.clone(), month: plan.month.clone(), to: was, was: Some(20_000) }, &mut Tx::at(now));
     settle(&mut phones, &mut now);
     assert!(phones[1].plan.as_ref() == Some(&plan));
+
+    // Accounts: the same, with Money in where there is some.
+    use crate::accounts::{Day, Held};
+    use crate::model::{Fields, Label};
+    let held = |s: &State| s.accounts.clone().unwrap();
+    let today = plan.today.clone();
+    let day = |to, was| Day { date: today.clone(), to, was };
+    let jar = Held::Account { name: "Jar".into(), to: Some(Fields::new()), was: None, balance: Some(day(Some(5_000), None)) };
+    for (i, h) in [(0, jar.clone()), (1, Held::Label { to: Some(Label { name: "Kid".into(), color: "teal".into() }), was: None, on: vec![("Jar".into(), None)] })] {
+        phones[i].edit(Edit::Held(h), &mut Tx::at(now));
+        settle(&mut phones, &mut now);
+    }
+    let was = held(&phones[0]);
+    let of = phones[0].account("Jar").unwrap().is.clone();
+    assert_eq!((was.worth.net, of.label.as_deref()), (5_000, Some("Kid")));
+    let kid = was.labels[0].clone();
+    for h in [
+        Held::Account { name: "Jar".into(), to: Some(Fields { owner: "Riley".into(), institution: Some("Bank".into()), ..of.clone() }), was: Some(of.clone()), balance: None },
+        Held::Account { name: "Jar".into(), to: Some(Fields { closed: true, ..of.clone() }), was: Some(of.clone()), balance: Some(day(Some(0), Some(5_000))) },
+        Held::Balance { account: "Jar".into(), day: day(Some(7_000), Some(5_000)) },
+        Held::Balance { account: "Jar".into(), day: Day { date: "2026-01-05".into(), to: Some(-900), was: None } },
+        Held::Label { to: Some(Label { name: "Child".into(), ..kid.clone() }), was: Some(kid.clone()), on: vec![] },
+        Held::Label { to: None, was: Some(kid), on: vec![("Jar".into(), None)] },
+        Held::Start { to: Some("2026-02-01".into()), was: None },
+    ] {
+        phones[0].edit(Edit::Held(h.clone()), &mut Tx::at(now));
+        let undo = phones[0].edited.take();
+        settle(&mut phones, &mut now);
+        assert!(phones[0].live.notice.is_none(), "{h:?} {:?}", phones[0].live.notice);
+        assert_ne!(held(&phones[1]), was, "{h:?}");
+        assert_eq!(phones[0].accounts, phones[1].accounts);
+        phones[0].edited = undo;
+        phones[0].undo_edit(&mut Tx::at(now));
+        settle(&mut phones, &mut now);
+        assert_eq!(held(&phones[1]), was, "{h:?}");
+        agree(&phones);
+    }
+    for (i, amount) in [(0, 100), (1, 200)] {
+        phones[i].edit(Edit::Held(Held::Balance { account: "Jar".into(), day: day(Some(amount), Some(5_000)) }), &mut Tx::at(now));
+    }
+    settle(&mut phones, &mut now);
+    assert_eq!(phones[1].live.conflict.clone().unwrap().instead, "Use $2");
+    phones[1].use_mine(&mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert_eq!(phones[0].account("Jar").unwrap().balance, Some(200));
+    let gone = Held::Account { name: "Jar".into(), to: None, was: Some(of), balance: Some(Day { to: None, ..day(None, Some(200)) }) };
+    phones[0].edit(Edit::Held(gone), &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert!(phones[1].account("Jar").is_none());
 }

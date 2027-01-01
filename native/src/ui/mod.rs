@@ -1,5 +1,7 @@
 //! What's on screen.
 
+pub mod account_forms;
+pub mod accounts;
 pub mod door;
 pub mod icons;
 pub mod chart;
@@ -77,6 +79,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 (Page::Category, _) => ("category", plan::category(s, f)),
                 (Page::Bill, _) => ("bill", plan::bill(s, f)),
                 (Page::Pay, _) => ("pay", plan::pay(s, f)),
+                (Page::Account, _) => ("account", accounts::one(s, f)),
+                (Page::Tabs, Tab::Accounts) => ("tabs", accounts::view(s, f)),
                 (Page::Tabs, Tab::Plan) => ("tabs", plan::view(s, f)),
                 (Page::Tabs, Tab::Overview) => ("tabs", overview::view(s, f)),
                 (Page::Tabs, Tab::Spending) => ("tabs", spending::view(s, f)),
@@ -244,6 +248,9 @@ fn tabs(s: &State, f: Frame) -> El {
     if s.plan.is_some() {
         all.push((Tab::Plan, "Plan", &icons::PLAN));
     }
+    if s.accounts.is_some() {
+        all.push((Tab::Accounts, "Accounts", &icons::ACCOUNTS));
+    }
     let mut r = row()
         .key("tabs")
         .role("tablist")
@@ -277,11 +284,12 @@ fn tabs(s: &State, f: Frame) -> El {
                     } else if s.tab == tab {
                         match tab {
                             Tab::Spending => tx.scroll_to_y("spending-scroll", 0.0),
+                            Tab::Accounts => tx.scroll_to_y("accounts-scroll", 0.0),
                             Tab::Plan => tx.scroll_to_y("plan-scroll", 0.0),
                             Tab::Overview => tx.scroll_to_y("overview-scroll", 0.0),
                         }
                     } else {
-                        (s.tab, s.picked) = (tab, None);
+                        (s.tab, s.picked, s.held, s.all_held) = (tab, None, None, false);
                         tx.haptic(rune::Haptic::Selection);
                     }
                 }),

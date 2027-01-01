@@ -467,6 +467,238 @@ pub struct PaySchedule {
     pub second_day: Option<u32>,
 }
 
+/// Accounts: what each holds or owes, net worth over time, and Money in.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Accounts {
+    pub today: String,
+    pub worth: Worth,
+    pub baseline: Option<Baseline>,
+    pub time: Time,
+    pub groups: Vec<Group>,
+    pub closed: Vec<String>,
+    pub accounts: Vec<Account>,
+    pub owners: Vec<String>,
+    pub labels: Vec<Label>,
+    pub money_in: MoneyIn,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Worth {
+    pub assets: i64,
+    pub debts: i64,
+    pub net: i64,
+}
+
+/// The day net worth is counted from; `auto` when nobody chose it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Baseline {
+    pub date: String,
+    pub auto: bool,
+    pub change: i64,
+    pub late: Vec<String>,
+}
+
+/// From the baseline to today.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Time {
+    pub dates: Vec<String>,
+    pub net: Vec<i64>,
+    pub assets: Vec<i64>,
+    pub debts: Vec<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub title: String,
+    pub debt: bool,
+    pub total: i64,
+    /// Homes: what's left after their loans.
+    pub equity: Option<i64>,
+    pub accounts: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Checking,
+    Savings,
+    Credit,
+    Brokerage,
+    Retirement,
+    Education,
+    Loan,
+    Property,
+    #[serde(other)]
+    Other,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 9] = [Kind::Checking, Kind::Savings, Kind::Credit, Kind::Brokerage, Kind::Retirement, Kind::Education, Kind::Property, Kind::Loan, Kind::Other];
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Kind::Checking => "Checking",
+            Kind::Savings => "Savings",
+            Kind::Credit => "Credit card",
+            Kind::Brokerage => "Investments",
+            Kind::Retirement => "Retirement",
+            Kind::Education => "Education (529)",
+            Kind::Loan => "Loan",
+            Kind::Property => "Home & property",
+            Kind::Other => "Other",
+        }
+    }
+
+    /// The group it stands in.
+    pub fn group(self) -> &'static str {
+        match self {
+            Kind::Checking | Kind::Savings => "Cash",
+            Kind::Credit => "Credit cards",
+            Kind::Brokerage => "Investments",
+            Kind::Retirement => "Retirement",
+            Kind::Education => "Education",
+            Kind::Property => "Home & property",
+            Kind::Loan => "Loans",
+            Kind::Other => "Other",
+        }
+    }
+
+    /// What's in it is owed, not held.
+    pub fn debt(self) -> bool {
+        matches!(self, Kind::Credit | Kind::Loan)
+    }
+}
+
+/// What a person can change about an Account; its name is for good.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fields {
+    pub owner: String,
+    pub kind: Kind,
+    pub institution: Option<String>,
+    pub closed: bool,
+    /// A loan's home.
+    pub secured_by: Option<String>,
+    pub label: Option<String>,
+    /// "Shown as", beside its label.
+    pub display_name: Option<String>,
+}
+
+impl Fields {
+    pub fn new() -> Fields {
+        Fields { owner: "Joint".into(), kind: Kind::Checking, institution: None, closed: false, secured_by: None, label: None, display_name: None }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub name: String,
+    #[serde(flatten)]
+    pub is: Fields,
+    pub balance: Option<i64>,
+    pub as_of: Option<String>,
+    pub stale: bool,
+    pub equity: Option<Equity>,
+    pub purchases: u32,
+    pub last_purchase: Option<String>,
+    /// Each month's last Balance, oldest first.
+    pub months: Vec<Point>,
+    /// The newest Balances, newest first.
+    pub balances: Vec<Balance>,
+}
+
+impl Account {
+    pub fn shown(&self) -> &str {
+        self.is.display_name.as_deref().unwrap_or(&self.name)
+    }
+
+    pub fn on(&self, date: &str) -> Option<i64> {
+        self.balances.iter().find(|b| b.date == date).map(|b| b.amount)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Equity {
+    pub owed: i64,
+    pub left: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub month: String,
+    pub value: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Balance {
+    pub date: String,
+    pub amount: i64,
+}
+
+/// A coloured name for a few Accounts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Label {
+    pub name: String,
+    pub color: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoneyIn {
+    pub to_review: u32,
+    /// Newest first.
+    pub months: Vec<MoneyMonth>,
+    pub items: Vec<Money>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoneyMonth {
+    pub month: String,
+    pub income: i64,
+    pub offsets: i64,
+    pub transfers: i64,
+    pub to_review: i64,
+    pub total: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Use {
+    Income,
+    Transfer,
+    /// It pays the Household back: it comes off a Category.
+    Offset,
+    #[serde(other)]
+    Review,
+}
+
+/// What a Member said one Money in is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Filing {
+    #[serde(rename = "use")]
+    pub is: Use,
+    pub category: Option<String>,
+    pub offset: Option<i64>,
+    pub note: Option<String>,
+}
+
+/// Money that came into a bank Account.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Money {
+    pub id: String,
+    pub account: String,
+    pub date: String,
+    pub month: String,
+    pub description: String,
+    pub store: String,
+    pub amount: i64,
+    #[serde(flatten)]
+    pub filing: Filing,
+}
+
 /// What undoing "Always" needs.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AlwaysWas {
@@ -488,6 +720,8 @@ pub struct Changed {
     /// After a change to it.
     #[serde(default)]
     pub plan: Option<Plan>,
+    #[serde(default)]
+    pub accounts: Option<Accounts>,
     /// What the Household's reads are at now.
     pub tag: String,
 }
@@ -558,17 +792,30 @@ pub fn away(date: &str, today: &str) -> String {
 
 /// Cents of what someone typed: `1,250`, `$42.5`, and `42,50` from a keypad with a comma.
 pub fn parse_dollars(typed: &str) -> Option<i64> {
+    parse_money(typed, 100_000_000)
+}
+
+/// A balance can be a house, or below zero.
+pub fn parse_balance(typed: &str) -> Option<i64> {
+    let t = typed.trim();
+    match t.strip_prefix(['-', '−']) {
+        Some(rest) => parse_money(rest, 10_000_000_000).map(|x| -x),
+        None => parse_money(t, 10_000_000_000),
+    }
+}
+
+fn parse_money(typed: &str, most: i64) -> Option<i64> {
     let t: String = typed.chars().filter(|c| !c.is_whitespace() && *c != '$').collect();
     let comma = !t.contains('.') && t.matches(',').count() == 1 && t.split(',').nth(1).is_some_and(|c| c.len() < 3);
     let t = if comma { t.replace(',', ".") } else { t.replace(',', "") };
     let (whole, part) = t.split_once('.').unwrap_or((&t, ""));
     let digits = |x: &str| x.chars().all(|c| c.is_ascii_digit());
-    if (whole.is_empty() && part.is_empty()) || !digits(whole) || !digits(part) || part.len() > 2 || whole.len() > 7 {
+    if (whole.is_empty() && part.is_empty()) || !digits(whole) || !digits(part) || part.len() > 2 || whole.len() > 9 {
         return None;
     }
     let cents: i64 = format!("{part:0<2}").parse().ok()?;
     let all = whole.parse::<i64>().unwrap_or(0) * 100 + cents;
-    (all <= 100_000_000).then_some(all)
+    (all <= most).then_some(all)
 }
 
 /// "Today", "Yesterday", or "Wednesday, Dec 16": a day as Spending heads it.
@@ -595,6 +842,11 @@ pub fn month_name(date: &str) -> &'static str {
 /// "December", or "December 2025" once that's another year.
 pub fn month_title(month: &str, today: &str) -> String {
     if month.get(..4) == today.get(..4) { month_name(month).into() } else { format!("{} {}", month_name(month), month.get(..4).unwrap_or("")) }
+}
+
+/// "Dec 18", or "Dec 18, 2025" once that's another year.
+pub fn day_year(date: &str, today: &str) -> String {
+    if date.get(..4) == today.get(..4) { day(date) } else { format!("{}, {}", day(date), date.get(..4).unwrap_or("")) }
 }
 
 /// "Dec 18" of `2026-12-18`.
@@ -633,6 +885,7 @@ mod tests {
         assert_eq!((month_shape("2026-12"), month_shape("2028-02")), ((2, 31), (2, 29)));
         let cents = ["1,250", "$42.5", "42,50", ".5", "0", "1,234.56", "1,2"].map(parse_dollars);
         assert_eq!(cents, [Some(125_000), Some(4250), Some(4250), Some(50), Some(0), Some(123_456), Some(120)]);
+        assert_eq!(["418,000", "-12.5", "1,250,000", "−3", "100000001"].map(parse_balance), [Some(41_800_000), Some(-1250), Some(125_000_000), Some(-300), None]);
         assert_eq!(["", ".", "abc", "-5", "1.234", "99999999"].map(parse_dollars), [None; 6]);
         assert_eq!((away("2027-01-01", "2026-12-31"), away("2026-12-01", "2026-12-04")), ("tomorrow".into(), "3 days ago".into()));
     }

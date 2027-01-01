@@ -4,7 +4,9 @@
 
 use std::collections::HashMap;
 
-use crate::model::{CategoryRow, Overview, Plan, PlanCategory, Purchase, Tag};
+use crate::accounts::{Held, regroup};
+use crate::model::{CategoryRow, Overview, Plan, PlanCategory, Purchase, Tag, Use};
+use crate::plan::Edit;
 use crate::state::State;
 
 pub const UNSORTED: &str = "Uncategorized";
@@ -79,4 +81,44 @@ pub fn retarget(s: &mut State) {
         }
     }
     o.everyday.target = p.targets;
+}
+
+/// Accounts' totals after a change, as the server works them out.
+pub fn reworth(s: &mut State, edit: &Edit) {
+    let (Edit::Held(h), Some(a)) = (edit, &mut s.accounts) else { return };
+    regroup(a, true);
+    let side = |debt: bool| a.accounts.iter().filter(|x| !x.is.closed && x.is.kind.debt() == debt).filter_map(|x| x.balance).sum::<i64>();
+    let (assets, debts) = (side(false), side(true));
+    let change = assets - debts - a.worth.net;
+    (a.worth.assets, a.worth.debts, a.worth.net) = (assets, debts, assets - debts);
+    for (line, now) in [(&mut a.time.net, assets - debts), (&mut a.time.assets, assets), (&mut a.time.debts, debts)] {
+        if let Some(last) = line.last_mut() {
+            *last = now;
+        }
+    }
+    if let Some(b) = &mut a.baseline {
+        b.change += change;
+    }
+    let Held::Money { id, to, was, .. } = h else { return };
+    let Some(month) = a.money_in.items.iter().find(|m| m.id == *id).map(|m| m.month.clone()) else { return };
+    if let Some(m) = a.money_in.months.iter_mut().find(|m| m.month == month) {
+        (m.income, m.offsets, m.transfers, m.to_review) = (0, 0, 0, 0);
+        for x in a.money_in.items.iter().filter(|x| x.month == month) {
+            match x.filing.is {
+                Use::Income => m.income += x.amount,
+                Use::Transfer => m.transfers += x.amount,
+                Use::Offset => m.offsets += x.filing.offset.unwrap_or(x.amount),
+                Use::Review => m.to_review += x.amount,
+            }
+        }
+    }
+    // What pays them back comes off its Category.
+    for (f, sign) in [(was, 1), (to, -1)] {
+        let (Some(o), Some(off)) = (s.views.get_mut(&month), f.offset) else { continue };
+        let all = o.categories.iter_mut().chain(&mut o.housing);
+        if let Some(r) = all.into_iter().find(|r| Some(&r.name) == f.category.as_ref()) {
+            r.spent += sign * off;
+        }
+        o.everyday.spent += sign * off;
+    }
 }

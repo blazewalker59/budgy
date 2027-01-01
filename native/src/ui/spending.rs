@@ -70,7 +70,7 @@ pub fn view(s: &State, f: Frame) -> El {
         Some(c) => row()
             .key("only")
             .role("button")
-            .label(format!("Only {c}. Show everything"))
+            .label(format!("Only {}. Show everything", c.name()))
             .focusable(true)
             .h(TOUCH)
             .shrink()
@@ -82,7 +82,7 @@ pub fn view(s: &State, f: Frame) -> El {
             .radius(22.0)
             .fill(t.accent_soft)
             .press_scale(0.96)
-            .child(text(c.clone()).font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0))
+            .child(text(c.name().to_string()).font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0))
             .child(icon(&icons::CROSS, 16.0).color(t.accent))
             .on_press(|s: &mut State| {
                 s.only = None;

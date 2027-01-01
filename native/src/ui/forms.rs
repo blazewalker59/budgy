@@ -11,7 +11,7 @@ use crate::plan::{BillForm, Form, PayForm, Pick};
 use crate::state::State;
 
 /// The one thing the sheet does, across its foot; dim until it can.
-fn save(s: &State, f: Frame) -> El {
+pub fn save(s: &State, f: Frame) -> El {
     let t = f.t;
     let on = s.form_edit().is_some();
     row()
@@ -30,12 +30,12 @@ fn save(s: &State, f: Frame) -> El {
         .on_press(|s: &mut State, tx: &mut Tx| s.save_form(tx))
 }
 
-fn head(name: String, f: Frame) -> El {
+pub fn head(name: String, f: Frame) -> El {
     col().key("form-head").focusable(true).autofocus().w_full().child(text(name).role("heading").font(HEAD).color(f.t.ink).wrap())
 }
 
 /// `edit` finds the field's text in the form that's open.
-fn field(key: &'static str, label: &'static str, now: &TextEdit, hint: &'static str, edit: fn(&mut Form) -> Option<&mut TextEdit>, f: Frame) -> El {
+pub fn field(key: &'static str, label: &'static str, now: &TextEdit, hint: &'static str, edit: fn(&mut Form) -> Option<&mut TextEdit>, f: Frame) -> El {
     let t = f.t;
     text_input(now, TextStyle::new(17.0, 500.0))
         .key(key)
@@ -57,7 +57,7 @@ fn field(key: &'static str, label: &'static str, now: &TextEdit, hint: &'static 
         .on_submit(|_: &mut State, tx: &mut Tx| tx.blur())
 }
 
-fn money(now: &TextEdit, label: &'static str, edit: fn(&mut Form) -> Option<&mut TextEdit>, f: Frame) -> El {
+pub fn money(now: &TextEdit, label: &'static str, edit: fn(&mut Form) -> Option<&mut TextEdit>, f: Frame) -> El {
     let t = f.t;
     let input = text_input(now, TextStyle::new(34.0, 700.0).tracking(-0.8))
         .key("amount")
@@ -81,7 +81,7 @@ fn money(now: &TextEdit, label: &'static str, edit: fn(&mut Form) -> Option<&mut
 }
 
 /// A fact that opens into its own choices.
-fn fact(key: &'static str, name: &'static str, value: String, f: Frame) -> El {
+pub fn fact(key: &'static str, name: &'static str, value: String, f: Frame) -> El {
     let t = f.t;
     row()
         .key(key)
@@ -123,14 +123,14 @@ fn pick(s: &mut State, to: Pick, tx: &mut Tx) {
     }
 }
 
-/// A month's days to choose one from.
-fn calendar(month: &str, on: &str, today: &str, f: Frame) -> El {
+/// A month's days to choose one from; with `past`, none still to come.
+pub fn calendar(month: &str, on: &str, today: &str, past: bool, f: Frame) -> El {
     let t = f.t;
     let turn = |key: &'static str, name: &'static str, glyph: &'static rune::Icon, n: i64| {
-        el().key(key).role("button").label(name).focusable(true).size(TOUCH, TOUCH).center().press_scale(0.9).child(icon(glyph, 20.0).color(t.accent)).on_press(move |s: &mut State| match &mut s.form {
-            Some(Form::Bill(b)) => b.month = next_month(&b.month, n),
-            Some(Form::Pay(p)) => p.month = next_month(&p.month, n),
-            _ => {}
+        el().key(key).role("button").label(name).focusable(true).size(TOUCH, TOUCH).center().press_scale(0.9).child(icon(glyph, 20.0).color(t.accent)).on_press(move |s: &mut State| {
+            if let Some((_, month)) = s.form.as_mut().and_then(Form::day) {
+                *month = next_month(month, n);
+            }
         })
     };
     let bar = row()
@@ -154,20 +154,26 @@ fn calendar(month: &str, on: &str, today: &str, f: Frame) -> El {
             if n >= 1 && n <= i64::from(days) {
                 let date = format!("{month}-{n:02}");
                 let here = date == on;
-                let ink = if here { t.on_accent } else if date == today { t.accent } else { t.ink };
+                let off = past && date.as_str() > today;
+                let ink = if here { t.on_accent } else if off { t.border } else if date == today { t.accent } else { t.ink };
                 let to = date.clone();
                 cell = cell
                     .key(format!("day-{n}"))
                     .role("button")
                     .label(day(&date))
                     .checked(here)
+                    .disabled(off)
                     .focusable(true)
                     .press_scale(0.9)
                     .child(el().size(38.0, 38.0).radius(19.0).center().fill(if here { t.accent } else { Color::TRANSPARENT }).child(text(n.to_string()).font(if here { BODY_BOLD } else { BODY }).color(ink)))
                     .on_press(move |s: &mut State, tx: &mut Tx| {
+                        if let Some((day, _)) = s.form.as_mut().and_then(Form::day) {
+                            day.clone_from(&to);
+                        }
                         match &mut s.form {
-                            Some(Form::Bill(b)) => (b.now.anchor, b.pick) = (to.clone(), Pick::None),
-                            Some(Form::Pay(p)) => (p.now.anchor, p.pick) = (to.clone(), Pick::None),
+                            Some(Form::Bill(b)) => b.pick = Pick::None,
+                            Some(Form::Pay(p)) => p.pick = Pick::None,
+                            Some(Form::Balance(b)) => b.picking = false,
                             _ => {}
                         }
                         tx.haptic(rune::Haptic::Selection);
@@ -222,6 +228,10 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
         }
         Form::Bill(b) => ("Bill", bill(s, b, f)),
         Form::Pay(p) => ("Pay", pay(s, p, f)),
+        other => match super::account_forms::inside(s, other, f) {
+            Some(x) => x,
+            None => return vec![],
+        },
     };
     super::panel("form", name, inside, f, |s: &mut State| s.form = None)
 }
@@ -241,7 +251,7 @@ fn bill(s: &State, b: &BillForm, f: Frame) -> El {
             });
             col().key("bill-category").w_full().gap(14.0).child(head("Category".into(), f)).child(grid).child(back(f))
         }
-        Pick::Day => col().key("bill-day").w_full().gap(10.0).child(head("Due".into(), f)).child(calendar(&b.month, &b.now.anchor, &s.today, f)).child(back(f)),
+        Pick::Day => col().key("bill-day").w_full().gap(10.0).child(head("Due".into(), f)).child(calendar(&b.month, &b.now.anchor, &s.today, false, f)).child(back(f)),
         Pick::Store => {
             let typed = b.find.text.trim().to_lowercase();
             let mut found: Vec<&str> = s.purchases.items.iter().map(|p| p.store.as_str()).filter(|n| n.to_lowercase().contains(&typed)).collect();
@@ -291,7 +301,7 @@ fn bill(s: &State, b: &BillForm, f: Frame) -> El {
 fn pay(s: &State, p: &PayForm, f: Frame) -> El {
     let t = f.t;
     if p.pick == Pick::Day {
-        return col().key("pay-day").w_full().gap(10.0).child(head("A payday".into(), f)).child(calendar(&p.month, &p.now.anchor, &s.today, f)).child(back(f));
+        return col().key("pay-day").w_full().gap(10.0).child(head("A payday".into(), f)).child(calendar(&p.month, &p.now.anchor, &s.today, false, f)).child(back(f));
     }
     let often: Vec<(PayCadence, &str, Color)> = PayCadence::ALL.iter().map(|c| (*c, c.words(), t.accent)).collect();
     let set = |s: &mut State, x, _: &mut Tx| {

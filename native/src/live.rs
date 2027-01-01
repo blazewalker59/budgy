@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::{self, Client, Error, Read};
 use crate::connect::{Attempt, Closed, SignInError, Way};
-use crate::model::{AlwaysWas, Changed, Me, Overview, Plan, Purchases, Rule, Rules, Sort, dollars};
+use crate::accounts::{Day, Held};
+use crate::model::{Accounts, AlwaysWas, Changed, Me, Overview, Plan, Purchases, Rule, Rules, Sort, dollars};
 use crate::plan::Edit;
 use crate::state::State;
 use crate::store;
@@ -141,6 +142,7 @@ pub struct Budget {
     pub purchases: Purchases,
     pub rules: Option<Rules>,
     pub plan: Option<Plan>,
+    pub accounts: Option<Accounts>,
 }
 
 /// How often an open phone asks whether anything changed.
@@ -226,9 +228,10 @@ fn budget(c: &Client, tag: &str, month: Option<&str>) -> Result<Option<Budget>, 
         let (purchases, u) = c.purchases()?;
         let rules = c.rules()?;
         let plan = c.plan()?;
-        let same = rules.as_ref().is_none_or(|(_, t)| *t == tag) && plan.as_ref().is_none_or(|(_, t)| *t == tag);
+        let accounts = c.accounts()?;
+        let same = rules.as_ref().is_none_or(|(_, t)| *t == tag) && plan.as_ref().is_none_or(|(_, t)| *t == tag) && accounts.as_ref().is_none_or(|(_, t)| *t == tag);
         if t == tag && u == tag && same {
-            return Ok(Some(Budget { tag, me: Some(me), overviews, sort, purchases, rules: rules.map(|(r, _)| r), plan: plan.map(|(p, _)| p) }));
+            return Ok(Some(Budget { tag, me: Some(me), overviews, sort, purchases, rules: rules.map(|(r, _)| r), plan: plan.map(|(p, _)| p), accounts: accounts.map(|(a, _)| a) }));
         }
     }
     Err(Error::Offline)
@@ -269,7 +272,7 @@ impl State {
         let whole = copy.purchases.is_some();
         self.live = Live { auth: Auth::In, client: Some(client), session, at: v.at, me: v.me, saves: copy.saves.into(), ..Live::default() };
         self.live.tag = if whole { v.tag } else { String::new() };
-        (self.months, self.views, self.choices, self.rules, self.plan) = (v.months, v.overviews, v.choices, v.rules, v.plan);
+        (self.months, self.views, self.choices, self.rules, self.plan, self.accounts) = (v.months, v.overviews, v.choices, v.rules, v.plan, v.accounts);
         if let Some(o) = self.views.values().next() {
             self.today = o.today.clone();
         }
@@ -382,6 +385,7 @@ impl State {
             choices: self.choices.clone(),
             rules: self.rules.clone(),
             plan: self.plan.clone(),
+            accounts: self.accounts.clone(),
         };
         let session = self.live.session;
         std::thread::spawn(move || store::keep_views(session, &v));
@@ -500,7 +504,7 @@ impl State {
             self.views.insert(o.month.clone(), o);
         }
         self.views.retain(|m, _| self.months.contains(m));
-        (self.rules, self.plan) = (b.rules, b.plan);
+        (self.rules, self.plan, self.accounts) = (b.rules, b.plan, b.accounts);
         self.choices = b.sort.categories;
         self.purchases = b.purchases;
         self.loaded = true;
@@ -570,6 +574,11 @@ impl State {
         {
             self.plan = Some(plan);
         }
+        if let Some(accounts) = c.accounts
+            && !self.live.saves.iter().any(|s| matches!(s, Save::Plan(_)))
+        {
+            self.accounts = Some(accounts);
+        }
         let made = match save {
             Save::Always { store, category, .. } => Some((store.clone(), category.clone())),
             Save::Rule { rule, back: None, .. } => Some((rule.store.clone(), rule.category.clone().unwrap_or_default())),
@@ -615,6 +624,10 @@ impl State {
             Save::Always { store, category, .. } => Save::Always { store, category, was: now.clone() },
             Save::Dismiss { .. } => return,
             Save::Plan(Edit::Target { category, month, to, .. }) => Save::Plan(Edit::Target { category, month, to, was: now.as_ref().and_then(|n| n.parse().ok()) }),
+            Save::Plan(Edit::Held(Held::Balance { account, day })) => {
+                let was = now.as_ref().and_then(|n| n.parse().ok());
+                Save::Plan(Edit::Held(Held::Balance { account, day: Day { was, ..day } }))
+            }
             // Who changed a bill or a Category by now, and that this wasn't saved; what it is now is on its way.
             Save::Plan(_) => {
                 self.live.notice = Some(said);
@@ -661,6 +674,10 @@ impl State {
             Save::Plan(Edit::Target { category, to, was, .. }) => {
                 let money = |x: &Option<i64>| x.map_or("no Target".to_string(), |x| dollars(x, x % 100 != 0));
                 (format!("{category} was just set to {}", money(was)), format!("Keep {}", money(was)), format!("Use {}", money(to)))
+            }
+            Save::Plan(Edit::Held(Held::Balance { account, day })) => {
+                let money = |x: &Option<i64>| x.map_or("none".to_string(), |x| dollars(x, x % 100 != 0));
+                (format!("{account}'s balance was just set to {}", money(&day.was)), format!("Keep {}", money(&day.was)), format!("Use {}", money(&day.to)))
             }
             Save::Unalways { .. } | Save::Dismiss { .. } | Save::Plan(_) => return,
         };

@@ -53,6 +53,12 @@ other unseen. Until now the last save won, silently.
   Google address it names, and only by someone in no Household (0008). The
   link is in the answer that makes it and nowhere else.
 
+- **Bank connections** (`src/lib/api/banks.ts`) go through the web's own
+  functions, for any Member, as on the web. A phone never gets the
+  credential or a setup token back. What feeds an Account changes in one
+  batch and only from what the person saw, so a switch that fails keeps the
+  old link and its history.
+
 ## Undoing it
 
 Everything is additive: two tables and the triggers, no column changed. The

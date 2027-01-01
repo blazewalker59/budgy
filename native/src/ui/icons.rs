@@ -27,6 +27,7 @@ line!(SEARCH, "b-search", r#"<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.
 line!(CROSS, "b-cross", r#"<path d="M7 7l10 10M17 7L7 17"/>"#);
 line!(CHECK, "b-check", r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#);
 line!(ORDER, "b-order", r#"<path d="M7 5v14M3.5 15.5L7 19l3.5-3.5M17 19V5M13.5 8.5L17 5l3.5 3.5"/>"#);
+line!(PLUS, "b-plus", r#"<path d="M12 5v14M5 12h14"/>"#);
 line!(PERSON, "b-person", r#"<circle cx="12" cy="8.5" r="3.75"/><path d="M4.75 20a7.25 7.25 0 0 1 14.5 0"/>"#);
 
 /// Google's mark, in its own colours (developers.google.com/identity/branding-guidelines).

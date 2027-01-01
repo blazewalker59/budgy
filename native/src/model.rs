@@ -161,6 +161,35 @@ pub struct Sort {
     pub categories: Vec<Choice>,
 }
 
+/// A Store Rule: where a Store always goes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rule {
+    pub store: String,
+    /// The bank's Category it's only for; None: every purchase.
+    pub source: Option<String>,
+    /// None: it only sets how much the Store matters, from the web.
+    pub category: Option<String>,
+    pub tag: Option<Tag>,
+    /// What it covers, and the newest of them.
+    pub purchases: u32,
+    pub last: Option<String>,
+}
+
+/// A rule the Moves suggest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Suggested {
+    pub store: String,
+    pub category: String,
+    pub moved: u32,
+    pub purchases: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Rules {
+    pub rules: Vec<Rule>,
+    pub suggestions: Vec<Suggested>,
+}
+
 /// What undoing "Always" needs.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AlwaysWas {
@@ -176,6 +205,9 @@ pub struct Changed {
     pub sort: Sort,
     pub purchases: Vec<Purchase>,
     pub undo: Option<AlwaysWas>,
+    /// After a change to them.
+    #[serde(default)]
+    pub rules: Option<Rules>,
     /// What the Household's reads are at now.
     pub tag: String,
 }

@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::connect::encode;
-use crate::model::{AlwaysWas, Changed, Me, Overview, Purchases, Sort};
+use crate::model::{AlwaysWas, Changed, Me, Overview, Purchases, Rule, Rules, Sort};
 
 pub const PRODUCTION: &str = "https://budgy.bid";
 /// Purchases a page: a few years come in a handful.
@@ -86,6 +86,15 @@ impl Client {
         self.read("sort", tag)
     }
 
+    /// None from a server that doesn't have them yet.
+    pub fn rules(&self) -> Result<Option<(Rules, String)>, Error> {
+        match self.read("rules", None) {
+            Ok(Read::New(r, tag)) => Ok(Some((r, tag))),
+            Ok(Read::Same) | Err(Error::Refused(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Every purchase. A change between two pages starts it over, so none is missed or there twice.
     pub fn purchases(&self) -> Result<(Purchases, String), Error> {
         'again: for _ in 0..4 {
@@ -127,6 +136,24 @@ impl Client {
 
     pub fn always(&self, store: &str, category: Option<&str>, was: Option<&str>) -> Result<Changed, Error> {
         self.change("stores/always", json!({ "store": store, "category": category, "was": was }))
+    }
+
+    /// Make `rule` so; `was` is the Category it gave as the person saw it. `back`, when this undoes another, is where
+    /// the Moves that one cleared were.
+    pub fn rule(&self, rule: &Rule, was: Option<&str>, back: Option<(&str, &AlwaysWas)>) -> Result<Changed, Error> {
+        let mut sent = json!({ "store": rule.store, "source": rule.source, "category": rule.category, "was": was });
+        if let Some((category, undo)) = back {
+            sent["tag"] = json!(rule.tag);
+            // A removal took no Moves.
+            if !category.is_empty() {
+                sent["restore"] = json!({ "ids": undo.cleared, "category": category });
+            }
+        }
+        self.change("rules/save", sent)
+    }
+
+    pub fn dismiss(&self, store: &str, category: &str) -> Result<Changed, Error> {
+        self.change("rules/dismiss", json!({ "store": store, "category": category }))
     }
 
     /// Undo an "Always" to `category`: its rule as it was, and the Moves it cleared.

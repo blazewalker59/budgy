@@ -2,11 +2,14 @@
 
 use std::collections::HashMap;
 
+use rune_kit_core::shell::NavigationStackState;
+
 use rune::{Haptic, ImpactStrength, Spring, TextEdit, Tx};
 
 use crate::demo;
 use crate::live::{Auth, Live, Save};
-use crate::model::{Choice, Overview, Purchase, Purchases, Sort};
+use crate::model::{Choice, Overview, Purchase, Purchases, Rules, Sort};
+use crate::rules::Editing;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -27,6 +30,13 @@ impl Was {
     fn of(p: &Purchase) -> Was {
         Was { id: p.id.clone(), category: p.category.clone(), moved: p.moved.clone() }
     }
+}
+
+/// What's on the screen under the tab bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Page {
+    Tabs,
+    Rules,
 }
 
 /// The purchase just given a Category: what Undo returns, and whether the totals have answered yet.
@@ -120,6 +130,13 @@ pub struct State {
     pub loaded: bool,
     /// What the Household's reads were at when each month was read.
     pub tags: HashMap<String, String>,
+    /// Where Stores always go; None from a server that doesn't say yet.
+    pub rules: Option<Rules>,
+    pub nav: NavigationStackState<Page>,
+    /// The rule being looked at or made.
+    pub editing: Option<Editing>,
+    /// The rule just changed, for Undo.
+    pub ruled: Option<crate::rules::Ruled>,
     /// Who's signed in, or the way to: the sheet is open.
     pub account: bool,
     pub tab: Tab,
@@ -156,7 +173,7 @@ const DEMO_ANSWER: f64 = 0.3;
 /// How long a tile shows what it took before the next purchase comes.
 const LAND: f64 = 0.75;
 /// How long Undo is offered.
-const UNDO_FOR: f64 = 7.0;
+pub(crate) const UNDO_FOR: f64 = 7.0;
 
 impl State {
     pub fn empty() -> State {
@@ -165,6 +182,10 @@ impl State {
             today: String::new(),
             loaded: false,
             tags: HashMap::new(),
+            rules: None,
+            nav: NavigationStackState::new(Page::Tabs),
+            editing: None,
+            ruled: None,
             account: false,
             tab: Tab::Overview,
             at: 0,
@@ -200,6 +221,7 @@ impl State {
             choices: serde_json::from_str::<Sort>(include_str!("demo/sort.json")).expect("the demo's Categories").categories,
             purchases,
             loaded: true,
+            rules: serde_json::from_str(include_str!("demo/rules.json")).expect("the demo's rules"),
             ..State::empty()
         };
         s.pager.from = at;
@@ -371,6 +393,7 @@ impl State {
         if let Some(x) = self.purchases.items.iter_mut().find(|x| x.id == p.id) {
             (x.category, x.moved) = (category.into(), Some(category.into()));
         }
+        self.ruled = None;
         self.filed = Some(Filed {
             id: p.id.clone(),
             store: p.store.clone(),
@@ -417,7 +440,7 @@ impl State {
     }
 
     /// A purchase, and the money it is, from one Category to another.
-    fn put(&mut self, id: &str, from: &str, to: &str, moved: Option<String>) {
+    pub(crate) fn put(&mut self, id: &str, from: &str, to: &str, moved: Option<String>) {
         let Some(p) = self.purchases.items.iter_mut().find(|p| p.id == id) else { return };
         (p.category, p.moved) = (to.into(), moved);
         // Signed in, the totals are the server's to say.
@@ -430,6 +453,7 @@ impl State {
         for p in self.purchases.items.iter_mut().filter(|p| p.store.eq_ignore_ascii_case(store)) {
             p.rule = category.map(Into::into);
         }
+        self.list_rule(store, category);
     }
 
     /// What's still to categorize, however it changed. One that comes back is next.
@@ -574,6 +598,15 @@ impl State {
         let now = tx.clock();
         let mut changed = false;
         self.live_poll(tx);
+        if let Some(t) = self.ruled.as_ref().map(|r| r.at + UNDO_FOR) {
+            if now >= t {
+                self.ruled = None;
+                tx.animated();
+                changed = true;
+            } else {
+                tx.wake_at(t);
+            }
+        }
         if let Some(t) = self.pager.until {
             if now >= t {
                 self.rest();

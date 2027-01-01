@@ -88,6 +88,17 @@ pub fn view(s: &State, f: Frame) -> El {
                 s.only = None;
                 s.relist();
             }),
+        // Where what's categorized by itself is looked after.
+        None if s.rules.is_some() => row()
+            .key("open-rules")
+            .role("button")
+            .label("Rules")
+            .focusable(true)
+            .h(TOUCH)
+            .center_y()
+            .press_scale(0.96)
+            .child(text("Rules").font(BODY_BOLD).color(t.accent))
+            .on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)),
         None => el(),
     });
     tools = tools.child(

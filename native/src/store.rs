@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::live::Save;
-use crate::model::{Choice, Me, Overview, Purchases};
+use crate::model::{Choice, Me, Overview, Purchases, Rules};
 
 /// Everything but the purchases, which are long and kept beside it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -23,6 +23,8 @@ pub struct Views {
     pub months: Vec<String>,
     pub overviews: HashMap<String, Overview>,
     pub choices: Vec<Choice>,
+    #[serde(default)]
+    pub rules: Option<Rules>,
 }
 
 #[derive(Debug, Default, PartialEq)]

@@ -3,6 +3,7 @@
 pub mod door;
 pub mod icons;
 pub mod overview;
+pub mod rules;
 pub mod sheet;
 pub mod spending;
 pub mod theme;
@@ -10,9 +11,10 @@ pub mod tiles;
 
 use rune::{Color, Cx, El, Spring, Transition, Tx, col, el, icon, row, text};
 
+use rune_kit_core::shell::{NavigationPage, NavigationStack};
 use rune_kit_core::{Kit, RollingText};
 
-use crate::state::{Filed, State, Tab};
+use crate::state::{Filed, Page, State, Tab};
 use theme::*;
 
 /// The smallest thing a finger is asked to hit.
@@ -60,11 +62,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(door) = door::view(s, f) {
         return col().key("root").w_full().h_full().fill(f.t.background).child(door);
     }
-    let body = match s.tab {
-        Tab::Overview => overview::view(s, f),
-        Tab::Spending => spending::view(s, f),
-    };
-    col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(asked(s, f).or_else(|| undo(s, f))).children(sheet::view(s, f)).children(door::account(s, f))
+    let body = NavigationStack::new("nav", &s.nav)
+        .bind(|s: &mut State| &mut s.nav)
+        .label("Budgy")
+        .pad_bottom_safe_area(false)
+        .reduced_motion(f.still)
+        .motion(Spring::new(0.38, 0.0))
+        .page(move |p| {
+            let (key, page) = match (p, s.tab) {
+                (Page::Rules, _) => ("rules", rules::view(s, f)),
+                (Page::Tabs, Tab::Overview) => ("tabs", overview::view(s, f)),
+                (Page::Tabs, Tab::Spending) => ("tabs", spending::view(s, f)),
+            };
+            NavigationPage::new(key, "", page).hide_bar(true).background(f.t.background)
+        })
+        .build(&Kit::neutral(f.t.dark));
+    col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(asked(s, f).or_else(|| undo(s, f))).children(sheet::view(s, f)).children(rules::sheet(s, f)).children(door::account(s, f))
 }
 
 /// The Store Rule there is to make of what was just done. Never made by itself, and it says what it does.
@@ -127,6 +140,25 @@ fn asked(s: &State, f: Frame) -> Option<El> {
 /// What was just done, with Undo and, apart, "Always" for its Store.
 fn undo(s: &State, f: Frame) -> Option<El> {
     let t = f.t;
+    if let Some(r) = &s.ruled {
+        let undo = row().key("undo-rule").role("button").label("Undo").focusable(true).h(TOUCH).px(12.0).center().child(text("Undo").font(BODY_BOLD).color(t.background));
+        let bar = row()
+            .key("rule-bar")
+            .role("status")
+            .label(r.words.clone())
+            .w_full()
+            .pl(18.0)
+            .pr(8.0)
+            .py(5.0)
+            .center_y()
+            .radius(24.0)
+            .fill(t.ink)
+            .child(text(r.words.clone()).font(BODY_BOLD).color(t.background).wrap().w(0.0).grow(1.0).min_w(0.0))
+            .child(undo.on_press(|s: &mut State, tx: &mut Tx| s.undo_rule(tx)))
+            .transition(Transition::offset(0.0, 130.0))
+            .motion(Spring::new(0.34, 0.0));
+        return Some(el().key("undo-place").pin(Some(12.0), None, Some(12.0), Some(f.bottom + BAR_H + 10.0)).raise().child(bar));
+    }
     let d = s.filed.as_ref().filter(|_| s.categorized_here().is_none())?;
     let undo = row().key("undo").role("button").label("Undo").focusable(true).h(TOUCH).px(12.0).center().child(text("Undo").font(BODY_BOLD).color(t.background));
     let said = row()
@@ -184,7 +216,10 @@ fn tabs(s: &State, f: Frame) -> El {
                 .child(icon(glyph, 24.0).color(ink))
                 .child(text(name).font(TAB).color(ink))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if s.tab == tab {
+                    if s.nav.can_pop() {
+                        s.back(tx);
+                        s.tab = tab;
+                    } else if s.tab == tab {
                         match tab {
                             Tab::Spending => tx.scroll_to_y("spending-scroll", 0.0),
                             _ => tx.scroll_to_y("overview-scroll", 0.0),

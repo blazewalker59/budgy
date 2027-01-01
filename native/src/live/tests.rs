@@ -6,7 +6,7 @@ use crate::state::State;
 fn signed_in() -> (State, Budget) {
     let d = State::demo();
     let sort: Sort = serde_json::from_str(include_str!("../demo/sort.json")).unwrap();
-    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort, purchases: d.purchases.clone() };
+    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort, purchases: d.purchases.clone(), rules: d.rules.clone() };
     let mut s = State::empty();
     s.open(Client::new("http://127.0.0.1:9", "bgp_x"), 1, store::Copy::default(), &mut Tx::at(0.0));
     assert!(matches!(s.live.asked.pop(), Some(Job::Budget { .. })));
@@ -14,7 +14,7 @@ fn signed_in() -> (State, Budget) {
 }
 
 fn copy(b: &Budget) -> Budget {
-    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone() }
+    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone(), rules: b.rules.clone() }
 }
 
 fn ready() -> (State, Budget) {
@@ -34,7 +34,7 @@ fn sending(s: &mut State) -> Save {
 }
 
 fn answer(b: &Budget, row: Purchase, undo: Option<AlwaysWas>) -> Box<Changed> {
-    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: vec![row], undo, tag: "t2".into() })
+    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: vec![row], undo, rules: None, tag: "t2".into() })
 }
 
 #[test]
@@ -232,4 +232,33 @@ fn two_phones_keep_one_budget() {
     settle(&mut phones, &mut now);
     assert_eq!((phones[1].purchases.items.clone(), session), (start, 1));
     agree(&phones);
+
+    // A rule one makes is the other's too; removed and undone, it's exactly as it was.
+    let (start, rules) = (phones[1].purchases.items.clone(), phones[1].rules.clone());
+    assert!(rules.is_some());
+    for category in [Some("Kids"), None] {
+        let had = phones[0].rule_for(&p.store);
+        match (category, had) {
+            (Some(c), had) => {
+                phones[0].editing = Some(crate::rules::Editing { store: Some(p.store.clone()), rule: had, find: rune::TextEdit::new(""), every: false });
+                phones[0].choose_rule(c, &mut Tx::at(now));
+            }
+            (None, Some(had)) => {
+                phones[0].open_rule(had);
+                phones[0].remove_rule(&mut Tx::at(now));
+            }
+            (None, None) => continue,
+        }
+        // Undo is offered for less than the time this takes.
+        let ruled = phones[0].ruled.take();
+        settle(&mut phones, &mut now);
+        assert_eq!(phones[1].rule_for(&p.store).and_then(|r| r.category).as_deref(), category);
+        assert_eq!(phones[0].rules, phones[1].rules);
+        agree(&phones);
+        phones[0].ruled = ruled;
+        phones[0].undo_rule(&mut Tx::at(now));
+        settle(&mut phones, &mut now);
+        assert_eq!((&phones[1].purchases.items, &phones[1].rules), (&start, &rules));
+        agree(&phones);
+    }
 }

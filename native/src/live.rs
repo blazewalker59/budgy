@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::{self, Client, Error, Read};
 use crate::connect::{Attempt, Closed, SignInError, Way};
-use crate::model::{AlwaysWas, Changed, Me, Overview, Purchases, Sort};
+use crate::model::{AlwaysWas, Changed, Me, Overview, Purchases, Rule, Rules, Sort};
 use crate::state::State;
 use crate::store;
 
@@ -26,12 +26,17 @@ pub enum Save {
     Always { store: String, category: String, was: Option<String> },
     /// Undoing one. `undo` is what its answer said it takes; None until it has answered.
     Unalways { store: String, category: String, undo: Option<AlwaysWas> },
+    /// A rule as it should be, no Category to remove it. `back`, when it undoes one: where that one put things, and
+    /// what its answer said it took.
+    Rule { rule: Rule, was: Option<String>, back: Option<(String, Option<AlwaysWas>)> },
+    Dismiss { store: String, category: String },
 }
 
 impl Save {
     fn store(&self) -> &str {
         match self {
-            Save::Move { store, .. } | Save::Note { store, .. } | Save::Always { store, .. } | Save::Unalways { store, .. } => store,
+            Save::Move { store, .. } | Save::Note { store, .. } | Save::Always { store, .. } | Save::Unalways { store, .. } | Save::Dismiss { store, .. } => store,
+            Save::Rule { rule, .. } => &rule.store,
         }
     }
 
@@ -40,6 +45,7 @@ impl Save {
         match (failed, self) {
             (Save::Move { id: a, .. }, Save::Move { id: b, .. }) | (Save::Note { id: a, .. }, Save::Note { id: b, .. }) => a == b,
             (Save::Always { store: a, .. } | Save::Unalways { store: a, .. }, Save::Always { store: b, .. } | Save::Unalways { store: b, .. }) => a == b,
+            (Save::Rule { rule: a, .. }, Save::Rule { rule: b, .. }) => a.store == b.store && a.source == b.source,
             _ => false,
         }
     }
@@ -49,6 +55,8 @@ impl Save {
         match self {
             Save::Move { id: i, .. } | Save::Note { id: i, .. } => i == id,
             Save::Always { store: s, .. } | Save::Unalways { store: s, .. } => s.eq_ignore_ascii_case(store),
+            Save::Rule { rule, .. } => rule.store.eq_ignore_ascii_case(store),
+            Save::Dismiss { .. } => false,
         }
     }
 }
@@ -127,6 +135,7 @@ pub struct Budget {
     pub overviews: Vec<Overview>,
     pub sort: Sort,
     pub purchases: Purchases,
+    pub rules: Option<Rules>,
 }
 
 /// How often an open phone asks whether anything changed.
@@ -170,6 +179,11 @@ impl Job {
                     Save::Note { id, to, was, .. } => c.note(id, to.as_deref(), was.as_deref()),
                     Save::Always { store, category, was } => c.always(store, Some(category), was.as_deref()),
                     Save::Unalways { store, category, undo } => c.undo_always(store, category, undo.as_ref().unwrap_or(&AlwaysWas::default())),
+                    Save::Rule { rule, was, back } => {
+                        let back = back.as_ref().and_then(|(c, u)| Some((c.as_str(), u.as_ref()?)));
+                        c.rule(rule, was.as_deref(), back)
+                    }
+                    Save::Dismiss { store, category } => c.dismiss(store, category),
                 };
                 Answer::Saved(s, r.map(Box::new))
             }
@@ -204,8 +218,9 @@ fn budget(c: &Client, tag: &str, month: Option<&str>) -> Result<Option<Budget>, 
         }
         let Read::New(sort, t) = c.sort(None)? else { return Err(Error::Offline) };
         let (purchases, u) = c.purchases()?;
-        if t == tag && u == tag {
-            return Ok(Some(Budget { tag, me: Some(me), overviews, sort, purchases }));
+        let rules = c.rules()?;
+        if t == tag && u == tag && rules.as_ref().is_none_or(|(_, t)| *t == tag) {
+            return Ok(Some(Budget { tag, me: Some(me), overviews, sort, purchases, rules: rules.map(|(r, _)| r) }));
         }
     }
     Err(Error::Offline)
@@ -246,7 +261,7 @@ impl State {
         let whole = copy.purchases.is_some();
         self.live = Live { auth: Auth::In, client: Some(client), session, at: v.at, me: v.me, saves: copy.saves.into(), ..Live::default() };
         self.live.tag = if whole { v.tag } else { String::new() };
-        (self.months, self.views, self.choices) = (v.months, v.overviews, v.choices);
+        (self.months, self.views, self.choices, self.rules) = (v.months, v.overviews, v.choices, v.rules);
         if let Some(o) = self.views.values().next() {
             self.today = o.today.clone();
         }
@@ -266,7 +281,8 @@ impl State {
     }
 
     /// Puts a change on screen, as its tap did: for the ones still in line when the app opens.
-    fn show(&mut self, save: &Save) {
+    pub(crate) fn show(&mut self, save: &Save) {
+        self.show_rule(save);
         let usual = |p: &crate::model::Purchase| p.usual.clone();
         for p in &mut self.purchases.items {
             match save {
@@ -276,6 +292,13 @@ impl State {
                     p.rule = Some(category.clone());
                     if p.moved.is_none() {
                         p.category = category.clone();
+                    }
+                }
+                Save::Rule { rule, .. } if rule.source.is_none() && p.store.eq_ignore_ascii_case(&rule.store) => {
+                    p.rule = rule.category.clone();
+                    // Where they go without a rule is the server's to say.
+                    if let (None, Some(c)) = (&p.moved, &rule.category) {
+                        p.category = c.clone();
                     }
                 }
                 _ => {}
@@ -346,6 +369,7 @@ impl State {
             months: self.months.clone(),
             overviews: self.views.clone(),
             choices: self.choices.clone(),
+            rules: self.rules.clone(),
         };
         let session = self.live.session;
         std::thread::spawn(move || store::keep_views(session, &v));
@@ -362,8 +386,8 @@ impl State {
             if waiting {
                 return tx.wake_at(self.live.next);
             }
-            if let Save::Unalways { undo: None, .. } = save {
-                // The "Always" it undoes never took.
+            if matches!(save, Save::Unalways { undo: None, .. } | Save::Rule { back: Some((_, None)), .. }) {
+                // What it undoes never took.
                 self.live.saves.pop_front();
                 self.keep_saves();
                 return self.live_poll(tx);
@@ -464,6 +488,7 @@ impl State {
             self.views.insert(o.month.clone(), o);
         }
         self.views.retain(|m, _| self.months.contains(m));
+        self.rules = b.rules;
         self.choices = b.sort.categories;
         self.purchases = b.purchases;
         self.loaded = true;
@@ -521,11 +546,26 @@ impl State {
                 *p = row;
             }
         }
-        if let (Save::Always { store, category, .. }, Some(undo)) = (save, c.undo) {
-            let its = |s: &&mut Save| matches!(s, Save::Unalways { store: a, category: b, undo: None } if a == store && b == category);
-            match self.live.saves.iter_mut().find(its) {
-                Some(Save::Unalways { undo: u, .. }) => *u = Some(undo),
-                _ => self.live.always = Some((store.clone(), category.clone(), undo)),
+        // A later change to the rules isn't in this answer.
+        if let Some(rules) = c.rules
+            && !self.live.saves.iter().any(|s| matches!(s, Save::Rule { .. } | Save::Dismiss { .. } | Save::Always { .. } | Save::Unalways { .. }))
+        {
+            self.rules = Some(rules);
+        }
+        let made = match save {
+            Save::Always { store, category, .. } => Some((store.clone(), category.clone())),
+            Save::Rule { rule, back: None, .. } => Some((rule.store.clone(), rule.category.clone().unwrap_or_default())),
+            _ => None,
+        };
+        if let (Some((store, category)), Some(undo)) = (made, c.undo) {
+            let waiting = self.live.saves.iter_mut().find_map(|s| match s {
+                Save::Unalways { store: a, category: b, undo: u @ None } if *a == store && *b == category => Some(u),
+                Save::Rule { rule, back: Some((b, u @ None)), .. } if rule.store == store && *b == category => Some(u),
+                _ => None,
+            });
+            match waiting {
+                Some(u) => *u = Some(undo),
+                None => self.live.always = Some((store, category, undo)),
             }
         }
         if let Some(f) = self.filed.as_mut() {
@@ -539,9 +579,14 @@ impl State {
         self.relist();
     }
 
+    /// What the last rule to put `store` in `category` took, if it has answered.
+    pub(crate) fn took(&mut self, store: &str, category: &str) -> Option<AlwaysWas> {
+        self.live.always.take().filter(|(s, c, _)| s == store && c == category).map(|(_, _, u)| u)
+    }
+
     /// To undo an "Always".
     pub fn unalways(&mut self, store: &str, category: &str) -> Save {
-        let undo = self.live.always.take().filter(|(s, c, _)| s == store && c == category).map(|(_, _, u)| u);
+        let undo = self.took(store, category);
         Save::Unalways { store: store.into(), category: category.into(), undo }
     }
 
@@ -550,7 +595,9 @@ impl State {
             Save::Move { id, store, to, .. } => Save::Move { id, store, to, was: now.clone() },
             Save::Note { id, store, to, .. } => Save::Note { id, store, to, was: now.clone() },
             Save::Always { store, category, .. } => Save::Always { store, category, was: now.clone() },
-            Save::Unalways { store, .. } => {
+            Save::Dismiss { .. } => return,
+            Save::Rule { rule, back: None, .. } => Save::Rule { rule, was: now.clone(), back: None },
+            Save::Unalways { store, .. } | Save::Rule { rule: Rule { store, .. }, .. } => {
                 self.live.notice = Some(format!("{store}'s rule was just changed, so it stays."));
                 return;
             }
@@ -582,7 +629,12 @@ impl State {
                 now.as_ref().map_or("No rule".into(), |n| format!("Keep {n}")),
                 format!("Use {category}"),
             ),
-            Save::Unalways { .. } => return,
+            Save::Rule { rule, .. } => (
+                now.as_ref().map_or(format!("{}'s rule was just removed", rule.store), |n| format!("{} always goes in {n} now", rule.store)),
+                now.as_ref().map_or("No rule".into(), |n| format!("Keep {n}")),
+                rule.category.as_ref().map_or("Remove it".into(), |c| format!("Use {c}")),
+            ),
+            Save::Unalways { .. } | Save::Dismiss { .. } => return,
         };
         self.live.conflict = Some(Conflict { title, keep, instead, retry });
         self.requeue();

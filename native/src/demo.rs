@@ -28,3 +28,9 @@ pub fn moved(views: &mut HashMap<String, Overview>, p: &Purchase, from: &str, to
     add(from, -p.amount, -1);
     add(to, p.amount, 1);
 }
+
+/// Where a purchase goes with no rule and no Move: what its bank called it.
+pub fn came_as(p: &Purchase) -> String {
+    let first: crate::model::Purchases = serde_json::from_str(include_str!("demo/purchases.json")).expect("the demo's purchases");
+    first.items.into_iter().find(|x| x.id == p.id && x.rule.is_none()).map_or(UNSORTED.into(), |x| x.usual)
+}

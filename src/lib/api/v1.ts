@@ -58,6 +58,7 @@ import {
   saveCategoryKind,
   saveHouseholdSeen,
   saveLabelSeen,
+  saveLensSeen,
   savePaySchedule,
 } from '@/lib/ledger/checked'
 import { deleteLabel } from '@/lib/ledger/labels'
@@ -74,7 +75,7 @@ import { today } from '@/lib/model/dates'
 import { ANY_SOURCE, everyTxn } from '@/lib/model/ledger'
 import { suggestionKey } from '@/lib/model/rules'
 import { suggester } from '@/lib/model/suggest'
-import { readLens } from '@/lib/model/lens'
+import { readLens, savedLensInput } from '@/lib/model/lens'
 import { overRateLimit } from '@/lib/rateLimit'
 import { BodyTooLarge, readLimited } from '@/lib/updates/http'
 
@@ -274,6 +275,9 @@ const READS: Partial<Record<string, Read>> = {
 
   'GET plan': async (book) => planView(await book()),
 
+  /** Filters kept under a name, for the whole Household. */
+  'GET lenses': async (book) => ({ lenses: (await book()).ix.ledger.lenses }),
+
   'GET accounts': async (book, _, { owners }, scope) =>
     accountsView(await book(), await listMoneyIn(scope), owners),
 
@@ -403,6 +407,7 @@ const filingInput = z.object({
   note: z.string().trim().max(200).nullable(),
 })
 
+const keptLens = savedLensInput.omit({ id: true })
 const setupInput = z.object({
   name: NAME,
   timeZone: z.string().min(1).max(64),
@@ -596,6 +601,20 @@ const CHANGES: Partial<Record<string, Change>> = {
     )
     await saveHouseholdSeen(scope, setup, was)
     return { about: { accounts: 'all' } }
+  },
+  /** Keep filters under a name, change them, or forget them (null). */
+  'POST lenses/save': async (scope, sent, by) => {
+    const { id, lens, was } = check(
+      z.object({
+        id: savedLensInput.shape.id,
+        lens: keptLens.nullable(),
+        was: keptLens.nullable(),
+      }),
+      sent,
+    )
+    await saveLensSeen(scope, id, lens, was, by)
+    const { lenses } = await loadLedger(scope)
+    return { about: { plan: 'some' }, extra: { lenses } }
   },
   /** An offset is a purchase of its own, so those may differ now. */
   'POST money-in/save': async (scope, sent, by) => {

@@ -1,0 +1,1 @@
+{"events": [{"t": 0.3, "type": "tap", "key": "tab-Plan", "hold": 0.05}, {"t": 0.8, "type": "tap", "key": "bills", "hold": 0.05}, {"t": 1.8, "type": "wheel", "x": 195, "y": 500, "dy": -2500}, {"t": 2.8, "type": "tap", "key": "plan-Evergreen Pest Control", "hold": 0.05}, {"t": 4.0, "type": "tap", "key": "bill-category", "hold": 0.05}]}

@@ -1,4 +1,4 @@
-//! Every colour in the app, by what it's for. Two whole sets: Bluebell, and the green it replaced. `NOW` is the one in
+//! Every colour in the app, by what it's for. Two whole sets: deep blue, and the green it replaced. `NOW` is the one in
 //! use. The launch screen has its own copy of `background` (ios/Assets.xcassets), which a test holds to this.
 
 /// A colour, and how much of it.
@@ -56,94 +56,95 @@ pub struct Palette {
     pub light: Shades,
 }
 
-pub const NOW: &Palette = &BLUEBELL;
+pub const NOW: &Palette = &DEEP_BLUE;
 
 pub const LABELS: [&str; 10] = ["red", "orange", "amber", "green", "teal", "sky", "blue", "violet", "pink", "slate"];
 
 /// What the server calls each of `mix`: the web's own colours (src/lib/format.ts).
 pub const WEB_MIX: [&str; 9] = ["#2f7fc1", "#d1497f", "#d39a2a", "#1f9a78", "#7d5cf0", "#e0663f", "#3db3c9", "#9b7a2a", "#6c9a3a"];
 
-/// Near-black indigo, lit with periwinkle: #C6D3FA, #757CF8, #535ACA, #201B58, #020012.
-pub const BLUEBELL: Palette = Palette {
+/// Near-black blue, lit with ice. By eye and not by number: a blue this dark turns violet before its hue says so, so
+/// every one is placed by OKLCH hue, 253 to 262 (pure blue is 264), and a test holds them there.
+pub const DEEP_BLUE: Palette = Palette {
     dark: Shades {
-        background: 0x020012,
-        surface: 0x100d30,
-        sunken: 0x080620,
-        border: 0x231f52,
-        ink: 0xf1f3ff,
-        muted: 0x9fa4cc,
-        accent: 0x757cf8,
-        highlight: 0xc6d3fa,
-        accent_soft: 0x1a1650,
-        on_accent: 0x020012,
-        over: 0xff6b4f,
-        over_soft: 0x3a1020,
-        planned: 0x7febc4,
-        need: 0x45c1f7,
-        nice: 0xf7c65c,
-        fluff: 0xfc8dbe,
-        rim: 0x545099,
-        outline: 0x4a4aa8,
-        key_top: 0x201b58,
-        key_edge: 0x3a3690,
-        glass: (0x15113f, 0.74),
-        glass_rim: (0xc6d3fa, 0.18),
-        light: [(0x757cf8, 0.30), (0xc6d3fa, 0.14)],
+        background: 0x020814,
+        surface: 0x08162f,
+        sunken: 0x050f20,
+        border: 0x1d2e47,
+        ink: 0xeff6ff,
+        muted: 0x96a9c4,
+        accent: 0x3988fd,
+        highlight: 0xc4dbfb,
+        accent_soft: 0x0b2245,
+        on_accent: 0x020814,
+        over: 0xff6644,
+        over_soft: 0x3a1a14,
+        planned: 0x8ff7c7,
+        need: 0x21c9f9,
+        nice: 0xfcca3c,
+        fluff: 0xfe8fc1,
+        rim: 0x3c5982,
+        outline: 0x29579a,
+        key_top: 0x0e2951,
+        key_edge: 0x1b488a,
+        glass: (0x0d223e, 0.74),
+        glass_rim: (0xc4dbfb, 0.18),
+        light: [(0x3988fd, 0.30), (0xc4dbfb, 0.14)],
         scrim: (0x000000, 0.55),
         shadow: 0x000000,
         under_key: (0x000000, 0.28),
-        heat: [0x17134a, 0x242070, 0x343498, 0x4649b6, 0x5a60d4],
-        payday: 0xc6d3fa,
-        mix: [0x757cf8, 0xf06ea1, 0xbe9223, 0x45edf2, 0xb75503, 0x62b6f4, 0xa14eaf, 0xbef280, 0xf9ab98],
-        rest: 0x8388ad,
-        kinds: [0x45edf2, 0xb75503, 0x757cf8, 0xa14eaf, 0xbe9223, 0x62b6f4, 0xf06ea1, 0x8388ad],
-        lines: [0x757cf8, 0xf06ea1, 0xbe9223, 0x45edf2, 0xb75503, 0x62b6f4, 0xa14eaf, 0x8388ad],
+        heat: [0x0c264a, 0x0f3467, 0x134286, 0x1b51a4, 0x2161c2],
+        payday: 0xc4dbfb,
+        mix: [0x3988fd, 0xcd5a91, 0xf2c632, 0x3fe6ee, 0xf8963b, 0xa0d495, 0x63bbff, 0xc59dae, 0x9d8607],
+        rest: 0x7c8a9f,
+        kinds: [0x3fe6ee, 0xf8963b, 0x3988fd, 0xa0d495, 0xf2c632, 0x63bbff, 0xcd5a91, 0x7c8a9f],
+        lines: [0x3988fd, 0xcd5a91, 0xf2c632, 0x3fe6ee, 0xf8963b, 0xa0d495, 0x63bbff, 0x7c8a9f],
         labels: [
-            [0x3a1230, 0xfca5a5],
-            [0x3a1f22, 0xfdba74],
-            [0x352a1e, 0xfcd34d],
-            [0x10302f, 0x86efac],
-            [0x0c3242, 0x5eead4],
-            [0x0e2c52, 0x7dd3fc],
-            [0x1c2566, 0xa9c4fd],
-            [0x2e1f63, 0xcabffd],
-            [0x3d1347, 0xf9a8d4],
-            [0x242748, 0xcbd5e1],
+            [0x45201f, 0xfca5a5],
+            [0x432914, 0xfdba74],
+            [0x3f3212, 0xfcd34d],
+            [0x173723, 0x86efac],
+            [0x123a37, 0x5eead4],
+            [0x112f43, 0x7dd3fc],
+            [0x1b2a4d, 0x93c5fd],
+            [0x2c2150, 0xc4b5fd],
+            [0x441b30, 0xf9a8d4],
+            [0x2a3441, 0xcbd5e1],
         ],
     },
     light: Shades {
-        background: 0xf4f6fe,
+        background: 0xf4f8ff,
         surface: 0xffffff,
-        sunken: 0xe9edfc,
-        border: 0xdde2f6,
-        ink: 0x020012,
-        muted: 0x5a5d80,
-        accent: 0x535aca,
-        highlight: 0x535aca,
-        accent_soft: 0xe3e9fd,
+        sunken: 0xe7effb,
+        border: 0xd9e2ef,
+        ink: 0x020814,
+        muted: 0x4b5c74,
+        accent: 0x104bbf,
+        highlight: 0x104bbf,
+        accent_soft: 0xddebfe,
         on_accent: 0xffffff,
-        over: 0xad0230,
-        over_soft: 0xfde8ec,
-        planned: 0x0f5a3a,
-        need: 0x125c90,
-        nice: 0x8c5e00,
-        fluff: 0x7a0a60,
-        rim: 0xbcc3e6,
-        outline: 0xa3aaee,
-        key_top: 0xf3f6ff,
-        key_edge: 0xbfc8f6,
+        over: 0xc81414,
+        over_soft: 0xfeeae6,
+        planned: 0x0c4026,
+        need: 0x007198,
+        nice: 0x745c05,
+        fluff: 0x881c52,
+        rim: 0xb4c6de,
+        outline: 0x86ade3,
+        key_top: 0xf2f7ff,
+        key_edge: 0xb2cdf2,
         glass: (0xffffff, 0.7),
         glass_rim: (0xffffff, 0.95),
-        light: [(0x757cf8, 0.20), (0xffffff, 0.7)],
-        scrim: (0x020012, 0.34),
-        shadow: 0x0e0a3a,
-        under_key: (0x201b58, 0.1),
-        heat: [0xe3e9fd, 0xd2dbfc, 0xbfc9fb, 0xabb4fb, 0x979ffb],
-        payday: 0x201b58,
-        mix: [0x535aca, 0xb0528c, 0x866104, 0x035640, 0xd06611, 0x298fc5, 0x612f71, 0x6b9061, 0x8a2604],
-        rest: 0x7c80a0,
-        kinds: [0x035640, 0xd06611, 0x535aca, 0x612f71, 0x866104, 0x298fc5, 0xb0528c, 0x7c80a0],
-        lines: [0x535aca, 0xb0528c, 0x866104, 0x035640, 0xd06611, 0x298fc5, 0x612f71, 0x7c80a0],
+        light: [(0x3988fd, 0.20), (0xffffff, 0.7)],
+        scrim: (0x020814, 0.34),
+        shadow: 0x031530,
+        under_key: (0x062451, 0.1),
+        heat: [0xdbe9fe, 0xc5dbfb, 0xaecdf9, 0x96bdf4, 0x7cadf3],
+        payday: 0x062451,
+        mix: [0x104bbf, 0xcd347e, 0xa68603, 0x015b4c, 0x853200, 0x1494e1, 0x5a7520, 0xcd6f73, 0x0b7d9d],
+        rest: 0x738195,
+        kinds: [0x015b4c, 0x853200, 0x104bbf, 0x5a7520, 0xa68603, 0x1494e1, 0xcd347e, 0x738195],
+        lines: [0x104bbf, 0xcd347e, 0xa68603, 0x015b4c, 0x853200, 0x1494e1, 0x5a7520, 0x738195],
         labels: LIGHT_LABELS,
     },
 };
@@ -165,7 +166,7 @@ const WEB: [u32; 9] = [0x2f7fc1, 0xd1497f, 0xd39a2a, 0x1f9a78, 0x7d5cf0, 0xe0663
 const WEB_KINDS: [u32; 8] = [0x1f9a78, 0xe0663f, 0x2f7fc1, 0x7d5cf0, 0xd39a2a, 0x3db3c9, 0xd1497f, 0x8a8f98];
 const WEB_LINES: [u32; 8] = [0x1f9a78, 0x7d5cf0, 0xe0663f, 0x2f7fc1, 0xd39a2a, 0xd1497f, 0x3db3c9, 0x8a8f98];
 
-/// The website's (src/styles.css), and the app's until Bluebell.
+/// The website's (src/styles.css), and the app's until the blue.
 pub const GREEN: Palette = Palette {
     dark: Shades {
         background: 0x101312,
@@ -286,7 +287,7 @@ mod tests {
 
     #[test]
     fn words_and_marks_can_be_read_on_every_ground() {
-        for (mode, s) in [("dark", &BLUEBELL.dark), ("light", &BLUEBELL.light)] {
+        for (mode, s) in [("dark", &DEEP_BLUE.dark), ("light", &DEEP_BLUE.light)] {
             let least = |what: &str, a: u32, b: u32, n: f64| assert!(contrast(a, b) >= n, "{mode}: {what} {a:06x} on {b:06x} is {:.2}", contrast(a, b));
             for ground in [s.background, s.surface, s.sunken] {
                 for (what, c) in [("ink", s.ink), ("muted", s.muted), ("accent", s.accent), ("over", s.over), ("planned", s.planned), ("need", s.need), ("nice", s.nice), ("fluff", s.fluff)] {
@@ -318,7 +319,7 @@ mod tests {
 
     #[test]
     fn what_a_colour_means_survives_colour_blindness() {
-        for (mode, s) in [("dark", &BLUEBELL.dark), ("light", &BLUEBELL.light)] {
+        for (mode, s) in [("dark", &DEEP_BLUE.dark), ("light", &DEEP_BLUE.light)] {
             let means = [("fine", s.accent), ("over", s.over), ("planned", s.planned), ("need", s.need), ("nice", s.nice), ("fluff", s.fluff)];
             for by in 0..4 {
                 for (i, a) in means.iter().enumerate() {
@@ -331,6 +332,27 @@ mod tests {
                         assert!(apart(*a, *b, by) >= 5.0, "{mode}, seen {by}: {a:06x} and {b:06x} are {:.1} apart", apart(*a, *b, by));
                     }
                 }
+            }
+        }
+    }
+
+    /// Blue, with no hesitation: nothing around the figures leans violet, and no figure's own colour is purple. The one
+    /// exception is a label someone named violet.
+    #[test]
+    fn nothing_is_purple() {
+        let hue = |c: u32| {
+            let [_, a, b] = seen(c, 0);
+            (a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0))
+        };
+        for (mode, s) in [("dark", &DEEP_BLUE.dark), ("light", &DEEP_BLUE.light)] {
+            let around = [s.background, s.surface, s.sunken, s.border, s.ink, s.muted, s.accent, s.highlight, s.accent_soft, s.rim, s.outline, s.key_top, s.key_edge, s.glass.0, s.glass_rim.0, s.light[0].0, s.light[1].0, s.scrim.0, s.shadow, s.under_key.0, s.payday, s.rest];
+            for c in around.into_iter().chain(s.heat) {
+                let (much, h) = hue(c);
+                assert!(much < 0.004 || (250.0..264.0).contains(&h), "{mode}: {c:06x} is at {h:.0}");
+            }
+            for c in [s.over, s.planned, s.need, s.nice, s.fluff].into_iter().chain(s.mix).chain(s.kinds).chain(s.lines) {
+                let (_, h) = hue(c);
+                assert!(!(266.0..342.0).contains(&h), "{mode}: {c:06x} is at {h:.0}");
             }
         }
     }

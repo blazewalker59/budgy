@@ -369,7 +369,7 @@ pub fn category(s: &State, f: Frame) -> El {
             .gap(12.0)
             .child(picked_line(month_title(&p.months[at], &p.today), dollars(everyday, false), if over { t.over } else { t.ink }, f))
             .child(bars("months-chart", format!("{} by month, {from} to {to}", c.name), shown, c.target.map(|x| (x, t.ink)), at, 96.0, f));
-        // A bill kept out of the Target is the violet part.
+        // A bill kept out of the Target is the planned colour's part.
         if all != everyday {
             h = h.child(text(format!("and {} in planned bills", dollars(all - everyday, false))).font(SMALL).color(t.planned).wrap());
         }

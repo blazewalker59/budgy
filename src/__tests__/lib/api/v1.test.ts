@@ -600,7 +600,7 @@ describe('reads', () => {
       ),
     )
     const views = (await get(sam, 'changes')).headers.get('etag')!
-    expect({ views: views.slice(1).split('.')[0], ...shape })
+    expect({ views: views.replace(/^W\/"/, '').split('.')[0], ...shape })
       .toMatchInlineSnapshot(`
         {
           "accounts": "accounts baseline closed groups labels moneyIn owners time today worth",
@@ -612,6 +612,20 @@ describe('reads', () => {
           "views": "2",
         }
       `)
+  })
+
+  it('tags every read alike, whether or not it is compressed on the way', async () => {
+    const reads = ['changes', 'overview', 'sort', 'rules', 'plan', 'lenses']
+    const tags = await Promise.all(
+      reads.map(async (r) => (await get(sam, r)).headers.get('etag')!),
+    )
+    expect(new Set(tags).size).toBe(1)
+    // A strong one would be weakened by Cloudflare on the large ones only.
+    expect(tags[0]).toMatch(/^W\/"/)
+    for (const sent of [tags[0]!, tags[0]!.slice(2)])
+      expect(
+        (await get(sam, 'changes', { 'if-none-match': sent })).status,
+      ).toBe(304)
   })
 
   it('answers 304 until something changes, whoever changes it', async () => {

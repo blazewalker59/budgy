@@ -26,7 +26,9 @@ pub fn view(s: &State, f: Frame) -> El {
             let name = if m.you { format!("{} (you)", m.name) } else { m.name.clone() };
             let role = if m.owner { "Owner" } else { "" };
             let opens = h.manage && !m.you;
-            let r = thing(Thing::Person, name.clone()).still(!opens).under(m.email.clone(), t.muted).amount(role.into(), t.muted, f).build(Some(format!("member-{}", m.id)), format!("{name}, {} {role}", m.email), f);
+            let r = thing(Thing::Person, name.clone()).still(!opens).under(m.email.clone(), t.muted);
+            let r = if m.owner { r.amount(role.into(), t.muted, f) } else { r };
+            let r = r.build(Some(format!("member-{}", m.id)), format!("{name}, {} {role}", m.email), f);
             let id = m.id.clone();
             who.push(if opens { r.on_press(move |s: &mut State| open(s, Form::Member { id: id.clone(), sure: None })) } else { r });
         }

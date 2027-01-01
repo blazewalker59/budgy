@@ -50,8 +50,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         });
     let now = (p.category != UNSORTED).then_some(p.category.as_str());
     // Where it is, then where it could go.
-    let mut names: Vec<String> = Some(&sheet.from).filter(|c| *c != UNSORTED).into_iter().chain(&p.suggest).cloned().collect();
-    names.truncate(6);
+    let mut names = first(&sheet.from, &p.suggest);
     if sheet.every {
         names = tiles::all(s, &names);
     }
@@ -141,4 +140,23 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .on_press(|s: &mut State, tx: &mut Tx| s.close_sheet(tx))
         .focusable(false);
     Some([scrim, panel])
+}
+
+/// The Categories shown first: where it was when it was opened, then the suggested, each once.
+fn first(from: &str, suggest: &[String]) -> Vec<String> {
+    let from = (from != UNSORTED).then(|| from.to_string());
+    let others = suggest.iter().filter(|c| Some(*c) != from.as_ref()).cloned();
+    from.iter().cloned().chain(others).take(6).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_category_is_offered_once() {
+        let suggest = ["Groceries", "Shopping", "Kids"].map(String::from);
+        assert_eq!(first("Shopping", &suggest), ["Shopping", "Groceries", "Kids"]);
+        assert_eq!(first(UNSORTED, &suggest), suggest);
+    }
 }

@@ -3,7 +3,7 @@
 
 use rune::Tx;
 
-use crate::state::{State, Tab};
+use crate::state::{Page, State, Tab};
 
 const WIDTH: f32 = 390.0;
 
@@ -52,6 +52,26 @@ fn steps() -> &'static [Step] {
             (3.0, |s, tx| s.turn_to(s.at - 1, WIDTH, false, tx)),
             (4.2, |s, tx| s.turn_to(s.at - 1, WIDTH, false, tx)),
             (5.4, |s, tx| s.turn_to(s.at + 1, WIDTH, false, tx)),
+        ],
+        // Every screen, three seconds each, to compare with how it was drawn.
+        Ok("look") => &[
+            (6.0, |s, tx| s.categorize_top("Shopping", tx)),
+            (9.0, |s, _| s.tab = Tab::Spending),
+            (12.0, |s, tx| s.open_sheet("demo00473", tx)),
+            (15.0, |s, tx| s.close_sheet(tx)),
+            (15.5, |s, _| s.lens_form()),
+            (18.0, |s, _| s.form = None),
+            (18.5, |s, tx| s.open_rules(tx)),
+            (21.0, |s, tx| s.back(tx)),
+            (21.5, |s, _| s.tab = Tab::Plan),
+            (24.0, |s, _| s.on_bills = true),
+            (27.0, |s, tx| s.open_page(Page::Category, "Groceries", tx)),
+            (30.0, |s, tx| s.back(tx)),
+            (30.5, |s, _| s.tab = Tab::Accounts),
+            (33.0, |s, _| s.on_money = true),
+            (36.0, |s, tx| s.open_banks(tx)),
+            (39.0, |s, tx| s.back(tx)),
+            (39.5, |s, tx| s.open_house(tx)),
         ],
         _ => &[],
     }

@@ -16,6 +16,9 @@ pub struct Glance {
     pub lens: Lens,
     /// Each month as last heard, with the filter and the moment it's from.
     pub views: HashMap<String, (Lens, String, Overview)>,
+    /// Every bill, and every Store, not only the first few.
+    pub all_bills: bool,
+    pub all_stores: bool,
     /// The one on its way.
     pub asked: Option<(Lens, String)>,
 }

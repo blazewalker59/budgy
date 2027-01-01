@@ -312,6 +312,16 @@ fn go(s: &mut State, i: usize, tx: &mut Tx) {
     stage::hold_pill(None, tx);
 }
 
+/// Words to send someone: the share sheet, or the clipboard where there's none.
+pub fn hand_over(words: &str, tx: &mut Tx) {
+    #[cfg(target_os = "ios")]
+    if crate::share::open(words) {
+        return;
+    }
+    tx.copy(words.to_string());
+    tx.haptic(rune::Haptic::Selection);
+}
+
 /// The glass bar and, apart, Search. A finger can slide along the bar: the light goes with it, and where it lets go
 /// is the tab.
 fn tabs(s: &State, f: Frame) -> El {

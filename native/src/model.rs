@@ -186,6 +186,9 @@ pub struct MonthBill {
     pub amount: i64,
     pub date: Option<String>,
     pub status: String,
+    /// Paid so far, with about this much more usually still to come.
+    #[serde(default)]
+    pub more: Option<DuePaid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

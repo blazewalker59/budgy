@@ -125,6 +125,7 @@ fn target(c: &PlanCategory, span: usize, f: Frame) -> El {
         figures: format!("plan-{}", c.name),
         now: c.typical.get(span).copied().unwrap_or(0),
         target: c.target,
+        beside: None,
         none: if c.hidden { "Hidden" } else { "–" },
     };
     against(&x, f).on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Category, &name, tx))

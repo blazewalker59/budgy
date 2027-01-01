@@ -84,6 +84,8 @@ pub struct Against<'a> {
     pub target: Option<i64>,
     /// In the Target's place when there's none.
     pub none: &'static str,
+    /// Beside its name, where it fits: a bill still to come that isn't in the figure.
+    pub beside: Option<String>,
 }
 
 /// What the columns under it are, at the end of their part's own line. Large text has no columns: each row says it
@@ -102,7 +104,7 @@ pub fn against(x: &Against, f: Frame) -> El {
     let over = x.target.filter(|to| x.now > *to).map(|to| x.now - to);
     let now = dollars(x.now, false);
     let now_ink = if over.is_some() { t.over } else { t.muted };
-    let name = row().w(0.0).grow(1.0).min_w(0.0).gap(8.0).center_y().child(mark(x.mark, 20.0)).child(text(x.name.to_string()).font(BODY_BOLD).color(t.ink).wrap().w(0.0).grow(1.0).min_w(0.0));
+    let name = row().w(0.0).grow(1.0).min_w(0.0).gap(8.0).center_y().child(mark(x.mark, 20.0)).child(text(x.name.to_string()).font(BODY_BOLD).color(t.ink).wrap().shrink().min_w(0.0)).children(x.beside.clone().map(|b| text(b).font(FINE_BOLD).color(t.planned)));
     let target = |font: rune::TextStyle| match x.target {
         Some(to) => figure(format!("{}-target", x.figures), dollars(to, false), font, t.ink, f),
         None => text(x.none).font(SMALL).color(t.muted),

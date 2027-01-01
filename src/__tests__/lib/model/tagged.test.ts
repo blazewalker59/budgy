@@ -3,7 +3,7 @@ import { ledger, txn } from '@test/factories'
 import type { Tag, Txn } from '@/lib/model/types'
 import { breakdown } from '@/lib/model/breakdown'
 import { monthFlow } from '@/lib/model/flow'
-import { indexLedger, tagOf } from '@/lib/model/ledger'
+import { ANY_SOURCE, indexLedger, tagOf } from '@/lib/model/ledger'
 import { matchLens } from '@/lib/model/lens'
 import { monthView } from '@/lib/model/month'
 import { everydayRings } from '@/lib/model/rings'
@@ -35,7 +35,7 @@ function made(seed: number) {
       ),
       rules: STORES.map((store) => ({
         store,
-        sourceCategory: pick(['', 'Kids', 'Groceries']),
+        sourceCategory: pick([ANY_SOURCE, ANY_SOURCE, 'Kids', 'Groceries']),
         category: pick([null, 'Kids', 'Shopping']),
         tag: pick<Tag | null>([null, ...TAGS]),
       })).filter((r) => r.category || r.tag),

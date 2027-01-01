@@ -11,8 +11,12 @@ API branch's `scripts/phone-demo.ts` from Budgy's own model code).
 - `ios/run.sh`: the simulator. `ios/testflight.sh --check`: an archive, checked. `--upload` sends it.
 
 `python3 scripts/texts.py [SCREEN…]` is part of it: every screen in `src/screens.rs`, with the demo's data and with long
-names, large amounts and dates in other years, on three phones at three text sizes. It fails when one text is drawn over
-another, touches it or is cut off at the side. Add a new screen to `src/screens.rs`.
+names, large amounts and dates in other years, on three phones at three text sizes, and as if today were the first or
+last day of a year, a month's last day or Feb 29. It fails when a text is drawn over another, or over an icon, button or
+bar, touches one or is cut off at the side. Add a new screen to `src/screens.rs`. `scripts/days` is the demo on those
+days: `bun scripts/phone-demo.ts native/scripts/days/2027-01-01 2027-01-01` from the repository's root.
+
+Every date is written by `model::day`, which says its year only when it's more than 11 months away.
 
 Totals come from the server. The app never adds them up, and shows a change's total only once the server has answered.
 

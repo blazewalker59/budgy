@@ -9,7 +9,7 @@ use super::theme::space::EDGE;
 use super::theme::{motion, rule, shape, *};
 use super::{Frame, TOUCH, figure, icons, tiles};
 use crate::card::TABS;
-use crate::model::{Overview, Purchase, Tag, day, dollars, month_shape, weekday};
+use crate::model::{Overview, Purchase, Tag, day, day_named, dollars, month_shape, weekday};
 use crate::state::{State, TURN};
 
 const IN: f32 = 14.0;
@@ -108,7 +108,7 @@ fn pace(s: &State, o: &Overview, w: f32, f: Frame) -> El {
         if !bought.is_empty() {
             with.push(bought);
         }
-        let strong = if gone { format!("{} · {}", day(&d), dollars(p.daily[i], false)) } else { day(&d) };
+        let strong = if gone { format!("{} · {}", day_named(&d), dollars(p.daily[i], false)) } else { day_named(&d) };
         let mut by = vec![];
         if gone {
             by.push(format!("{} so far", dollars(p.total[i], false)));
@@ -362,7 +362,7 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
                 row()
                     .key(format!("bought-{id}"))
                     .role("button")
-                    .label(format!("{}, {}", day(&p.date), dollars(p.amount, true)))
+                    .label(format!("{}, {}", day_named(&p.date), dollars(p.amount, true)))
                     .focusable(true)
                     .w_full()
                     .h(TOUCH)
@@ -370,7 +370,7 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
                     .center_y()
                     .justify_between()
                     .press_scale(motion::PRESS_ROW)
-                    .child(text(day(&p.date)).font(SMALL).color(t.muted))
+                    .child(text(day_named(&p.date)).font(SMALL).color(t.muted))
                     .child(text(dollars(p.amount, true)).font(SMALL_BOLD).color(t.ink))
                     .on_press(move |s: &mut State, tx: &mut Tx| s.open_sheet(&id, tx)),
             );
@@ -437,10 +437,10 @@ fn days(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     let picked = s.card.picked.filter(|i| *i < n);
     let first = if let Some(i) = picked {
         let d = date(o, i);
-        read(format!("{}, {}", weekday(&d), day(&d)), t.ink, if o.paydays.contains(&d) { "Payday".into() } else { String::new() }, f).child(text(dollars(p.daily.get(i).copied().unwrap_or(0), true)).font(SMALL_BOLD).color(t.ink))
+        read(format!("{}, {}", weekday(&d), day_named(&d)), t.ink, if o.paydays.contains(&d) { "Payday".into() } else { String::new() }, f).child(text(dollars(p.daily.get(i).copied().unwrap_or(0), true)).font(SMALL_BOLD).color(t.ink))
     } else {
         match p.daily.iter().enumerate().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(&a.0))).filter(|x| *x.1 > 0) {
-            Some((i, x)) => read(format!("Biggest day {}", day(&date(o, i))), t.ink, dollars(*x, false), f),
+            Some((i, x)) => read(format!("Biggest day {}", day_named(&date(o, i))), t.ink, dollars(*x, false), f),
             None => read("Nothing spent yet".into(), t.muted, String::new(), f),
         }
     };
@@ -501,7 +501,7 @@ fn cell(o: &Overview, i: usize, picked: bool, [w, h]: [f32; 2], f: Frame) -> El 
     let ahead = d.as_str() > o.today.as_str();
     let due: Vec<_> = o.due.iter().filter(|x| x.due == d).collect();
     let pay = o.paydays.contains(&d);
-    let mut said = vec![day(&d)];
+    let mut said = vec![day_named(&d)];
     if amount != 0 {
         said.push(dollars(amount, false));
     } else if !ahead {
@@ -642,7 +642,7 @@ pub fn behind(s: &State, o: &Overview, f: Frame) -> Option<El> {
     let shown = |name: &str| s.account(name).map_or(name.to_string(), |a| a.shown().to_string());
     let words = match o.behind.as_slice() {
         [one] => match &one.last {
-            Some(d) => format!("{} has nothing since {}", shown(&one.account), day(d)),
+            Some(d) => format!("{} has nothing since {}", shown(&one.account), day(d, &o.today)),
             None => format!("{} has nothing yet", shown(&one.account)),
         },
         all => format!("{} Accounts are behind", all.len()),

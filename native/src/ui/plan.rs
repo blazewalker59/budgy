@@ -6,7 +6,7 @@ use super::chart::{Bar, bars, split};
 use super::parts::{Against, above, act, action, against, choose, column, columns, danger, dates_w, fact, feed, now, page, part, round, rows, subtab, subtabs, thing, tool, total, words};
 use super::theme::{space, *};
 use super::{Frame, TOUCH, figure, glyphs, icons};
-use crate::model::{Bill, BillGroup, BillLine, Cadence, Plan, PlanCategory, Slice, Split, Status, StoreIn, Tag, Unpaid, away, day, dollars, month_name, month_title};
+use crate::model::{Bill, BillGroup, BillLine, Cadence, Plan, PlanCategory, Slice, Split, Status, StoreIn, Tag, Unpaid, away, day, day_named, dollars, month_name, month_title};
 use crate::plan::Edit;
 use crate::live::Part;
 use crate::state::{Page, State};
@@ -335,7 +335,7 @@ fn picked_line(month: String, amount: String, ink: Color, f: Frame) -> El {
 /// A page's figure, what it is, and what changes it, on one line.
 pub fn headed(key: &'static str, value: String, what: &str, ink: Color, change: Option<El>, f: Frame) -> El {
     // A long figure in large text has its line to itself.
-    let long = change.is_some() && super::parts::wide(&value, super::parts::hero(&value, f).size) * 1.08 + 125.0 > f.width - 2.0 * space::EDGE;
+    let long = change.is_some() && super::parts::wide(&value, super::parts::hero(&value, f).size) * 1.08 + 145.0 > f.width - 2.0 * space::EDGE;
     if long {
         return col().w_full().child(total(key, value, ink, f)).child(row().w_full().gap(10.0).center_y().justify_between().child(text(what.to_string()).font(SMALL).color(f.t.muted).wrap().shrink().min_w(0.0)).children(change));
     }
@@ -456,18 +456,10 @@ fn bills(p: &Plan, s: &State, f: Frame) -> El {
         c = c.child(text("Add a bill and it's here before it's due.").font(BODY).color(t.muted).wrap());
     } else {
         let all = p.by_cadence.clone().unwrap_or_else(|| crate::bills::groups(&p.bills));
-        let sum = row()
-            .w(0.0)
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(8.0)
-            .flex_wrap()
-            .items_baseline()
-            .child(total("bills-monthly", dollars(all.monthly, false), t.ink, f))
-            .child(text(format!("a month · {} a year", dollars(all.yearly, false))).font(SMALL).color(t.muted).wrap());
         let (now, other) = if s.by_date { ("By date", "how often") } else { ("How often", "date") };
         let order = words("bills-order", now, Some(&icons::ORDER), None, t.accent).label(format!("In order of: {now}")).description(format!("Changes to {other}")).on_press(|s: &mut State, tx: &mut Tx| s.turn_bills(tx));
-        c = c.child(col().w_full().gap(8.0).child(row().w_full().gap(10.0).center_y().child(sum).child(order)).children(ahead(p, s, f)));
+        let sum = headed("bills-monthly", dollars(all.monthly, false), &format!("a month · {} a year", dollars(all.yearly, false)), t.ink, Some(order), f);
+        c = c.child(col().w_full().gap(8.0).child(sum).children(ahead(p, s, f)));
         c = if s.by_date { c.children(by_date(p, s, f)) } else { c.children(all.groups.iter().map(|g| group(g, p, f))) };
     }
     if !p.suggestions.is_empty() {
@@ -479,9 +471,9 @@ fn bills(p: &Plan, s: &State, f: Frame) -> El {
                 .min_w(0.0)
                 .gap(1.0)
                 .child(text(format!("Is {} a bill?", x.store)).font(BODY_BOLD).color(t.ink).wrap())
-                .child(text(format!("{} {}, next about {}", dollars(x.amount, false), x.cadence.words().to_lowercase(), day(&x.next_due))).font(SMALL).color(t.muted).wrap())
+                .child(text(format!("{} {}, next about {}", dollars(x.amount, false), x.cadence.words().to_lowercase(), day(&x.next_due, &p.today))).font(SMALL).color(t.muted).wrap())
                 // What it's known by.
-                .children((!x.charges.is_empty()).then(|| text(x.charges.iter().map(|c| format!("{} {}", day(&c.date), dollars(c.amount, false))).collect::<Vec<_>>().join(", ")).font(FINE).color(t.muted).wrap()));
+                .children((!x.charges.is_empty()).then(|| text(x.charges.iter().map(|c| format!("{} {}", day(&c.date, &p.today), dollars(c.amount, false))).collect::<Vec<_>>().join(", ")).font(FINE).color(t.muted).wrap()));
             row().key(format!("idea-{}", x.store)).w_full().min_h(TOUCH).py(4.0).gap(10.0).center_y().child(words).child(tool(format!("plan-{}", x.store), "Plan for it", None, f).on_press(move |s: &mut State| s.bill_form(Some(start.clone()))))
         });
         c = c.child(above(rows(ideas, f), f));
@@ -575,7 +567,7 @@ fn by_date(p: &Plan, s: &State, f: Frame) -> Vec<El> {
                 // Too long ago for a payment to match now.
                 (d.due.as_str() < p.today.as_str()).then(|| ("no payment found".into(), t.muted))
             };
-            let (id, when) = (d.plan.clone(), day(&d.due));
+            let (id, when) = (d.plan.clone(), day_named(&d.due));
             let said = format!("{}, {}, {when}{}", b.plan.name, dollars(d.amount, false), state.as_ref().map_or(String::new(), |s| format!(", {}", s.0)));
             let r = thing(Thing::Bill, b.plan.name.clone()).quiet(paid).due(&when, if paid { t.muted } else { t.planned }).amount(dollars(d.amount, false), if paid { t.muted } else { t.ink }, f);
             let r = match state {
@@ -584,7 +576,10 @@ fn by_date(p: &Plan, s: &State, f: Frame) -> Vec<El> {
             };
             r.build(Some(format!("due-{id}-{}", d.due)), said, f).on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Bill, &id, tx))
         });
-        part(&month_title(&m.month, &p.today), Some(text(dollars(m.monthly + m.rest, false)).font(SMALL).color(t.muted)), lines, f).key(format!("due-{}", m.month))
+        // A year ahead is this month's name again.
+        let again = p.by_month.iter().any(|x| x.month < m.month && x.month.get(5..) == m.month.get(5..));
+        let name = if again { format!("{} {}", month_name(&m.month), &m.month[..4]) } else { month_title(&m.month, &p.today) };
+        part(&name, Some(text(dollars(m.monthly + m.rest, false)).font(SMALL).color(t.muted)), lines, f).key(format!("due-{}", m.month))
     }).collect();
     if p.by_month.len() > 3 {
         out.push(super::tiles::more("bills-months", s.looks.months, f).mt(-10.0).on_press(|s: &mut State| s.looks.months = !s.looks.months));
@@ -604,15 +599,15 @@ pub fn bill(s: &State, f: Frame) -> El {
     let next = match (&b.next, b.status) {
         (_, Status::Paused) => ("Paused".to_string(), t.muted),
         (Some(d), _) if d.as_str() < p.today.as_str() => match &b.unpaid {
-            Some(Unpaid::Late) => (format!("Overdue since {}: no payment found", day(d)), t.over),
-            Some(Unpaid::Behind { account, last }) => (format!("Due {}. {} has nothing since {}, so it may be paid", day(d), s.account(account).map_or(account.as_str(), |a| a.shown()), day(last)), t.ink),
-            Some(Unpaid::Maybe { charge }) => (format!("Due {}. {} on {} looks like it, {}", day(d), charge.store, day(&charge.date), dollars(charge.amount, charge.amount % 100 != 0)), t.ink),
-            _ => (format!("Due {}, not posted yet", day(d)), t.ink),
+            Some(Unpaid::Late) => (format!("Overdue since {}: no payment found", day(d, &p.today)), t.over),
+            Some(Unpaid::Behind { account, last }) => (format!("Due {}. {} has nothing since {}, so it may be paid", day(d, &p.today), s.account(account).map_or(account.as_str(), |a| a.shown()), day(last, &p.today)), t.ink),
+            Some(Unpaid::Maybe { charge }) => (format!("Due {}. {} on {} looks like it, {}", day(d, &p.today), charge.store, day(&charge.date, &p.today), dollars(charge.amount, charge.amount % 100 != 0)), t.ink),
+            _ => (format!("Due {}, not posted yet", day(d, &p.today)), t.ink),
         },
-        (Some(d), _) => (format!("Due {}, {}", day(d), away(d, &p.today)), t.ink),
+        (Some(d), _) => (format!("Due {}, {}", day(d, &p.today), away(d, &p.today)), t.ink),
         (None, _) => match (b.over(&p.today), &b.unpaid) {
             (Some(true), _) => ("Paid".into(), t.muted),
-            (Some(false), Some(Unpaid::Maybe { charge })) => (format!("Was due {}. {} on {} looks like it, {}", b.said(&p.today), charge.store, day(&charge.date), dollars(charge.amount, charge.amount % 100 != 0)), t.ink),
+            (Some(false), Some(Unpaid::Maybe { charge })) => (format!("Was due {}. {} on {} looks like it, {}", b.said(&p.today), charge.store, day(&charge.date, &p.today), dollars(charge.amount, charge.amount % 100 != 0)), t.ink),
             (Some(false), _) => (format!("Was due {}. No payment found", b.said(&p.today)), t.ink),
             _ => ("Nothing more due".into(), t.muted),
         },
@@ -643,12 +638,11 @@ pub fn bill(s: &State, f: Frame) -> El {
         let known = b.paid.iter().rposition(|x| x.date.is_some() || x.waiting).map_or(0, |i| i + 1);
         for x in b.paid.iter().take(known.min(12)) {
             let (said, ink) = match (&x.date, x.amount) {
-                (Some(d), Some(a)) => (format!("{} on {}", dollars(a, a % 100 != 0), day(d)), t.ink),
+                (Some(d), Some(a)) => (format!("{} on {}", dollars(a, a % 100 != 0), day(d, &p.today)), t.ink),
                 _ if x.waiting => ("Waiting".into(), t.muted),
                 _ => ("None found".into(), t.muted),
             };
-            let year = if x.due.get(..4) == p.today.get(..4) { String::new() } else { format!(", {}", x.due.get(..4).unwrap_or("")) };
-            list.push(row().w_full().min_h(36.0).py(5.0).gap(12.0).center_y().justify_between().child(text(format!("Due {}{year}", day(&x.due))).font(BODY).color(t.muted)).child(text(said).font(BODY).color(ink).wrap().shrink().min_w(0.0)));
+            list.push(row().w_full().min_h(36.0).py(5.0).gap(12.0).center_y().justify_between().child(text(format!("Due {}", day(&x.due, &p.today))).font(BODY).color(t.muted)).child(text(said).font(BODY).color(ink).wrap().shrink().min_w(0.0)));
         }
         if !list.is_empty() {
             inside = inside.child(part("Payments", None, list, f));
@@ -671,7 +665,7 @@ pub fn pay(s: &State, f: Frame) -> El {
     let mut list = vec![];
     for x in &p.pay.schedules {
         let (one, n) = (x.schedule.clone(), &x.schedule);
-        let words = format!("{}, next {}", n.cadence.words(), day(&x.next));
+        let words = format!("{}, next {}", n.cadence.words(), day(&x.next, &p.today));
         list.push(
             thing(Thing::Pay, n.name.clone())
                 .under(words.clone(), t.muted)

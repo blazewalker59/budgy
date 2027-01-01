@@ -8,7 +8,7 @@ use rune::{Haptic, TextEdit, Tx};
 use serde::{Deserialize, Serialize};
 
 use crate::demo::UNSORTED;
-use crate::model::{Account, Kind, Purchase, Tag, day_year, dollars, month_shape, next_month, parse_dollars};
+use crate::model::{Account, Kind, Purchase, Tag, day, dollars, month_shape, next_month, parse_dollars};
 use crate::plan::{Edit, Form, typed};
 use crate::state::{State, Tab};
 
@@ -199,7 +199,7 @@ impl Filter {
                     (None, None) => String::new(),
                 }
             }
-            Filter::When(a, b) => spans(today).into_iter().find(|(_, x, y)| x == a && y == b).map_or_else(|| format!("{} to {}", day_year(a, today), day_year(b, today)), |(n, _, _)| n.into()),
+            Filter::When(a, b) => spans(today).into_iter().find(|(_, x, y)| x == a && y == b).map_or_else(|| format!("{} to {}", day(a, today), day(b, today)), |(n, _, _)| n.into()),
         }
     }
 }

@@ -6,7 +6,7 @@ use super::parts::{Against, against, column, columns, rows, thing};
 use super::theme::space::EDGE;
 use super::theme::{shape, *};
 use super::{Frame, TOUCH, figure, glyphs, icons, tiles};
-use crate::model::{CategoryRow, Coming, MonthBill, Overview, Purchase, away, day, dollars, month_name, month_title, Unpaid};
+use crate::model::{CategoryRow, Coming, MonthBill, Overview, Purchase, away, day, day_named, dollars, month_name, month_title, Unpaid};
 use crate::live::Part;
 use crate::state::{Page, State, TURN};
 
@@ -265,7 +265,7 @@ fn purchase(s: &State, p: &Purchase, f: Frame) -> El {
         .gap(8.0)
         .items_baseline()
         .child(text(p.store.clone()).font(HEAD).color(t.ink).truncate().shrink().min_w(0.0))
-        .child(text(day(&p.date)).font(SMALL).color(t.muted))
+        .child(text(day(&p.date, &s.today)).font(SMALL).color(t.muted))
         .child(el().grow(1.0))
         .children(beside);
     let who = if f.narrow() { col().w_full().gap(2.0).child(who).children(under) } else { who };
@@ -328,7 +328,7 @@ fn bills(s: &State, o: &Overview, f: Frame) -> Option<El> {
         let (name, ink) = if p.left < 0 { ("Short of", t.over) } else { ("Left of", t.accent) };
         let name = format!("{name} {}'s pay", month_name(&o.month));
         let current = o.month == o.today[..7];
-        let next = p.next.as_ref().filter(|_| current).map_or(String::new(), |d| format!(", next {}", day(d)));
+        let next = p.next.as_ref().filter(|_| current).map_or(String::new(), |d| format!(", next {}", day(d, &o.today)));
         let under = format!("{} in {} paycheck{}{next}", dollars(p.amount, false), p.paychecks, if p.paychecks == 1 { "" } else { "s" });
         let left = dollars(p.left.abs(), false);
         let said = format!("{name}, {left}, after spending and these bills. {under}");
@@ -355,12 +355,12 @@ fn bill(s: &State, o: &Overview, x: &MonthBill, f: Frame) -> El {
         _ => (None, t.muted),
     };
     let under = under.map(String::from).unwrap_or_else(|| match (x.status.as_str(), &x.more) {
-        (_, Some(m)) => format!("about {} more by {}", dollars(m.amount, false), day(&m.date)),
+        (_, Some(m)) => format!("about {} more by {}", dollars(m.amount, false), day(&m.date, &o.today)),
         ("paid", _) => "paid".to_string(),
         ("due", _) => x.date.as_ref().map_or("due".into(), |d| away(d, &o.today)),
         _ => "usually".into(),
     });
-    let when = x.date.as_deref().map_or(String::new(), day);
+    let when = x.date.as_deref().map_or(String::new(), day_named);
     let money = format!("{}{}", if usual { "~" } else { "" }, dollars(x.amount, false));
     let said = format!("{}, {about}{}, {when}, {under}", x.name, dollars(x.amount, false));
     let ink = if x.status == "paid" { t.ink } else { t.planned };
@@ -433,9 +433,9 @@ fn coming(s: &State, o: &Overview, f: Frame) -> Option<El> {
             _ if x.due < o.today => ("due".into(), f.t.muted),
             _ => (away(&x.due, &o.today), f.t.muted),
         };
-        let said = format!("{}, {}, {}, {when}", x.name, dollars(x.amount, false), day(&x.due));
+        let said = format!("{}, {}, {}, {when}", x.name, dollars(x.amount, false), day(&x.due, &o.today));
         let (id, open) = (x.plan.clone(), has(x));
-        let r = thing(Thing::Bill, x.name.clone()).due(&day(&x.due), f.t.planned).under(when, ink).amount(dollars(x.amount, false), f.t.ink, f).still(!open).build(Some(format!("coming-{}-{}", x.plan, x.due)), said, f);
+        let r = thing(Thing::Bill, x.name.clone()).due(&day(&x.due, &o.today), f.t.planned).under(when, ink).amount(dollars(x.amount, false), f.t.ink, f).still(!open).build(Some(format!("coming-{}-{}", x.plan, x.due)), said, f);
         if open { r.on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Bill, &id, tx)) } else { r }
     };
     let parts = months.into_iter().map(|(m, list)| {

@@ -9,7 +9,7 @@ use super::theme::{shape, *};
 use super::{Frame, TOUCH, icons};
 use crate::house::{Ask, HouseForm, MOST_PEOPLE};
 use crate::live::Auth;
-use crate::model::{day, day_year};
+use crate::model::day;
 use crate::plan::Form;
 use crate::state::State;
 
@@ -33,7 +33,7 @@ pub fn view(s: &State, f: Frame) -> El {
             who.push(if opens { r.on_press(move |s: &mut State| open(s, Form::Member { id: id.clone(), sure: None })) } else { r });
         }
         for i in &h.invites {
-            let until = format!("Invited, until {}", i.expires.get(..10).map_or(String::new(), day));
+            let until = format!("Invited, until {}", i.expires.get(..10).map_or(String::new(), |d| day(d, &s.today)));
             let id = i.id.clone();
             let r = thing(Thing::Person, i.email.clone()).quiet(true).still(!h.manage).under(until.clone(), t.muted).build(Some(format!("invite-{}", i.id)), format!("{}, {until}", i.email), f);
             who.push(if h.manage { r.on_press(move |s: &mut State| open(s, Form::Invited { id: id.clone() })) } else { r });
@@ -47,7 +47,7 @@ pub fn view(s: &State, f: Frame) -> El {
         if !h.phones.is_empty() {
             let mut phones = vec![];
             for p in &h.phones {
-                let when = if p.here { "This one".to_string() } else { format!("Last used {}", p.last_used_at.get(..10).map_or(String::new(), |d| day_year(d, &s.today))) };
+                let when = if p.here { "This one".to_string() } else { format!("Last used {}", p.last_used_at.get(..10).map_or(String::new(), |d| day(d, &s.today))) };
                 let r = thing(Thing::Phone, p.name.clone()).still(p.here).under(when.clone(), t.muted).build(Some(format!("phone-{}", p.id)), format!("{}, {when}", p.name), f);
                 let id = p.id.clone();
                 phones.push(if p.here { r } else { r.on_press(move |s: &mut State| open(s, Form::Phone { id: id.clone() })) });

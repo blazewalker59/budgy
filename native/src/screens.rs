@@ -5,13 +5,25 @@ use rune::{TextEdit, Tx};
 use serde_json::Value;
 
 use crate::plan::Form;
-use crate::state::{Page, State, Tab};
+use crate::state::{Order, Page, State, Tab};
 
 type Show = fn(&mut State, &mut Tx);
 
 pub const ALL: &[(&str, Show)] = &[
     ("overview", |_, _| {}),
     ("spending", |s, _| s.tab = Tab::Spending),
+    ("spending-oldest", |s, tx| {
+        s.tab = Tab::Spending;
+        s.order_by(Order::Oldest, tx);
+        s.ordering = false
+    }),
+    ("spending-by-store", |s, tx| {
+        s.tab = Tab::Spending;
+        s.order_by(Order::Store, tx);
+        s.ordering = false
+    }),
+    ("months", |s, _| s.choosing_month = true),
+    ("month-before", |s, tx| s.turn_to(s.at - 1, 402.0, true, tx)),
     ("search", |s, tx| s.open_search(tx)),
     ("charts", |s, tx| {
         s.tab = Tab::Spending;
@@ -119,13 +131,22 @@ pub fn play(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// The demo's own data, or with BUDGY_AWKWARD the same with long names and large amounts.
-pub fn data(json: &str) -> String {
+/// The demo's own data, or with BUDGY_AWKWARD the same with long names and large amounts. BUDGY_DEMO is a folder with the
+/// same for another day.
+pub fn data(name: &str, json: &str) -> String {
+    let other = std::env::var("BUDGY_DEMO").ok().filter(|_| rune::is_headless()).map(|d| std::fs::read_to_string(format!("{d}/{name}.json")).expect("the demo for that day"));
+    let json = other.as_deref().unwrap_or(json);
     if !rune::is_headless() || std::env::var("BUDGY_AWKWARD").is_err() {
         return json.into();
     }
     let mut x: Value = serde_json::from_str(json).expect("the demo's own");
     stretch(&mut x, "");
+    // The last of the purchases from years ago: their days say so.
+    if name == "purchases" {
+        for p in x["items"].as_array_mut().into_iter().flatten().rev().take(9) {
+            p["date"] = "2024-05-28".into();
+        }
+    }
     x.to_string()
 }
 

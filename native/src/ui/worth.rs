@@ -8,7 +8,7 @@ use super::parts::{above, act, choose, danger, page, part, rows, thing, tool, to
 use super::theme::{motion, space, *};
 use super::{Frame, TOUCH, icons, tiles};
 use crate::looks::BankName;
-use crate::model::{Accounts, Copy, Group, Twin, day, day_year, dollars};
+use crate::model::{Accounts, Copy, Group, Twin, day, dollars};
 use crate::state::{Page, State};
 
 /// The web's own colour for each kind (src/lib/format.ts).
@@ -95,7 +95,7 @@ pub fn view(s: &State, f: Frame) -> El {
         _ => whole,
     };
     let shown = on.and_then(|i| sum.get(i)).map_or(now, |v| if owed { -v } else { *v });
-    let since = a.time.dates.first().filter(|_| n > 1).map(|d| day_year(d, &a.today));
+    let since = a.time.dates.first().filter(|_| n > 1).map(|d| day(d, &a.today));
     let mut head = col().w_full().gap(4.0).child(
         row()
             .w_full()
@@ -103,7 +103,7 @@ pub fn view(s: &State, f: Frame) -> El {
             .flex_wrap()
             .items_baseline()
             .child(total("made-of", dollars(shown, false), if shown < 0 { t.over } else { t.ink }, f))
-            .children(since.as_ref().map(|d| text(match on { Some(i) => day_year(&a.time.dates[i], &a.today), None => format!("and how it moved since {d}") }).font(SMALL).color(t.muted).wrap())),
+            .children(since.as_ref().map(|d| text(match on { Some(i) => day(&a.time.dates[i], &a.today), None => format!("and how it moved since {d}") }).font(SMALL).color(t.muted).wrap())),
     );
     let strand: Vec<(&[i64], Color)> = all.iter().filter(|x| x.values.len() == n && n > 1).map(|x| (x.values.as_slice(), x.ink)).collect();
     if !strand.is_empty() && sum.len() == n {
@@ -206,7 +206,7 @@ fn twin(x: &Twin, s: &State, f: Frame) -> El {
     } else if x.goes.date == x.stays.date {
         format!("Also as {}, from {}", x.goes.store, from(&x.goes))
     } else {
-        format!("Also as {} on {}, from {}", x.goes.store, day(&x.goes.date), from(&x.goes))
+        format!("Also as {} on {}, from {}", x.goes.store, day(&x.goes.date, &s.today), from(&x.goes))
     };
     let (one, both) = (x.clone(), x.clone());
     let what = col()
@@ -218,7 +218,7 @@ fn twin(x: &Twin, s: &State, f: Frame) -> El {
                 .gap(8.0)
                 .items_baseline()
                 .child(text(x.stays.store.clone()).font(BODY_BOLD).color(t.ink).truncate().shrink().min_w(0.0))
-                .child(text(format!("{} · {account}", day(&x.stays.date))).font(SMALL).color(t.muted).truncate().w(0.0).grow(1.0).min_w(0.0))
+                .child(text(format!("{} · {account}", day(&x.stays.date, &s.today))).font(SMALL).color(t.muted).truncate().w(0.0).grow(1.0).min_w(0.0))
                 .child(text(dollars(x.amount, true)).font(BODY_BOLD).color(t.ink)),
         )
         .child(text(other).font(SMALL).color(t.muted).wrap());

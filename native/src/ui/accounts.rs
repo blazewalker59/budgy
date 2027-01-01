@@ -7,7 +7,7 @@ use super::chart::line;
 use super::parts::{above, act, choose, danger, fact, feed, now as here, page, part, rows, subtab, subtabs, thing, tool, total, words};
 use super::theme::{motion, space, *};
 use super::{Frame, TOUCH, figure, icons};
-use crate::model::{Account, Accounts, Money, Use, day, day_year, dollars, month_title};
+use crate::model::{Account, Accounts, Money, Use, day, day_named, dollars, month_title};
 use crate::plan::Form;
 use crate::live::Part;
 use crate::state::{Page, State};
@@ -106,14 +106,14 @@ fn worth(a: &Accounts, s: &State, f: Frame) -> El {
     let on = s.held.filter(|i| *i < line_of.len());
     let shown = on.map_or(now, |i| line_of[i]);
     let under = if let Some(i) = on {
-        row().h(TOUCH).center_y().child(text(day_year(&a.time.dates[i], &a.today)).font(WORDS).color(t.muted))
+        row().h(TOUCH).center_y().child(text(day(&a.time.dates[i], &a.today)).font(WORDS).color(t.muted))
     } else if let (Some(b), Some(first)) = (&a.baseline, line_of.first()) {
         let change = now - first;
         let word = if change < 0 { "Down" } else { "Up" };
         // More owed isn't good news.
         let good = (change >= 0) != (s.side == 2);
         let said = if change == 0 { "The same".to_string() } else { format!("{word} {}", dollars(change.abs(), false)) };
-        words("worth-start", format!("{said} since {}", day_year(&b.date, &a.today)), None, Some(&icons::DOWN), if good || change == 0 { t.accent } else { t.over })
+        words("worth-start", format!("{said} since {}", day(&b.date, &a.today)), None, Some(&icons::DOWN), if good || change == 0 { t.accent } else { t.over })
             .description("Changes the day it's counted from")
             .on_press(|s: &mut State| s.start_form())
     } else {
@@ -143,7 +143,7 @@ fn account(x: &Account, a: &Accounts, s: &State, f: Frame) -> El {
     let name = x.name.clone();
     let money = x.balance.map_or("Add its balance".into(), |b| dollars(b, false));
     let (under, ink) = if x.stale {
-        (x.as_of.as_ref().map(|d| format!("Last known {}", day_year(d, &a.today))), t.nice)
+        (x.as_of.as_ref().map(|d| format!("Last known {}", day(d, &a.today))), t.nice)
     } else if let Some(e) = &x.equity {
         (Some(format!("{} owed, {} yours", dollars(e.owed, false), dollars(e.left, false))), t.muted)
     } else {
@@ -187,7 +187,7 @@ pub fn one(s: &State, f: Frame) -> El {
             let shown = on.map_or(b, |i| x.months[i].value);
             let under = match on {
                 Some(i) => month_title(&x.months[i].month, &a.today),
-                None => format!("{}{}", if x.is.kind.debt() { "owed on " } else { "on " }, x.as_of.as_ref().map_or(String::new(), |d| day_year(d, &a.today))),
+                None => format!("{}{}", if x.is.kind.debt() { "owed on " } else { "on " }, x.as_of.as_ref().map_or(String::new(), |d| day(d, &a.today))),
             };
             super::plan::headed("account-balance", dollars(shown, shown % 100 != 0), &under, t.ink, set, f)
         }
@@ -222,7 +222,7 @@ pub fn one(s: &State, f: Frame) -> El {
                 row()
                     .key(format!("on-{}", b.date))
                     .role("button")
-                    .label(format!("{}, {}", day_year(&b.date, &a.today), dollars(b.amount, true)))
+                    .label(format!("{}, {}", day(&b.date, &a.today), dollars(b.amount, true)))
                     .focusable(true)
                     .w_full()
                     .min_h(TOUCH)
@@ -230,7 +230,7 @@ pub fn one(s: &State, f: Frame) -> El {
                     .center_y()
                     .justify_between()
                     .press_scale(motion::PRESS_ROW)
-                    .child(text(day_year(&b.date, &a.today)).font(BODY).color(t.muted).w(0.0).grow(1.0))
+                    .child(text(day(&b.date, &a.today)).font(BODY).color(t.muted).w(0.0).grow(1.0))
                     .child(text(dollars(b.amount, true)).font(BODY).color(t.ink))
                     .on_press(move |s: &mut State| s.balance_form(&name, Some(old.clone()))),
             );
@@ -307,7 +307,7 @@ fn review(x: &Money, a: &Accounts, f: Frame) -> El {
                 .gap(8.0)
                 .items_baseline()
                 .child(text(x.store.clone()).font(BODY_BOLD).color(t.ink).truncate().shrink().min_w(0.0))
-                .child(text(format!("{} · {from}", day(&x.date))).font(SMALL).color(t.muted).truncate().w(0.0).grow(1.0).min_w(0.0))
+                .child(text(format!("{} · {from}", day(&x.date, &a.today))).font(SMALL).color(t.muted).truncate().w(0.0).grow(1.0).min_w(0.0))
                 .child(text(dollars(x.amount, true)).font(BODY_BOLD).color(t.accent)),
         )
         .child(
@@ -332,9 +332,9 @@ fn came(x: &Money, f: Frame) -> El {
     let under = format!("{what}{}", x.filing.note.as_ref().map_or(String::new(), |n| format!(" · {n}")));
     let id = x.id.clone();
     let quiet = x.filing.is == Use::Transfer;
-    let said = format!("{}, {}, {}. {under}", x.store, day(&x.date), dollars(x.amount, true));
+    let said = format!("{}, {}, {}. {under}", x.store, day_named(&x.date), dollars(x.amount, true));
     thing(Thing::MoneyIn, x.store.clone())
-        .due(&day(&x.date), t.muted)
+        .due(&day_named(&x.date), t.muted)
         .under(under, t.muted)
         .amount(dollars(x.amount, true), if quiet { t.muted } else { t.accent }, f)
         .build(Some(format!("money-{}", x.id)), said, f)

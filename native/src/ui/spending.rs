@@ -4,12 +4,12 @@ use std::borrow::Cow;
 
 use rune::{El, KeyboardDismissMode, ScrollPos, ScrollSpec, Transition, Tx, col, el, icon, row, text};
 
-use super::parts::{mark, round, tool, words};
+use super::parts::{dates_w, mark, round, tool, words};
 use super::theme::space::{DATE, EDGE};
 use super::theme::{rule, shape, *};
 use super::{Frame, TOUCH, glyphs, icons, stage};
 use crate::demo::UNSORTED;
-use crate::model::{Purchase, day, dollars, short_day};
+use crate::model::{Purchase, day, dollars, near};
 use crate::state::{Order, State};
 
 /// About a screenful of lines.
@@ -57,6 +57,13 @@ fn parts(p: &Purchase, said: Said) -> (String, String, Option<String>) {
     }
     let name = rest.remove(0);
     (name, rest.join(" · "), note)
+}
+
+/// How wide the day's column is: as wide as its widest date, and the space after it. In order of days, the ones long ago
+/// stand together, so only they make room for a year.
+fn day_w(s: &State, p: &Purchase) -> f32 {
+    let far = if s.order.by_day() { !near(&p.date, &s.today) } else { s.dated_far };
+    if far { dates_w(["May 30 ’26"].into_iter()) } else { DATE }
 }
 
 fn line_h(s: &State, p: &Purchase, said: Said, f: Frame) -> f32 {
@@ -231,7 +238,7 @@ pub fn line(s: &State, p: &Purchase, said: Said, dated: bool, sum: Option<i64>, 
         p.store,
         dollars(p.amount, true),
         if new { "to categorize" } else { &p.category },
-        day(&p.date),
+        day(&p.date, &s.today),
         p.note.as_ref().map_or(String::new(), |n| format!(", {n}")) + if p.planned { ", a planned bill" } else if p.moved.is_some() { ", moved by hand" } else { "" },
         sum.map_or(String::new(), |x| format!(". {} that day", dollars(x, true))),
     );
@@ -241,16 +248,16 @@ pub fn line(s: &State, p: &Purchase, said: Said, dated: bool, sum: Option<i64>, 
     let mut r = row().role("button").label(aloud).focusable(true).w_full().h(line_h(s, p, said, f)).px(EDGE).gap(8.0).center_y().press_fill(t.sunken).on_press(move |s: &mut State, tx: &mut Tx| s.open_sheet(&id, tx));
     // Why it's where it is: a planned bill, or put there by hand.
     let why = if p.planned { Some((&icons::BILL, t.planned)) } else if p.moved.is_some() && !new { Some((&icons::ARROW, t.muted)) } else { None }.map(|(g, ink)| icon(g, 14.0).color(ink));
-    let mut from = EDGE;
+    let (mut from, w) = (EDGE, day_w(s, p));
     if f.tight() {
         // Large text, or the smallest phone: the day goes with the rest, under the name.
-        let when = short_day(&p.date, &s.today);
+        let when = day(&p.date, &s.today);
         after = [if f.narrow() { dollars(p.amount, true) } else { String::new() }, when, after, note.unwrap_or_default()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
         let names = col().w(0.0).grow(1.0).min_w(0.0).gap(2.0).child(text(name).font(BODY_BOLD).color(t.ink).truncate()).child(text(after).font(SMALL).color(ink).truncate());
         r = r.children(glyph).child(names).children(why).children((!f.narrow()).then_some(money));
     } else {
         let day = if dated {
-            text(short_day(&p.date, &s.today)).font(SMALL_BOLD).color(t.ink)
+            text(day(&p.date, &s.today)).font(SMALL_BOLD).color(t.ink)
         } else {
             // Its day's total hangs under the day.
             text(sum.map_or(String::new(), |x| dollars(x, false))).font(FINE).color(t.muted)
@@ -261,9 +268,9 @@ pub fn line(s: &State, p: &Purchase, said: Said, dated: bool, sum: Option<i64>, 
         let first = row().w_full().gap(8.0).items_baseline();
         let first = if new { first.child(name.shrink().min_w(0.0)).child(after_it) } else { first.child(name.max_w_frac(if after.is_empty() { 1.0 } else { 0.74 })).child(after_it.truncate().w(0.0).grow(1.0).min_w(0.0)) };
         let names = col().w(0.0).grow(1.0).min_w(0.0).gap(1.0).child(first).children(note.map(|n| text(n).font(SMALL).color(t.muted).truncate()));
-        r = r.child(row().w(DATE - 8.0).child(day)).children(glyph).child(names).children(why).child(money);
+        r = r.child(row().min_w(w - 8.0).child(day)).children(glyph).child(names).children(why).child(money);
         if !dated {
-            from += DATE;
+            from += w;
         }
     }
     // The line starts at the day for a new one, and inside it between its purchases. The light under a finger goes

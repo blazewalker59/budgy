@@ -224,6 +224,8 @@ pub struct State {
     /// The list of orders is open.
     pub ordering: bool,
     pub lines: Vec<Line>,
+    /// A date in the list says its year.
+    pub dated_far: bool,
     /// Counts the changes to `lines`.
     pub lines_rev: u64,
     pub sheet: Option<Sheet>,
@@ -308,6 +310,7 @@ impl State {
             order: Order::Newest,
             ordering: false,
             lines: vec![],
+            dated_far: false,
             lines_rev: 0,
             sheet: None,
             searching: false,
@@ -319,21 +322,21 @@ impl State {
     }
 
     pub fn demo() -> State {
-        let all: Vec<Overview> = serde_json::from_str(&crate::screens::data(include_str!("demo/overview.json"))).expect("the demo's months");
+        let all: Vec<Overview> = serde_json::from_str(&crate::screens::data("overview", include_str!("demo/overview.json"))).expect("the demo's months");
         let months: Vec<String> = all.iter().map(|o| o.month.clone()).collect();
         let at = months.len() - 1;
-        let purchases: Purchases = serde_json::from_str(&crate::screens::data(include_str!("demo/purchases.json"))).expect("the demo's purchases");
+        let purchases: Purchases = serde_json::from_str(&crate::screens::data("purchases", include_str!("demo/purchases.json"))).expect("the demo's purchases");
         let mut s = State {
             at,
             months,
             today: purchases.today.clone(),
             views: all.into_iter().map(|o| (o.month.clone(), o)).collect(),
-            choices: serde_json::from_str::<Sort>(&crate::screens::data(include_str!("demo/sort.json"))).expect("the demo's Categories").categories,
+            choices: serde_json::from_str::<Sort>(&crate::screens::data("sort", include_str!("demo/sort.json"))).expect("the demo's Categories").categories,
             purchases,
             loaded: true,
-            rules: serde_json::from_str(&crate::screens::data(include_str!("demo/rules.json"))).expect("the demo's rules"),
-            plan: serde_json::from_str(&crate::screens::data(include_str!("demo/plan.json"))).expect("the demo's Plan"),
-            accounts: serde_json::from_str(&crate::screens::data(include_str!("demo/accounts.json"))).expect("the demo's Accounts"),
+            rules: serde_json::from_str(&crate::screens::data("rules", include_str!("demo/rules.json"))).expect("the demo's rules"),
+            plan: serde_json::from_str(&crate::screens::data("plan", include_str!("demo/plan.json"))).expect("the demo's Plan"),
+            accounts: serde_json::from_str(&crate::screens::data("accounts", include_str!("demo/accounts.json"))).expect("the demo's Accounts"),
             house: Some(crate::demo::first_house()),
             banks: Some(crate::demo::first_banks()),
             lenses: Some(vec![]),
@@ -688,6 +691,7 @@ impl State {
             Order::Store => found.sort_by_cached_key(|i| items[*i].store.to_lowercase()),
         }
         let by_day = self.order.by_day();
+        self.dated_far = found.iter().any(|i| !crate::model::near(&items[*i].date, &self.today));
         let mut from = 0;
         while from < found.len() {
             let day = &items[found[from]].date;

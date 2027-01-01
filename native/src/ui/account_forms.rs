@@ -9,7 +9,7 @@ use super::theme::{motion, *};
 use super::{Frame, TOUCH, icons, tiles};
 use crate::accounts::{AccountForm, BalanceForm, COLORS, MoneyForm, Part};
 use crate::demo::UNSORTED;
-use crate::model::{Kind, Use, day, day_year};
+use crate::model::{Kind, Use, day};
 use crate::plan::Form;
 use crate::state::State;
 
@@ -102,7 +102,7 @@ fn balance(s: &State, b: &BalanceForm, f: Frame) -> El {
     let title = text(s.account(&b.account).map_or(b.account.clone(), |a| a.shown().to_string())).role("heading").font(HEAD).color(t.ink).wrap();
     let c = col().key("balance-form").w_full().gap(14.0).child(title).child(text(what).font(SMALL).color(t.muted)).child(money(&b.amount, what, balance_of, f).key("balance-money"));
     if b.old {
-        return c.child(text(day_year(&b.date, &s.today)).font(BODY_BOLD).color(t.ink)).child(save(s, f)).child(danger("delete-balance", "Delete", f).on_press(|s: &mut State, tx: &mut Tx| s.delete_balance(tx)));
+        return c.child(text(day(&b.date, &s.today)).font(BODY_BOLD).color(t.ink)).child(save(s, f)).child(danger("delete-balance", "Delete", f).on_press(|s: &mut State, tx: &mut Tx| s.delete_balance(tx)));
     }
     let open = |s: &mut State, tx: &mut Tx| {
         tx.blur();
@@ -110,7 +110,7 @@ fn balance(s: &State, b: &BalanceForm, f: Frame) -> El {
             b.picking = true;
         }
     };
-    c.child(fact("balance-on", "As of", if b.date == s.today { "Today".into() } else { day_year(&b.date, &s.today) }, f).on_press(open)).child(save(s, f))
+    c.child(fact("balance-on", "As of", if b.date == s.today { "Today".into() } else { day(&b.date, &s.today) }, f).on_press(open)).child(save(s, f))
 }
 
 /// The ten colours a label can have.
@@ -241,7 +241,7 @@ fn account(s: &State, a: &AccountForm, f: Frame) -> El {
 fn filing(s: &State, m: &MoneyForm, f: Frame) -> El {
     let t = f.t;
     let Some(x) = s.accounts.as_ref().and_then(|a| a.money_in.items.iter().find(|x| x.id == m.id)) else { return el() };
-    let title = col().w_full().gap(3.0).child(head(x.store.clone(), f)).child(text(format!("{} · {}", day(&x.date), x.account)).font(SMALL).color(t.muted).wrap());
+    let title = col().w_full().gap(3.0).child(head(x.store.clone(), f)).child(text(format!("{} · {}", day(&x.date, &s.today), x.account)).font(SMALL).color(t.muted).wrap());
     let mut c = col().key("money-form").w_full().gap(16.0).child(title);
     if !m.quick {
         let uses = [(Use::Offset, "Pays us back", t.accent), (Use::Income, "Income", t.accent), (Use::Transfer, "Transfer", t.accent), (Use::Review, "Not sure", t.accent)];

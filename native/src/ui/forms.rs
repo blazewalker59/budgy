@@ -145,7 +145,7 @@ pub fn calendar(month: &str, on: &str, today: &str, past: bool, f: Frame) -> El 
                 cell = cell
                     .key(format!("day-{n}"))
                     .role("button")
-                    .label(day(&date))
+                    .label(day(&date, today))
                     .checked(here)
                     .disabled(off)
                     .focusable(true)
@@ -274,7 +274,7 @@ fn bill(s: &State, b: &BillForm, f: Frame) -> El {
                 .child(
                     rows(
                         [
-                            fact("bill-due", "Due", day(&b.now.anchor), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Day, tx)),
+                            fact("bill-due", "Due", day(&b.now.anchor, &s.today), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Day, tx)),
                             fact("bill-category", "Category", b.now.category.clone(), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Category, tx)),
                             fact("bill-store", "Paid to", b.now.store.clone().unwrap_or_else(|| "Any Store".into()), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Store, tx)),
                         ],
@@ -306,7 +306,7 @@ fn pay(s: &State, p: &PayForm, f: Frame) -> El {
         .child(money(&p.amount, "What lands in the bank each time", |x| pay_of(x).map(|p| &mut p.amount), f))
         .child(text("What lands in the bank each time").font(SMALL).color(t.muted).wrap())
         .child(choose("paid", &often, p.now.cadence, set, f))
-        .child(fact("pay-day", "A payday", day(&p.now.anchor), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Day, tx)));
+        .child(fact("pay-day", "A payday", day(&p.now.anchor, &s.today), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Day, tx)));
     if p.now.cadence == PayCadence::Semimonthly {
         let n = p.now.second_day.unwrap_or(31);
         let step = |key: &'static str, name: &'static str, glyph: &'static rune::Icon, by: i32| {

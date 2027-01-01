@@ -1174,13 +1174,13 @@ fn parse_money(typed: &str, most: i64) -> Option<i64> {
 
 /// "Today", "Yesterday", or "Wednesday, Dec 16": a day as Spending heads it.
 pub fn day_title(date: &str, today: &str) -> String {
-    let (Some(a), Some(b)) = (serial(date), serial(today)) else { return day(date) };
+    let (Some(a), Some(b)) = (serial(date), serial(today)) else { return day_named(date) };
     match b - a {
         0 => "Today".into(),
         1 => "Yesterday".into(),
         _ => {
             let week = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"];
-            format!("{}, {}", week[a.rem_euclid(7) as usize], day(date))
+            format!("{}, {}", week[a.rem_euclid(7) as usize], day(date, today))
         }
     }
 }
@@ -1193,14 +1193,22 @@ pub fn month_name(date: &str) -> &'static str {
     date.get(5..7).and_then(|m| m.parse::<usize>().ok()).and_then(|m| MONTHS.get(m.wrapping_sub(1))).copied().unwrap_or("")
 }
 
-/// "December", or "December 2025" once that's another year.
-pub fn month_title(month: &str, today: &str) -> String {
-    if month.get(..4) == today.get(..4) { month_name(month).into() } else { format!("{} {}", month_name(month), month.get(..4).unwrap_or("")) }
+/// Whether a date, or a month, reads right without its year: it's within 11 months of today. In January, December is
+/// last month.
+pub fn near(date: &str, today: &str) -> bool {
+    let now = today.get(..7).unwrap_or("");
+    let edge = |n: i64| format!("{}{}", next_month(now, n), if date.len() > 7 { today.get(7..).unwrap_or("") } else { "" });
+    (edge(-11).as_str()..=edge(11).as_str()).contains(&date)
 }
 
-/// "Dec 18", or "Dec 18, 2025" once that's another year.
-pub fn day_year(date: &str, today: &str) -> String {
-    if date.get(..4) == today.get(..4) { day(date) } else { format!("{}, {}", day(date), date.get(..4).unwrap_or("")) }
+/// "December", or "December 2025" where that could be another.
+pub fn month_title(month: &str, today: &str) -> String {
+    if near(month, today) { month_name(month).into() } else { format!("{} {}", month_name(month), month.get(..4).unwrap_or("")) }
+}
+
+/// "Dec 18", or "Dec 18 ’25" where that could be another: how every date in the app is written.
+pub fn day(date: &str, today: &str) -> String {
+    if near(date, today) { day_named(date) } else { format!("{} ’{}", day_named(date), date.get(2..4).unwrap_or("")) }
 }
 
 /// "Sat".
@@ -1209,14 +1217,9 @@ pub fn weekday(date: &str) -> &'static str {
 }
 
 impl BillLine {
-    /// When it's paid, as its list says it. A one-off in the next 12 months, or this year, needs no year.
+    /// When it's paid, as its list says it.
     pub fn said(&self, today: &str) -> String {
-        let d = &self.plan.anchor;
-        if self.plan.cadence != Cadence::Once {
-            return self.when.clone();
-        }
-        let soon = d.as_str() >= today && d.as_str() < format!("{}{}", next_month(today, 12), today.get(7..).unwrap_or("")).as_str();
-        if soon || d.get(..4) == today.get(..4) { day(d) } else { format!("{} ’{}", day(d), d.get(2..4).unwrap_or("")) }
+        if self.plan.cadence == Cadence::Once { day(&self.plan.anchor, today) } else { self.when.clone() }
     }
 
     /// A one-off whose day has gone by, and whether it was paid: it isn't still to come.
@@ -1225,17 +1228,8 @@ impl BillLine {
     }
 }
 
-/// The same where there's little room: another year's has it, in figures.
-pub fn short_day(date: &str, today: &str) -> String {
-    if date.get(..4) == today.get(..4) {
-        return day(date);
-    }
-    let n = |r: std::ops::Range<usize>| date.get(r).map_or("", |x| x.trim_start_matches('0'));
-    format!("{}/{}/{}", n(5..7), n(8..10), date.get(2..4).unwrap_or(""))
-}
-
-/// "Dec 18" of `2026-12-18`.
-pub fn day(date: &str) -> String {
+/// "Dec 18" of `2026-12-18`, where the month it's in is on screen already.
+pub fn day_named(date: &str) -> String {
     let n = date.get(8..10).and_then(|d| d.parse::<u32>().ok()).unwrap_or(0);
     format!("{} {n}", month_name(date).get(..3).unwrap_or(""))
 }
@@ -1255,13 +1249,23 @@ mod tests {
 
     #[test]
     fn dates_read_short() {
-        assert_eq!(day("2026-12-08"), "Dec 8");
+        assert_eq!(day_named("2026-12-08"), "Dec 8");
         assert_eq!(month_name("2026-02"), "February");
         assert_eq!(month_name("nonsense"), "");
         assert_eq!(day_title("2026-12-18", "2026-12-18"), "Today");
         assert_eq!(day_title("2026-12-31", "2027-01-01"), "Yesterday");
         assert_eq!(day_title("2026-12-16", "2026-12-18"), "Wednesday, Dec 16");
-        assert_eq!(day_title("2024-02-29", "2026-12-18"), "Thursday, Feb 29");
+        assert_eq!(day_title("2024-02-29", "2026-12-18"), "Thursday, Feb 29 ’24");
+    }
+
+    #[test]
+    fn a_year_is_said_only_where_it_could_be_another() {
+        let days = |today: &str, all: &[&str]| all.iter().map(|d| day(d, today)).collect::<Vec<_>>().join(", ");
+        assert_eq!(days("2027-01-01", &["2026-12-31", "2026-12-30", "2026-02-01", "2026-01-31", "2025-12-30", "2027-12-01", "2027-12-02"]), "Dec 31, Dec 30, Feb 1, Jan 31 ’26, Dec 30 ’25, Dec 1, Dec 2 ’27");
+        assert_eq!(days("2027-01-31", &["2026-12-31", "2026-02-28", "2026-03-01", "2025-12-31"]), "Dec 31, Feb 28 ’26, Mar 1, Dec 31 ’25");
+        assert_eq!(days("2028-02-29", &["2027-12-31", "2027-03-29", "2027-03-28", "2027-02-28"]), "Dec 31, Mar 29, Mar 28 ’27, Feb 28 ’27");
+        assert_eq!(days("2026-12-31", &["2026-12-30", "2026-02-01", "2026-01-31", "2026-01-30", "2027-01-15"]), "Dec 30, Feb 1, Jan 31, Jan 30 ’26, Jan 15");
+        assert_eq!(["2026-12", "2026-02", "2026-01", "2025-12", "2027-12"].map(|m| month_title(m, "2027-01-01")), ["December", "February", "January 2026", "December 2025", "December"]);
     }
 
     #[test]

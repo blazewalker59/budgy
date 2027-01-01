@@ -16,6 +16,7 @@ import type {
   PurchasesView,
   RulesView,
   SortView,
+  SpendingView,
 } from '@/lib/api/views'
 import type { Plan, SavedLens } from '@/lib/model/types'
 import {
@@ -44,6 +45,9 @@ import { netWorth } from '@/lib/model/accounts'
 import { buildBook } from '@/lib/model/book'
 import { categoryOf } from '@/lib/model/ledger'
 import { monthView } from '@/lib/model/month'
+import { monthPace, spendLevels } from '@/lib/model/pace'
+import { everydayRings } from '@/lib/model/rings'
+import { MIX_COLORS } from '@/lib/format'
 
 const BASE = 'https://budgy.test'
 const NOW = new Date('2026-12-18T17:00:00Z')
@@ -276,6 +280,11 @@ describe('one Household can’t reach another', () => {
       'purchases',
       'sort',
       'overview?month=2026-11',
+      'overview?lens=%7B%22max%22%3A5000%7D',
+      'spending?period=month',
+      'spending?period=12',
+      'category?name=Uncategorized',
+      'filters?q=corner',
     ]) {
       const text = await (await get(sam, path)).text()
       expect(text, path).toContain('Corner a')
@@ -434,6 +443,177 @@ describe('reads', () => {
     expect((await read<OverviewView>(bob, 'overview')).today).toBe('2026-12-19')
   })
 
+  it('say everything Overview’s charts do, each adding up to the month', async () => {
+    const scope = householdDatabase(newClient(), 'a')
+    await savePlannedExpense(
+      scope,
+      {
+        id: 'pe_water1',
+        name: 'Water',
+        category: 'Utilities',
+        store: 'Water Co',
+        amount: 4000,
+        cadence: 'monthly',
+        anchor: '2026-12-22',
+        active: true,
+      },
+      null,
+    )
+    await saveTarget(
+      scope,
+      { category: 'Shopping', startsMonth: '2026-01', amount: 31000 },
+      null,
+    )
+    const got = await read<OverviewView>(sam, 'overview')
+    const book = buildBook(await loadLedger(scope), '2026-12-18')
+    const view = monthView(
+      book.ix,
+      '2026-12',
+      '2026-12-18',
+      null,
+      book.occurrences,
+    )
+    const { spent } = got.everyday
+    const pace = monthPace(book.ix, view, '2026-12-18', book.occurrences)
+    expect(got.pace).toMatchObject({
+      total: pace.total,
+      overPace: pace.overPace,
+      target: 31000,
+      months: 1,
+      low: pace.usual!.map((u) => u.low),
+      high: pace.usual!.map((u) => u.high),
+      levels: spendLevels(pace.daily),
+    })
+    // The web's rings, in the web's colors.
+    const rings = everydayRings(view, MIX_COLORS.length)
+    expect(got.rings.total).toBe(spent)
+    expect(got.rings.slices.map((s) => [s.name, s.value])).toEqual(
+      rings.slices.map((s) => [s.name, s.value]),
+    )
+    expect(got.rings.slices.map((s) => s.color)).toContain(MIX_COLORS[0])
+    // Down to the purchases: Stores add up to their Category, and no
+    // purchase is in two.
+    for (const c of got.categories)
+      expect(c.stores.reduce((n, s) => n + s.amount, 0)).toBe(c.spent)
+    const ids = got.categories.flatMap((c) => c.stores.flatMap((s) => s.ids))
+    expect(ids.sort()).toEqual(['t1', 't3', 't4'])
+    expect(
+      got.flow.links
+        .filter((l) => l.from === 'everyday')
+        .reduce((n, l) => n + l.value, 0),
+    ).toBe(spent)
+    expect(got.due).toEqual([
+      {
+        plan: 'pe_water1',
+        name: 'Water',
+        category: 'Utilities',
+        due: '2026-12-22',
+        amount: 4000,
+        paid: null,
+      },
+    ])
+  })
+
+  it('narrow Overview and Spending to a Lens, as the web does', async () => {
+    const lens = encodeURIComponent(JSON.stringify({ stores: ['Books a'] }))
+    const month = await read<OverviewView>(sam, `overview?lens=${lens}`)
+    expect(month.everyday.spent).toBe(3049)
+    expect(month.pay).toBeNull()
+    expect(month.comingUp).toEqual([])
+    const got = await read<SpendingView>(
+      sam,
+      `spending?period=month&lens=${lens}`,
+    )
+    expect(got).toMatchObject({
+      months: ['2026-12'],
+      count: 2,
+      amount: 3049,
+      totals: { total: 4283, selected: 3049 },
+      stores: [{ store: 'Books a', amount: 3049, purchases: 2 }],
+    })
+    expect(got.trend.map((m) => [m.month, m.total, m.selected])).toEqual([
+      ['2026-11', 1000, 0],
+      ['2026-12', 4283, 3049],
+    ])
+    // Whole months only, this one not among them: it says there are others.
+    expect(
+      await read<SpendingView>(sam, `spending?lens=${lens}`),
+    ).toMatchObject({
+      months: ['2026-09', '2026-10', '2026-11'],
+      count: 0,
+      elsewhere: 2,
+    })
+  })
+
+  it('read what’s typed as filters', async () => {
+    const q = encodeURIComponent('books over 10 last month zzz')
+    expect(await read(sam, `filters?q=${q}`)).toMatchObject({
+      lens: {
+        stores: ['Books a'],
+        min: 1000,
+        from: '2026-11-01',
+        to: '2026-11-30',
+      },
+      rest: ['zzz'],
+    })
+  })
+
+  it('list a Category’s Stores, and what each one’s rule says', async () => {
+    await saveStoreRule(
+      householdDatabase(newClient(), 'a'),
+      { sourceCategory: '*', store: 'Corner a', category: 'Kids', tag: 'nice' },
+      null,
+    )
+    expect(await read(sam, 'category?name=Kids')).toEqual({
+      name: 'Kids',
+      months: 1,
+      moved: 0,
+      stores: [
+        {
+          store: 'Corner a',
+          source: 'Uncategorized',
+          amount: 1000,
+          purchases: 1,
+          rule: null,
+          tag: 'nice',
+        },
+      ],
+    })
+    expect(await read(bob, 'category?name=Kids')).toMatchObject({ stores: [] })
+  })
+
+  /**
+   * A phone holding the newest tag asks for nothing more. So when a read is
+   * added or grows, the tag must move: raise VIEWS in v1.ts with this.
+   */
+  it('move the tag when there’s more to read', async () => {
+    const shape = Object.fromEntries(
+      await Promise.all(
+        ['overview', 'sort', 'rules', 'plan', 'lenses', 'accounts'].map(
+          async (path) => [
+            path,
+            Object.keys(await read<object>(sam, path))
+              .sort()
+              .join(' '),
+          ],
+        ),
+      ),
+    )
+    const views = (await get(sam, 'changes')).headers.get('etag')!
+    expect({ views: views.slice(1).split('.')[0], ...shape })
+      .toMatchInlineSnapshot(`
+        {
+          "accounts": "accounts baseline closed groups labels moneyIn owners time today worth",
+          "lenses": "lenses",
+          "overview": "behind bills categories comingUp due everyday flow housing month months pace pay paydays people person rings stores toSort today",
+          "plan": "bills categories forecast month months pay setAside spans suggestions targets today",
+          "rules": "rules suggestions",
+          "sort": "categories stores today",
+          "views": "2",
+        }
+      `)
+  })
+
   it('answers 304 until something changes, whoever changes it', async () => {
     const etag = (await get(sam, 'overview')).headers.get('etag')!
     const again = () => get(sam, 'overview', { 'if-none-match': etag })
@@ -468,6 +648,10 @@ describe('reads', () => {
       'overview?month=2026-13',
       'purchases?lens=[',
       'purchases?limit=0',
+      'overview?lens=[',
+      'spending?period=5',
+      'spending?month=2026-13',
+      'category',
     ])
       expect((await get(sam, path)).status, path).toBe(400)
     expect((await get(sam, 'nope')).status).toBe(404)

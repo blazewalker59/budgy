@@ -17,17 +17,22 @@ import { actorOf, householdView, zonesView } from './householdView'
 import { planView } from './planView'
 import { deviceBearer, findDevice, revokeDevice } from './devices'
 import {
+  PERIODS,
+  categoryView,
+  filtersView,
   overviewView,
   purchaseRow,
   purchasesView,
   rulesView,
   sortView,
+  spendingView,
 } from './views'
 import type { Device } from './devices'
 import type { CloudflareEnv, Database } from '@/lib/db'
 import type { HouseholdDatabase } from '@/lib/households/scope'
 import type { Household, HouseholdActor } from '@/lib/households/service'
 import type { Book } from '@/lib/model/book'
+import type { Lens } from '@/lib/model/lens'
 import { dbFromD1 } from '@/lib/db'
 import { householdRevs } from '@/lib/db/schema'
 import { ChangedError, errorCode, isUserError } from '@/lib/errors'
@@ -89,8 +94,12 @@ import { overRateLimit } from '@/lib/rateLimit'
 import { BodyTooLarge, readLimited } from '@/lib/updates/http'
 
 export const API_PREFIX = '/api/v1/'
-/** Changes when a view's shape does, so no phone keeps an old one. */
-const VIEWS = 1
+/**
+ * Raised whenever a read is added or its shape grows: a phone that has the
+ * newest tag asks for nothing, so without this it goes on without the new
+ * read until the Household next changes something.
+ */
+const VIEWS = 2
 const MAX_BODY_BYTES = 256 * 1024
 
 class Refusal extends Error {
@@ -296,6 +305,17 @@ type Read = (
 
 const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
 
+/** `lens` is a Lens as JSON; none is everything. */
+function lensIn(query: URLSearchParams): Lens {
+  let lens: unknown
+  try {
+    lens = JSON.parse(query.get('lens') ?? '{}')
+  } catch {
+    throw new Refusal(400, 'bad_request', 'That filter can’t be read.')
+  }
+  return readLens(check(z.record(z.string(), z.unknown()), lens))
+}
+
 const READS: Partial<Record<string, Read>> = {
   /** Is there anything new? An open phone asks every few seconds. */
   'GET changes': () => Promise.resolve({}),
@@ -303,14 +323,35 @@ const READS: Partial<Record<string, Read>> = {
   'GET overview': async (book, query, { owners }) => {
     const month = query.get('month') ?? undefined
     if (month !== undefined) check(MONTH, month)
-    return overviewView(await book(), { month, owners })
+    return overviewView(await book(), { month, owners, lens: lensIn(query) })
   },
+
+  /** Spending's charts, through `lens` over `period`. */
+  'GET spending': async (book, query) => {
+    const month = query.get('month') ?? undefined
+    if (month !== undefined) check(MONTH, month)
+    const period = check(z.enum(PERIODS), query.get('period') ?? '3')
+    return spendingView(await book(), { lens: lensIn(query), period, month })
+  },
+
+  /** What's typed in Search, as filters. */
+  'GET filters': async (book, query) =>
+    filtersView(await book(), check(z.string().max(200), query.get('q') ?? '')),
+
+  /** The Stores behind one Category. */
+  'GET category': async (book, query) =>
+    categoryView(await book(), check(NAME, query.get('name'))),
 
   'GET sort': async (book) => sortView(await book()),
 
   'GET rules': async (book) => rulesView(await book()),
 
-  'GET plan': async (book) => planView(await book()),
+  /** `person`: their typical months against the Household's Targets. */
+  'GET plan': async (book, query) =>
+    planView(
+      await book(),
+      check(z.string().min(1).max(MAX_PERSON).nullable(), query.get('person')),
+    ),
 
   /** Filters kept under a name, for the whole Household. */
   'GET lenses': async (book) => ({ lenses: (await book()).ix.ledger.lenses }),
@@ -320,14 +361,8 @@ const READS: Partial<Record<string, Read>> = {
 
   /** `lens` is a Lens as JSON; `after` the last purchase the phone has. */
   'GET purchases': async (book, query) => {
-    let lens: unknown = {}
-    try {
-      lens = JSON.parse(query.get('lens') ?? '{}')
-    } catch {
-      throw new Refusal(400, 'bad_request', 'That filter can’t be read.')
-    }
     return purchasesView(await book(), {
-      lens: readLens(check(z.record(z.string(), z.unknown()), lens)),
+      lens: lensIn(query),
       after: query.get('after') ?? undefined,
       limit: check(
         z.coerce.number().int().min(1).max(1000),

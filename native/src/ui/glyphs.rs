@@ -53,8 +53,12 @@ pub fn of(name: &str) -> &'static Icon {
 
 /// Its icon, in its Tag's colour.
 pub fn mark(s: &State, name: &str, t: &Theme) -> (&'static Icon, Color) {
-    let tag = s.choices.iter().find(|c| c.name == name).map_or(Tag::Nice, |c| c.tag);
-    (of(name), t.tag(tag))
+    (of(name), t.tag(tag(s, name).unwrap_or(Tag::Nice)))
+}
+
+/// Its Tag; none for what isn't one of the Household's Categories.
+pub fn tag(s: &State, name: &str) -> Option<Tag> {
+    s.choices.iter().find(|c| c.name == name && name != crate::demo::UNSORTED).map(|c| c.tag)
 }
 
 #[cfg(test)]

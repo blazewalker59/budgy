@@ -112,6 +112,16 @@ pub const ALL: &[(&str, Show)] = &[
         let id = s.purchases.items[3].id.clone();
         s.open_sheet(&id, tx)
     }),
+    ("purchase-alone", |s, tx| {
+        s.tab = Tab::Spending;
+        let id = s.purchases.items.iter().find(|p| p.moved.is_some()).unwrap().id.clone();
+        s.open_sheet(&id, tx)
+    }),
+    ("purchase-planned", |s, tx| {
+        s.tab = Tab::Spending;
+        let id = s.purchases.items.iter().find(|p| p.planned).unwrap().id.clone();
+        s.open_sheet(&id, tx)
+    }),
     ("filter", |s, _| s.lens_form(true)),
     ("rules", |s, tx| s.open_rules(tx)),
     ("rule", |s, tx| {

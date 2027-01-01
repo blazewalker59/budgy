@@ -4,14 +4,40 @@
  * Server-only.
  */
 
-import { and, eq } from 'drizzle-orm'
-import { still } from './queries'
+import { and, desc, eq } from 'drizzle-orm'
+import { deleteAccount, saveAccount } from './accounts'
+import {
+  createLabel,
+  findLabel,
+  labelAccounts,
+  labelIfOurs,
+  updateLabel,
+} from './labels'
+import { saveBaseline, still } from './queries'
 import type { SQL } from 'drizzle-orm'
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
-import type { Category, PaySchedule, Plan } from '@/lib/model/types'
+import type { MoneyInFiling } from '@/lib/moneyIn/service'
+import type {
+  Account,
+  AccountLabel,
+  Balance,
+  Category,
+  PaySchedule,
+  Plan,
+} from '@/lib/model/types'
 import type { HouseholdDatabase as Database } from '@/lib/households/scope'
 import { householdRow, inHousehold } from '@/lib/households/scope'
-import { categories, paySchedules, plannedExpenses } from '@/lib/db/schema'
+import {
+  accountLabels,
+  accounts,
+  balances,
+  bankAccounts,
+  categories,
+  moneyIn,
+  paySchedules,
+  plannedExpenses,
+} from '@/lib/db/schema'
+import { fileMoneyIn } from '@/lib/moneyIn/service'
 import { ChangedError, UserError } from '@/lib/errors'
 import { TRANSFER } from '@/lib/model/ledger'
 
@@ -138,4 +164,185 @@ export async function saveCategoryKind(
   if (now && !was)
     throw new UserError(`There’s already a category called ${name}.`)
   changed(name, now)
+}
+
+const ACCOUNT = {
+  owner: accounts.owner,
+  kind: accounts.kind,
+  institution: accounts.institution,
+  closed: accounts.closed,
+  securedBy: accounts.securedBy,
+  label: accounts.label,
+  displayName: accounts.displayName,
+}
+export type AccountFields = Required<Omit<Account, 'name' | 'sourceName'>>
+
+/** Add (`was` null) or change an Account. */
+export async function saveAccountSeen(
+  db: Database,
+  name: string,
+  sent: AccountFields,
+  was: AccountFields | null,
+): Promise<void> {
+  const key = inHousehold(db, accounts, eq(accounts.name, name))
+  const at = () => db.select(ACCOUNT).from(accounts).where(key).get()
+  const to = {
+    ...sent,
+    securedBy: sent.kind === 'loan' ? sent.securedBy : null,
+    label: sent.label === null ? null : (await findLabel(db, sent.label)).name,
+  }
+  if (!was) {
+    const now = await at()
+    if (!now || !same(ACCOUNT, now, to))
+      await saveAccount(db, { name, ...to }, true)
+    return
+  }
+  const saved = await db
+    .update(accounts)
+    .set({ ...to, label: to.label && labelIfOurs(db, to.label) })
+    .where(and(key, ...asSeen(ACCOUNT, { ...was })))
+    .returning({ name: accounts.name })
+  if (saved.length) return
+  const now = await at()
+  if (!now || !same(ACCOUNT, now, to)) changed(name, now)
+}
+
+/**
+ * Remove an Account without purchases, if its newest Balance is the one this
+ * person saw. One a bank keeps up to date is unlinked on the web first.
+ */
+export async function removeAccount(
+  db: Database,
+  name: string,
+  was: number | null,
+): Promise<void> {
+  const linked = await db
+    .select({ account: bankAccounts.account })
+    .from(bankAccounts)
+    .where(inHousehold(db, bankAccounts, eq(bankAccounts.account, name)))
+    .get()
+  if (linked)
+    throw new UserError(`${name} is linked to a bank. Close it instead.`)
+  const own = await db
+    .select({ amount: balances.amount })
+    .from(balances)
+    .where(inHousehold(db, balances, eq(balances.account, name)))
+    .orderBy(desc(balances.date))
+    .limit(1)
+  if ((own.at(0)?.amount ?? null) !== was) changed(name, own)
+  await deleteAccount(db, name)
+}
+
+/** An Account's Balance on a day, or none (`amount` null). */
+export async function saveBalanceSeen(
+  db: Database,
+  {
+    account,
+    date,
+    amount,
+  }: Omit<Balance, 'amount'> & { amount: number | null },
+  was: number | null,
+  recordedBy: string,
+): Promise<void> {
+  const key = inHousehold(
+    db,
+    balances,
+    and(eq(balances.account, account), eq(balances.date, date)),
+  )
+  const row = { amount: balances.amount }
+  const seen = and(key, still(balances.amount, was))
+  if (amount === null) await db.delete(balances).where(seen)
+  else if (was !== null)
+    await db.update(balances).set({ amount, recordedBy }).where(seen)
+  else {
+    const there = await db
+      .select({ name: accounts.name })
+      .from(accounts)
+      .where(inHousehold(db, accounts, eq(accounts.name, account)))
+      .get()
+    if (!there) changed(account, undefined)
+    await db
+      .insert(balances)
+      .values(householdRow(db, { account, date, amount, recordedBy }))
+      .onConflictDoNothing()
+  }
+  const now = (await db.select(row).from(balances).where(key).get())?.amount
+  if ((now ?? null) !== amount)
+    throw new ChangedError(
+      `Someone else just changed ${account}’s balance. Yours wasn’t saved.`,
+      now ?? null,
+    )
+}
+
+/**
+ * Add (`was` null), rename or recolour an Account label, and give it to
+ * `to`, each Account with what it's shown as.
+ */
+export async function saveLabelSeen(
+  db: Database,
+  label: AccountLabel,
+  was: AccountLabel | null,
+  to: Array<{ name: string; displayName: string | null }>,
+): Promise<void> {
+  const named = (name: string) =>
+    db
+      .select({ name: accountLabels.name, color: accountLabels.color })
+      .from(accountLabels)
+      .where(inHousehold(db, accountLabels, eq(accountLabels.name, name)))
+      .get()
+  const fields = { name: 0, color: 0 }
+  const now = await named(label.name)
+  if (!now || !same(fields, now, { ...label })) {
+    if (was) {
+      const seen = await named(was.name)
+      if (!seen || !same(fields, seen, { ...was })) changed(was.name, seen)
+      await updateLabel(db, was.name, label)
+    } else await createLabel(db, label)
+  }
+  await labelAccounts(db, label.name, to)
+}
+
+/** Where net worth is counted from. */
+export async function saveBaselineSeen(
+  db: Database,
+  date: string | null,
+  now: string | null,
+  was: string | null,
+): Promise<void> {
+  if (now !== was && now !== date)
+    throw new ChangedError(
+      'Someone else just changed where net worth starts. Yours wasn’t saved.',
+      now,
+    )
+  await saveBaseline(db, date)
+}
+
+const FILING = {
+  use: moneyIn.use,
+  category: moneyIn.category,
+  offset: moneyIn.offset,
+  note: moneyIn.note,
+}
+export type Filing = Required<Omit<MoneyInFiling, 'id'>>
+
+/** Say what one Money in is, and its note. */
+export async function fileMoneyInSeen(
+  db: Database,
+  id: string,
+  filing: Filing,
+  was: Filing,
+  filedBy: string,
+): Promise<void> {
+  const now = await db
+    .select(FILING)
+    .from(moneyIn)
+    .where(inHousehold(db, moneyIn, eq(moneyIn.id, id)))
+    .get()
+  if (now && same(FILING, now, { ...filing })) return
+  if (now && !same(FILING, now, { ...was }))
+    throw new ChangedError(
+      'Someone else just changed this. Your change wasn’t saved.',
+      now.category ?? now.use,
+    )
+  await fileMoneyIn(db, { id, ...filing }, filedBy)
 }

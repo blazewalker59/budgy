@@ -222,7 +222,9 @@ fn went(s: &State, o: &Overview, w: f32, f: Frame) -> El {
         (Some(x), ..) => (x.store.clone(), x.amount),
         (_, Some(c), _) => (c.name.clone(), c.spent),
         (_, _, Some(x)) => (x.name.clone(), x.value),
-        _ => ("Everyday".into(), r.total),
+        // The screen's own figure. A ring can't show less than nothing, so it leaves out a Category that got back more
+        // than it spent; the list has those as Refunds, and comes to this.
+        _ => ("Everyday".into(), o.everyday.spent),
     };
     let money = dollars(value, false);
     let middle = col()
@@ -294,12 +296,19 @@ fn went(s: &State, o: &Overview, w: f32, f: Frame) -> El {
 }
 
 /// Beside the ring: every slice by size, or what's in the one in front.
+/// What Categories that got back more than they spent come to, and which: the ring has no slice for them.
+fn refunds(o: &Overview) -> (i64, Vec<String>) {
+    let all: Vec<_> = o.categories.iter().filter(|c| c.spent < 0).collect();
+    (all.iter().map(|c| c.spent).sum(), all.into_iter().map(|c| c.name.clone()).collect())
+}
+
 fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
     let t = f.t;
     let Some(slice) = s.card.slice(o) else {
         let mut all: Vec<_> = o.rings.slices.iter().collect();
         all.sort_by_key(|x| std::cmp::Reverse(x.value));
-        let each = (h / all.len().max(1) as f32).clamp(19.0, if f.tight() { TOUCH } else { 30.0 });
+        let (back, from) = refunds(o);
+        let each = (h / (all.len() + usize::from(back < 0)).max(1) as f32).clamp(19.0, if f.tight() { TOUCH } else { 30.0 });
         let mut c = col().key("slices");
         for x in all {
             let name = x.name.clone();
@@ -318,6 +327,26 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
                     .child(text(x.name.clone()).font(FINE).color(t.ink).truncate().w(0.0).grow(1.0).min_w(0.0))
                     .child(text(dollars(x.value, false)).font(FINE_BOLD).color(t.ink))
                     .on_press(move |s: &mut State, tx: &mut Tx| s.open_slice(Some(name.clone()), tx)),
+            );
+        }
+        if back < 0 {
+            let lens = s.in_month(o, crate::lens::Lens { categories: from.clone(), ..Default::default() });
+            c = c.child(
+                row()
+                    .key("slice-refunds")
+                    .role("button")
+                    .label(format!("Refunds, {}, in {}", dollars(back, false), from.join(", ")))
+                    .description("Shows them in Spending")
+                    .focusable(true)
+                    .w_full()
+                    .h(each)
+                    .gap(6.0)
+                    .center_y()
+                    .press_scale(motion::PRESS_ROW)
+                    .child(el().size(8.0, 8.0).radius(2.5).border(1.0, t.muted))
+                    .child(text("Refunds").font(FINE).color(t.muted).truncate().w(0.0).grow(1.0).min_w(0.0))
+                    .child(text(dollars(back, false)).font(FINE_BOLD).color(t.muted))
+                    .on_press(move |s: &mut State, tx: &mut Tx| s.find_only(lens.clone(), tx)),
             );
         }
         return c;
@@ -633,4 +662,21 @@ pub fn behind(s: &State, o: &Overview, f: Frame) -> Option<El> {
             )
             .child(super::parts::round("behind-close", "Dismiss", &icons::CROSS, 15.0, t.muted).mr(-14.0).on_press(move |s: &mut State| s.behind_seen = key.clone())),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rings_list_comes_to_what_was_spent() {
+        let s = State::demo();
+        let mut some = 0;
+        for o in s.views.values() {
+            let back = refunds(o).0;
+            assert_eq!(o.rings.slices.iter().map(|x| x.value).sum::<i64>() + back, o.everyday.spent, "{}", o.month);
+            some += usize::from(back < 0);
+        }
+        assert!(some > 0, "no month with a refund to check");
+    }
 }

@@ -5,12 +5,7 @@
  * Money is cents. Pure.
  */
 import type { Book } from '@/lib/model/book'
-import {
-  billGroups,
-  billMonths,
-  billWhen,
-  isPast,
-} from '@/lib/model/billGroups'
+import { billGroups, billMonths, billWhen } from '@/lib/model/billGroups'
 import { categoryUseCount } from '@/lib/model/categories'
 import { coverageGaps } from '@/lib/model/coverage'
 import { addDays, monthRange, shiftMonth } from '@/lib/model/dates'
@@ -148,10 +143,10 @@ export function planView(book: Book, person: string | null = null) {
       more: l.more,
       /** "21st", "Feb 5 · Aug 5". */
       when: billWhen(l.plan, today),
-      /** Past due with no payment: why, as far as can be told. */
+      /** Past due with no payment: why, as far as can be told. A one-off's for good. */
       unpaid: l.next
         ? unpaid(book, l.plan, l.next, claimed)
-        : l.plan.active && isPast(l.plan, today) && !l.lastPaid
+        : l.plan.active && l.plan.cadence === 'once' && !l.lastPaid
           ? unpaid(book, l.plan, l.plan.anchor, claimed)
           : null,
       /** Each month's share, when it's kept out of Targets. */

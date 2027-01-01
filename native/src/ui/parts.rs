@@ -40,8 +40,8 @@ pub fn action_in(key: impl Into<String>, name: impl Into<String>, ink: Color) ->
 }
 
 /// The one thing a sheet does, across its foot; dim until it can.
-pub fn main_action(key: &'static str, name: &'static str, on: bool, takes_away: bool, f: Frame) -> El {
-    let t = f.t;
+pub fn main_action(key: &'static str, name: impl Into<String>, on: bool, takes_away: bool, f: Frame) -> El {
+    let (t, name) = (f.t, name.into());
     let (ground, ink) = match (on, takes_away) {
         (false, _) => (t.sunken, t.muted),
         (_, false) => (t.accent, t.on_accent),
@@ -50,7 +50,7 @@ pub fn main_action(key: &'static str, name: &'static str, on: bool, takes_away: 
     row()
         .key(key)
         .role("button")
-        .label(name)
+        .label(name.clone())
         .disabled(!on)
         .focusable(true)
         .w_full()

@@ -214,12 +214,12 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
         }
         Form::Bill(b) => ("Bill", bill(s, b, f)),
         Form::Pay(p) => ("Pay", pay(s, p, f)),
-        other => match super::account_forms::inside(s, other, f).or_else(|| super::house::inside(s, other, f)) {
+        other => match super::account_forms::inside(s, other, f).or_else(|| super::house::inside(s, other, f)).or_else(|| super::lens::inside(s, other, f)) {
             Some(x) => x,
             None => return vec![],
         },
     };
-    super::panel("form", name, inside, f, |s: &mut State| s.form = None)
+    super::panel("form", name, inside, super::lens::foot(s, form, f), f, |s: &mut State| s.form = None)
 }
 
 fn bill(s: &State, b: &BillForm, f: Frame) -> El {

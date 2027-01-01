@@ -67,41 +67,19 @@ pub fn view(s: &State, f: Frame) -> El {
         .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag);
     let head = col().w_full().pt(f.top + 4.0).px(EDGE).pb(4.0).gap(10.0).child(search(s, f));
     let mut tools = row().w_full().gap(12.0).justify_between();
-    tools = tools.child(match &s.only {
-        Some(c) => row()
-            .key("only")
-            .role("button")
-            .label(format!("Only {}. Show everything", c.name()))
-            .focusable(true)
-            .h(TOUCH)
-            .shrink()
-            .min_w(0.0)
-            .pl(16.0)
-            .pr(12.0)
-            .gap(8.0)
-            .center_y()
-            .radius(shape::PILL)
-            .fill(t.accent_soft)
-            .press_scale(motion::PRESS_PILL)
-            .child(text(c.name().to_string()).font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0))
-            .child(icon(&icons::CROSS, 16.0).color(t.accent))
-            .on_press(|s: &mut State| {
-                s.only = None;
-                s.relist();
-            }),
-        // Where what's categorized by itself is looked after.
-        None if s.rules.is_some() => row()
-            .key("open-rules")
-            .role("button")
-            .label("Rules")
-            .focusable(true)
-            .h(TOUCH)
-            .center_y()
-            .press_scale(motion::PRESS_PILL)
-            .child(text("Rules").font(BODY_BOLD).color(t.accent))
-            .on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)),
-        None => el(),
-    });
+    if f.narrow() {
+        tools = tools.flex_wrap();
+    }
+    let quiet = |key: &'static str, name: &'static str| row().key(key).role("button").label(name).focusable(true).h(TOUCH).gap(6.0).center_y().press_scale(motion::PRESS_PILL);
+    let mut left = row().gap(20.0).child(quiet("filter", "Filter").child(icon(&icons::FILTER, 18.0).color(t.accent)).child(text("Filter").font(BODY_BOLD).color(t.accent)).on_press(|s: &mut State, tx: &mut Tx| {
+        tx.blur();
+        s.lens_form();
+    }));
+    // Where what's categorized by itself is looked after.
+    if s.rules.is_some() {
+        left = left.child(quiet("open-rules", "Rules").child(text("Rules").font(BODY_BOLD).color(t.accent)).on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)));
+    }
+    tools = tools.child(left);
     tools = tools.child(
         row()
             .key("order")
@@ -122,7 +100,7 @@ pub fn view(s: &State, f: Frame) -> El {
             }),
     );
     let head = head.child(tools);
-    col().key("spending").w_full().h_full().child(head).child(feed).children(orders(s, f))
+    col().key("spending").w_full().h_full().child(head).children(super::lens::chips(s, f)).children(super::lens::found(s, f)).child(feed).children(orders(s, f))
 }
 
 /// The orders to choose from, under their button.

@@ -10,9 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::accounts::{AccountForm, BalanceForm, Held, MoneyForm};
 use crate::demo;
 use crate::house::{HouseForm, Setup};
+use crate::lens::{LensForm, Named};
 use crate::live::Save;
 use crate::model::{Accounts, Bill, BillLine, Cadence, Label, Overview, PayCadence, PayLine, PaySchedule, Plan, PlanCategory, Status, Tag, TargetFrom, dollars, month_title, next_month, parse_dollars};
-use crate::state::{Only, Page, State, UNDO_FOR};
+use crate::state::{Page, State, UNDO_FOR};
 
 /// One change to the Plan, and what was there.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,6 +30,8 @@ pub enum Edit {
     Pay { to: Option<PaySchedule>, was: Option<PaySchedule> },
     /// Something on Accounts.
     Held(Held),
+    /// Filters kept under a name; `to` None forgets them.
+    Lens { id: String, to: Option<Named>, was: Option<Named> },
     /// The Household's name, day and people.
     House { to: Setup, was: Setup },
 }
@@ -47,6 +50,7 @@ impl Edit {
             Edit::Pay { to, was } => Edit::Pay { to: was, was: to },
             Edit::Held(h) => Edit::Held(h.undone()),
             Edit::House { to, was } => Edit::House { to: was, was: to },
+            Edit::Lens { id, to, was } => Edit::Lens { id, to: was, was: to },
         }
     }
 
@@ -69,6 +73,9 @@ impl Edit {
         }
         if let (Edit::Held(a), Edit::Held(b)) = (self, other) {
             return a.with(b);
+        }
+        if let (Edit::Lens { id: a, .. }, Edit::Lens { id: b, .. }) = (self, other) {
+            return a == b;
         }
         if let (Edit::House { .. }, Edit::House { .. }) = (self, other) {
             return true;
@@ -94,6 +101,8 @@ impl Edit {
             Edit::Pay { was: Some(p), .. } => format!("{}'s pay deleted", p.name),
             Edit::Held(h) => h.words(),
             Edit::House { .. } => "Household saved".into(),
+            Edit::Lens { to: Some(l), .. } => format!("{} kept", l.name),
+            Edit::Lens { was, .. } => format!("{} forgotten", was.as_ref().map_or("", |l| &l.name)),
             Edit::Bill { .. } | Edit::Pay { .. } => String::new(),
         }
     }
@@ -166,7 +175,7 @@ impl Edit {
                     None => plan.pay.schedules.push(PayLine { next: p.anchor.clone(), schedule: p.clone(), monthly: 0 }),
                 }
             }
-            Edit::Held(_) | Edit::House { .. } => {}
+            Edit::Held(_) | Edit::House { .. } | Edit::Lens { .. } => {}
         }
     }
 }
@@ -243,6 +252,7 @@ pub enum Form {
     Start { date: String, month: String },
     Label { was: Label, name: TextEdit, color: String },
     House(Box<HouseForm>),
+    Lens(Box<LensForm>),
     /// Someone here: hand the Household over (true), or take them out of it.
     Member { id: String, sure: Option<bool> },
     /// The link, once it's made.
@@ -272,7 +282,7 @@ pub(crate) fn typed(cents: i64) -> TextEdit {
     TextEdit::new(if cents == 0 { String::new() } else { words })
 }
 
-fn new_id(kind: &str) -> String {
+pub(crate) fn new_id(kind: &str) -> String {
     let mut b = [0u8; 6];
     // Two the same would only be refused.
     let _ = getrandom::getrandom(&mut b);
@@ -338,6 +348,9 @@ impl State {
 
     /// Puts a change on screen.
     pub(crate) fn show_edit(&mut self, edit: &Edit) {
+        if let Edit::Lens { id, to, .. } = edit {
+            return self.show_lens(id, to.as_ref());
+        }
         if let Edit::House { to, .. } = edit {
             return self.show_house(to);
         }
@@ -365,9 +378,8 @@ impl State {
         for o in self.views.values_mut() {
             o.categories.iter_mut().chain(&mut o.housing).for_each(|c| swap(&mut c.name));
         }
-        if let Some(Only::Category(c)) = &mut self.only {
-            swap(c);
-        }
+        self.lens.categories.iter_mut().for_each(swap);
+        self.lenses.iter_mut().flatten().flat_map(|l| &mut l.is.lens.categories).for_each(swap);
         swap(&mut self.looking);
         self.relist();
     }
@@ -413,6 +425,7 @@ impl State {
         Some(match self.form.as_ref()? {
             form @ (Form::Balance(_) | Form::Account(_) | Form::Money(_) | Form::Start { .. } | Form::Label { .. } | Form::Sure { .. }) => Edit::Held(self.held_edit(form)?),
             Form::House(h) => self.house_edit(h)?,
+            Form::Lens(l) => self.lens_edit(l)?,
             Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } => return None,
             Form::Target { category, amount, from } => {
                 let to = if amount.text.trim().is_empty() { None } else { Some(parse_dollars(&amount.text)?) };
@@ -459,6 +472,7 @@ impl State {
             Edit::Pay { to, was } => to == was,
             Edit::Held(h) => h.same(),
             Edit::House { to, was } => to == was,
+            Edit::Lens { to, was, .. } => to == was,
             _ => false,
         };
         if same {
@@ -480,7 +494,7 @@ impl State {
     /// A Category's purchases, in Spending, from its page.
     pub fn show_category(&mut self, name: &str, tx: &mut Tx) {
         self.back(tx);
-        self.show_only(Only::Category(name.into()), tx);
+        self.show_only(crate::lens::Lens::category(name), tx);
     }
 
     /// "From January", or "Now" for this month.

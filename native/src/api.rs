@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::connect::encode;
 use crate::house::{House, Zone};
+use crate::lens::Saved;
 use crate::accounts::Held;
 use crate::model::{Accounts, AlwaysWas, Changed, Me, Overview, Plan, Purchases, Rule, Rules, Sort};
 use crate::plan::Edit;
@@ -120,6 +121,14 @@ impl Client {
         self.newer("accounts")
     }
 
+    pub fn lenses(&self) -> Result<Option<(Vec<Saved>, String)>, Error> {
+        #[derive(serde::Deserialize)]
+        struct All {
+            lenses: Vec<Saved>,
+        }
+        Ok(self.newer::<All>("lenses")?.map(|(a, tag)| (a.lenses, tag)))
+    }
+
     fn newer<T: DeserializeOwned>(&self, path: &str) -> Result<Option<(T, String)>, Error> {
         match self.read(path, None) {
             Ok(Read::New(r, tag)) => Ok(Some((r, tag))),
@@ -147,6 +156,7 @@ impl Client {
             Edit::Bill { to: None, was } => ("bills/delete", json!({ "was": was })),
             Edit::Pay { to: Some(to), was } => ("pay/save", json!({ "pay": to, "was": was })),
             Edit::Pay { to: None, was } => ("pay/delete", json!({ "was": was })),
+            Edit::Lens { id, to, was } => ("lenses/save", json!({ "id": id, "lens": to, "was": was })),
             Edit::House { to, was } => ("household/save", json!({ "setup": to, "was": was })),
             Edit::Held(h) => match h {
                 Held::Account { name, to: Some(to), was, balance } => {

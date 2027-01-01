@@ -148,6 +148,7 @@ pub struct Budget {
     pub rules: Option<Rules>,
     pub plan: Option<Plan>,
     pub accounts: Option<Accounts>,
+    pub lenses: Option<Vec<crate::lens::Saved>>,
 }
 
 /// How often an open phone asks whether anything changed.
@@ -241,9 +242,10 @@ fn budget(c: &Client, tag: &str, month: Option<&str>) -> Result<Option<Budget>, 
         let rules = c.rules()?;
         let plan = c.plan()?;
         let accounts = c.accounts()?;
-        let same = rules.as_ref().is_none_or(|(_, t)| *t == tag) && plan.as_ref().is_none_or(|(_, t)| *t == tag) && accounts.as_ref().is_none_or(|(_, t)| *t == tag);
+        let lenses = c.lenses()?;
+        let same = rules.as_ref().is_none_or(|(_, t)| *t == tag) && plan.as_ref().is_none_or(|(_, t)| *t == tag) && accounts.as_ref().is_none_or(|(_, t)| *t == tag) && lenses.as_ref().is_none_or(|(_, t)| *t == tag);
         if t == tag && u == tag && same {
-            return Ok(Some(Budget { tag, me: Some(me), overviews, sort, purchases, rules: rules.map(|(r, _)| r), plan: plan.map(|(p, _)| p), accounts: accounts.map(|(a, _)| a) }));
+            return Ok(Some(Budget { tag, me: Some(me), overviews, sort, purchases, rules: rules.map(|(r, _)| r), plan: plan.map(|(p, _)| p), accounts: accounts.map(|(a, _)| a), lenses: lenses.map(|(l, _)| l) }));
         }
     }
     Err(Error::Offline)
@@ -285,7 +287,7 @@ impl State {
         self.live = Live { auth: Auth::In, client: Some(client), session, at: v.at, me: v.me, saves: copy.saves.into(), ..Live::default() };
         self.live.tag = if whole { v.tag } else { String::new() };
         (self.months, self.views, self.choices, self.rules, self.plan, self.accounts) = (v.months, v.overviews, v.choices, v.rules, v.plan, v.accounts);
-        self.house = v.house;
+        (self.house, self.lenses) = (v.house, v.lenses);
         if let Some(o) = self.views.values().next() {
             self.today = o.today.clone();
         }
@@ -400,6 +402,7 @@ impl State {
             plan: self.plan.clone(),
             accounts: self.accounts.clone(),
             house: self.house.clone(),
+            lenses: self.lenses.clone(),
         };
         let session = self.live.session;
         std::thread::spawn(move || store::keep_views(session, &v));
@@ -530,6 +533,7 @@ impl State {
         }
         self.views.retain(|m, _| self.months.contains(m));
         (self.rules, self.plan, self.accounts) = (b.rules, b.plan, b.accounts);
+        self.lenses = b.lenses;
         self.choices = b.sort.categories;
         self.purchases = b.purchases;
         self.loaded = true;
@@ -598,6 +602,11 @@ impl State {
             && !self.live.saves.iter().any(|s| matches!(s, Save::Plan(_)))
         {
             self.plan = Some(plan);
+        }
+        if let Some(lenses) = c.lenses
+            && !self.live.saves.iter().any(|s| matches!(s, Save::Plan(_)))
+        {
+            self.lenses = Some(lenses);
         }
         if let Some(accounts) = c.accounts
             && !self.live.saves.iter().any(|s| matches!(s, Save::Plan(_)))

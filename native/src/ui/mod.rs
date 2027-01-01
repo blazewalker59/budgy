@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod door;
 pub mod house;
 pub mod icons;
+pub mod lens;
 pub mod chart;
 pub mod forms;
 pub mod overview;
@@ -174,9 +175,10 @@ fn done(key: &'static str, words: String, press: fn(&mut State, &mut Tx), f: Fra
 }
 
 /// A sheet from the bottom, as tall as it needs to be, clear of the keyboard.
-pub fn panel(key: &'static str, name: &str, inside: El, f: Frame, close: fn(&mut State)) -> Vec<El> {
+pub fn panel(key: &'static str, name: &str, inside: El, foot: Option<El>, f: Frame, close: fn(&mut State)) -> Vec<El> {
     let t = f.t;
     let typing = f.keyboard > f.bottom;
+    let below = if foot.is_some() { 66.0 } else { 0.0 };
     let sheet = col()
         .key(format!("{key}-sheet"))
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -192,11 +194,13 @@ pub fn panel(key: &'static str, name: &str, inside: El, f: Frame, close: fn(&mut
             col()
                 .key(format!("{key}-scroll"))
                 .w_full()
-                .max_h(if typing { f.height - f.keyboard - f.top - 60.0 } else { f.height * 0.76 })
+                .max_h(if typing { f.height - f.keyboard - f.top - 60.0 - below } else { f.height * 0.76 - below })
                 .child(inside.px(20.0))
                 .scroll(ScrollSpec::default())
                 .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag),
         )
+        // What stays in reach however far it scrolls.
+        .children(foot.map(|x| col().w_full().px(20.0).pt(12.0).child(x)))
         .transition(Transition::offset(0.0, 520.0))
         .transition_motion(motion::SHEET_IN, motion::SHEET_OUT);
     let scrim = el()

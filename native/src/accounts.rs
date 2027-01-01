@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{Account, Accounts, Balance, Fields, Filing, Group, Kind, Label, Point, Use, dollars, parse_balance, parse_dollars};
 use crate::plan::{Edit, Form, typed};
-use crate::state::{Only, State};
+use crate::state::{State};
 
 /// A Balance on a day; None is none.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -454,7 +454,7 @@ impl State {
     /// An Account's purchases, in Spending, from its page.
     pub fn show_account(&mut self, name: &str, tx: &mut Tx) {
         self.back(tx);
-        self.show_only(Only::Account(name.into()), tx);
+        self.show_only(crate::lens::Lens::account(name), tx);
     }
 }
 

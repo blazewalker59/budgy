@@ -7,6 +7,7 @@ pub mod auth_sheet;
 pub mod connect;
 pub mod demo;
 pub mod house;
+pub mod lens;
 pub mod live;
 pub mod model;
 pub mod plan;
@@ -48,7 +49,14 @@ fn first() -> State {
         }
         s
     } else if rune::is_headless() || touring {
-        State::demo()
+        let mut s = State::demo();
+        // A long-lived Household's list, to time.
+        if let Some(n) = std::env::var("BUDGY_MANY").ok().and_then(|n| n.parse::<usize>().ok()) {
+            let some = s.purchases.items.clone();
+            s.purchases.items = (0..n).map(|i| model::Purchase { id: format!("many{i}"), ..some[i * some.len() / n].clone() }).collect();
+            s.relist();
+        }
+        s
     } else {
         State::boot()
     }

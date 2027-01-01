@@ -7,6 +7,7 @@ use rune_kit_core::shell::NavigationStackState;
 use rune::{Haptic, ImpactStrength, Spring, TextEdit, Tx};
 
 use crate::house::{Asking, House};
+use crate::lens::{Lens, Saved};
 use crate::demo;
 use crate::live::{Auth, Live, Save};
 use crate::model::{Accounts, Choice, Overview, Plan, Purchase, Purchases, Rules, Sort};
@@ -20,27 +21,6 @@ pub enum Tab {
     Spending,
     Plan,
     Accounts,
-}
-
-/// What Spending is narrowed to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Only {
-    Category(String),
-    Account(String),
-}
-
-impl Only {
-    pub fn name(&self) -> &str {
-        let (Only::Category(n) | Only::Account(n)) = self;
-        n
-    }
-
-    fn has(&self, p: &Purchase) -> bool {
-        match self {
-            Only::Category(c) => p.category == *c,
-            Only::Account(a) => p.account == *a,
-        }
-    }
 }
 
 /// A purchase as it was, for Undo.
@@ -209,7 +189,10 @@ pub struct State {
     pub every: bool,
     pub purchases: Purchases,
     pub query: TextEdit,
-    pub only: Option<Only>,
+    /// What Spending is narrowed to, besides the search.
+    pub lens: Lens,
+    /// The ones kept; None from a server that doesn't say yet.
+    pub lenses: Option<Vec<Saved>>,
     pub order: Order,
     /// The list of orders is open.
     pub ordering: bool,
@@ -277,7 +260,8 @@ impl State {
             every: false,
             purchases: Purchases { today: String::new(), count: 0, total: 0, items: vec![], next: None },
             query: TextEdit::new(""),
-            only: None,
+            lens: Lens::default(),
+            lenses: None,
             order: Order::Newest,
             ordering: false,
             lines: vec![],
@@ -303,6 +287,7 @@ impl State {
             plan: serde_json::from_str(include_str!("demo/plan.json")).expect("the demo's Plan"),
             accounts: serde_json::from_str(include_str!("demo/accounts.json")).expect("the demo's Accounts"),
             house: Some(crate::demo::first_house()),
+            lenses: Some(vec![]),
             ..State::empty()
         };
         s.pager.from = at;
@@ -624,14 +609,6 @@ impl State {
 
     // ------------------------------------------------------------ Spending
 
-    /// Only one Category's or Account's purchases, from its own line or page.
-    pub fn show_only(&mut self, only: Only, tx: &mut Tx) {
-        (self.tab, self.only) = (Tab::Spending, Some(only));
-        self.query = TextEdit::new("");
-        self.relist();
-        tx.scroll_to_instant("spending-scroll", 0.0, 0.0);
-    }
-
     pub fn order_by(&mut self, order: Order, tx: &mut Tx) {
         self.ordering = false;
         if self.order != order {
@@ -646,14 +623,15 @@ impl State {
     pub fn relist(&mut self) {
         let q = self.query.text.trim().to_lowercase();
         let has = |p: &Purchase| {
-            let words = [Some(&p.store), Some(&p.category), p.note.as_ref()];
+            let words = [Some(&p.store), Some(&p.category), Some(&p.description), p.note.as_ref()];
             q.is_empty() || words.into_iter().flatten().any(|w| w.to_lowercase().contains(&q))
         };
         self.lines.clear();
         self.lines_rev += 1;
         let items = &self.purchases.items;
+        let kinds = self.kinds();
         let mut found: Vec<usize> =
-            (0..items.len()).filter(|i| self.only.as_ref().is_none_or(|o| o.has(&items[*i])) && has(&items[*i])).collect();
+            (0..items.len()).filter(|i| self.lens.finds(&items[*i], &kinds) && has(&items[*i])).collect();
         // They come newest first, and stay so where the order says nothing. Money back is as large as it is.
         match self.order {
             Order::Newest => {}
@@ -818,7 +796,7 @@ mod tests {
         let all = shown(&s).len();
         s.order_by(Order::Largest, &mut Tx::at(1.0));
         assert_eq!((shown(&s).len(), s.lines.len()), (all, all), "no days between them");
-        s.show_only(Only::Category("Groceries".into()), &mut Tx::at(1.0));
+        s.show_only(Lens::category("Groceries"), &mut Tx::at(1.0));
         s.query = TextEdit::new("a");
         s.relist();
         let found = shown(&s);

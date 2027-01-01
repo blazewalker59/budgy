@@ -717,6 +717,8 @@ pub struct Changed {
     /// After a change to them.
     #[serde(default)]
     pub rules: Option<Rules>,
+    #[serde(default)]
+    pub lenses: Option<Vec<crate::lens::Saved>>,
     /// After a change to it.
     #[serde(default)]
     pub plan: Option<Plan>,

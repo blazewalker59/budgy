@@ -7,7 +7,7 @@ use crate::state::State;
 fn signed_in() -> (State, Budget) {
     let d = State::demo();
     let sort: Sort = serde_json::from_str(include_str!("../demo/sort.json")).unwrap();
-    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort, purchases: d.purchases.clone(), rules: d.rules.clone(), plan: d.plan.clone(), accounts: None };
+    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort, purchases: d.purchases.clone(), rules: d.rules.clone(), plan: d.plan.clone(), accounts: None, lenses: None };
     let mut s = State::empty();
     s.open(Client::new("http://127.0.0.1:9", "bgp_x"), 1, store::Copy::default(), &mut Tx::at(0.0));
     assert!(matches!(s.live.asked.pop(), Some(Job::Budget { .. })));
@@ -15,7 +15,7 @@ fn signed_in() -> (State, Budget) {
 }
 
 fn copy(b: &Budget) -> Budget {
-    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone(), rules: b.rules.clone(), plan: b.plan.clone(), accounts: None }
+    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone(), rules: b.rules.clone(), plan: b.plan.clone(), accounts: None, lenses: None }
 }
 
 fn ready() -> (State, Budget) {
@@ -35,7 +35,7 @@ fn sending(s: &mut State) -> Save {
 }
 
 fn answer(b: &Budget, row: Purchase, undo: Option<AlwaysWas>) -> Box<Changed> {
-    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: vec![row], undo, rules: None, plan: None, accounts: None, tag: "t2".into() })
+    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: vec![row], undo, rules: None, lenses: None, plan: None, accounts: None, tag: "t2".into() })
 }
 
 #[test]
@@ -371,6 +371,19 @@ fn two_phones_keep_one_budget() {
     phones[0].edit(Edit::Held(gone), &mut Tx::at(now));
     settle(&mut phones, &mut now);
     assert!(phones[1].account("Jar").is_none());
+
+    // Kept filters.
+    use crate::lens::{Lens, Named};
+    let named = |n: &str| Named { name: n.into(), lens: Lens { min: Some(500), ..Lens::category("Kids") } };
+    let keep = |to: Option<Named>, was: Option<Named>| Edit::Lens { id: "ln_test01".into(), to, was };
+    phones[0].edit(keep(Some(named("Kids")), None), &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert_eq!(phones[1].lenses.as_ref().unwrap()[0].is, named("Kids"));
+    phones[0].edit(keep(Some(named("Theirs")), Some(named("Kids"))), &mut Tx::at(now));
+    phones[1].edit(keep(None, Some(named("Kids"))), &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert_eq!(phones.iter_mut().filter_map(|p| p.live.notice.take()).count(), 1);
+    assert_eq!(phones[0].lenses, phones[1].lenses);
 
     // The Household's setup: the same, and of two at once the second is told.
     use crate::house::{Ask, Setup};

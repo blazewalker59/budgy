@@ -32,6 +32,8 @@ pub struct Views {
     pub accounts: Option<Accounts>,
     #[serde(default)]
     pub house: Option<House>,
+    #[serde(default)]
+    pub lenses: Option<Vec<crate::lens::Saved>>,
 }
 
 #[derive(Debug, Default, PartialEq)]

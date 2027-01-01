@@ -114,7 +114,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
             col().w_full().gap(18.0).child(head).child(grid).child(more)
         }
     };
-    super::panel("rule", "Rule", inside, f, |s: &mut State| s.editing = None)
+    super::panel("rule", "Rule", inside, None, f, |s: &mut State| s.editing = None)
 }
 
 fn choose_store(s: &State, find: &TextEdit, f: Frame) -> El {

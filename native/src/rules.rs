@@ -205,7 +205,7 @@ impl State {
     pub fn show_store(&mut self, store: &str, tx: &mut Tx) {
         self.editing = None;
         self.back(tx);
-        (self.tab, self.only) = (Tab::Spending, None);
+        (self.tab, self.lens) = (Tab::Spending, Default::default());
         self.query = TextEdit::new(store);
         self.relist();
         tx.scroll_to_instant("spending-scroll", 0.0, 0.0);

@@ -1,0 +1,54 @@
+name: Native
+
+# The iPhone app's checks. They run only when native/ changes, and a change
+# only there doesn't run or deploy the website's (ci.yml). Builds go to
+# TestFlight from a Mac (native/README.md), so nothing here has a key.
+on:
+  pull_request:
+    paths: ['native/**', '.github/workflows/native.yml']
+  push:
+    branches: [main]
+    paths: ['native/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Native (macOS)
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the pinned toolchain
+        id: toolchain
+        run: |
+          channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          test -n "$channel"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master @ 2026-12-10
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+          components: clippy
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets
+      - name: The iPhone's own code compiles
+        run: cargo check --locked --lib --target aarch64-apple-ios
+      - name: Every screen's script plays
+        run: sh scripts/check.sh

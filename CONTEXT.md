@@ -128,6 +128,12 @@ and a **Group**. A rename changes it everywhere it's named. A **hidden**
 Category leaves pickers and the Budget but its purchases still count; only
 one nothing is filed under can be deleted.
 
+**Categorize**:
+Giving a purchase a Category. On the iPhone a tap does it for that purchase
+alone, a Move; doing it for a whole Store is a Store Rule, always asked for
+by itself. "Sort" is only the order of a list.
+_Avoid_: sort, sorting, unsorted
+
 **Bank category**:
 The category a bank or finance app gave a purchase ("Restaurants"), kept as
 it came. One with a Category's name is that Category. For the rest, a
@@ -158,8 +164,8 @@ a dismissed suggestion stays away for the whole Household.
 
 **Setup**:
 The steps a new Household walks through: its basics, inviting a partner,
-reviewing Categories, connecting money, bringing in history, sorting
-spending, pay, Targets and bills. Each is done when the Ledger shows it
+reviewing Categories, connecting money, bringing in history,
+categorizing spending, pay, Targets and bills. Each is done when the Ledger shows it
 (an Account, a Pay Schedule, a Target…); a Member can skip one, or put the
 "Finish setup" checklist away (docs/adr/0013).
 

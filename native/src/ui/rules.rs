@@ -1,0 +1,163 @@
+//! Rules: where each Store always goes, what that covers, and the ones worth making.
+
+use rune::{Color, El, TextEdit, Tx, col, row, text, text_input};
+
+use super::parts::{card, feed, round, thing};
+use super::theme::{shape, space, *};
+use super::{Frame, TOUCH, icons, tiles};
+use crate::model::{Rule, Suggested};
+use crate::state::State;
+
+fn count(n: u32) -> String {
+    if n == 1 { "1 purchase".into() } else { format!("{n} purchases") }
+}
+
+pub fn view(s: &State, f: Frame) -> El {
+    let t = f.t;
+    let bar = row()
+        .w_full()
+        .h(52.0)
+        .px(8.0)
+        .center_y()
+        .justify_between()
+        .child(round("back", "Back", &icons::LEFT, 22.0, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.back(tx)))
+        .child(round("new-rule", "New rule", &icons::PLUS, 22.0, t.accent).on_press(|s: &mut State| s.new_rule()));
+    let mut body = col().w_full().px(space::EDGE).pb(f.end() + 60.0).gap(28.0).child(text("Rules").role("heading").font(TITLE).color(t.ink));
+    if let Some(list) = &s.rules {
+        if !list.suggestions.is_empty() {
+            let mut c = col().key("suggested").w_full().gap(12.0);
+            for x in &list.suggestions {
+                c = c.child(suggested(x, f));
+            }
+            body = body.child(c);
+        }
+        if list.rules.is_empty() {
+            body = body.child(text("A rule puts everything from a Store in one Category.").font(BODY).color(t.muted).wrap());
+        }
+        let mut c = col().key("rules").w_full();
+        for r in &list.rules {
+            c = c.child(line(r, f));
+        }
+        body = body.child(c);
+    }
+    let feed = feed("rules-scroll", body);
+    col().key("rules-page").w_full().h_full().child(col().w_full().pt(f.top).child(bar)).child(feed)
+}
+
+fn suggested(x: &Suggested, f: Frame) -> El {
+    let t = f.t;
+    let (yes, no) = (x.clone(), x.clone());
+    let key = |key: String, name: &'static str| row().key(key).role("button").label(name).focusable(true).h(TOUCH).center_y().child(text(name).font(BODY_BOLD).color(t.accent));
+    card(format!("suggested-{}", x.store), Thing::Rule, f)
+        .pt(16.0)
+        .pb(6.0)
+        .gap(4.0)
+        .child(text(format!("Always put {} in {}?", x.store, x.category)).font(BODY_BOLD).color(t.ink).wrap())
+        .child(text(format!("{} of {} purchases moved there", x.moved, x.purchases)).font(SMALL).color(t.muted).wrap())
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .child(key(format!("make-{}", x.store), "Always").on_press(move |s: &mut State, tx: &mut Tx| s.take_suggestion(&yes, tx)))
+                .child(key(format!("dismiss-{}", x.store), "No thanks").on_press(move |s: &mut State, tx: &mut Tx| s.dismiss_suggestion(&no, tx))),
+        )
+}
+
+fn line(r: &Rule, f: Frame) -> El {
+    let t = f.t;
+    let place = r.category.clone().unwrap_or_else(|| "No Category".into());
+    let covers = match &r.source {
+        Some(from) => format!("{} your bank calls {from}", count(r.purchases)),
+        None => count(r.purchases),
+    };
+    let rule = r.clone();
+    let said = format!("{} always goes in {place}, {covers}", r.store);
+    thing(Thing::Rule, r.store.clone())
+        .under(covers, t.muted)
+        .end(text(place).font(t.look(Thing::Rule).end).color(t.accent).truncate().shrink().min_w(0.0))
+        .build(Some(format!("rule-{}-{}", r.store, r.source.as_deref().unwrap_or(""))), said, f)
+        .on_press(move |s: &mut State| s.open_rule(rule.clone()))
+}
+
+/// The sheet over Rules: a rule's Category to change, or a new one's Store to choose first.
+pub fn sheet(s: &State, f: Frame) -> Vec<El> {
+    let Some(e) = &s.editing else { return vec![] };
+    let t = f.t;
+    let inside = match &e.store {
+        None => choose_store(s, &e.find, f),
+        Some(store) => {
+            let mut head = col().key("rule-head").focusable(true).autofocus().w_full().gap(3.0);
+            head = head.child(text(format!("Always put {store} in")).role("heading").font(HEAD).color(t.ink).wrap());
+            if let Some(from) = e.rule.as_ref().and_then(|r| r.source.as_ref()) {
+                head = head.child(text(format!("Only what your bank calls {from}")).font(SMALL).color(t.muted).wrap());
+            }
+            let first = s.suggested_for(store);
+            let names = if e.every { tiles::all(s, &first) } else { first };
+            let now = e.rule.as_ref().and_then(|r| r.category.as_deref());
+            let grid = tiles::grid(s, &names, now, f, |name| move |s: &mut State, tx: &mut Tx| s.choose_rule(&name, tx));
+            let key = |key: &'static str, name: &'static str, ink: Color| {
+                row().key(key).role("button").label(name).focusable(true).w_full().h(TOUCH).center_y().child(text(name).font(BODY_BOLD).color(ink))
+            };
+            let mut more = col().w_full().child(key("rule-more", if e.every { "Fewer" } else { "More" }, t.accent).on_press(|s: &mut State| {
+                if let Some(e) = &mut s.editing {
+                    e.every = !e.every;
+                }
+            }));
+            if let Some(r) = &e.rule {
+                let store = store.clone();
+                more = more.child(key("rule-purchases", "See its purchases", t.accent).on_press(move |s: &mut State, tx: &mut Tx| s.show_store(&store, tx)));
+                if r.source.is_some() && r.category.is_some() && s.rule_for(&r.store).is_none() {
+                    more = more.child(key("rule-widen", "Use for every purchase", t.accent).on_press(|s: &mut State, tx: &mut Tx| s.widen_rule(tx)));
+                }
+                more = more.child(key("rule-remove", "Remove rule", t.over).on_press(|s: &mut State, tx: &mut Tx| s.remove_rule(tx)));
+            }
+            col().w_full().gap(18.0).child(head).child(grid).child(more)
+        }
+    };
+    super::panel("rule", "Rule", inside, None, f, |s: &mut State| s.editing = None)
+}
+
+fn choose_store(s: &State, find: &TextEdit, f: Frame) -> El {
+    let t = f.t;
+    let field = text_input(find, TYPED)
+        .key("rule-find")
+        .label("Find a Store")
+        .single_line()
+        .placeholder("Find a Store", t.muted)
+        .color(t.ink)
+        .w_full()
+        .h(TOUCH)
+        .px(14.0)
+        .py(11.0)
+        .radius(shape::SEARCH)
+        .fill(t.sunken)
+        .on_edit(|s: &mut State| match &mut s.editing {
+            Some(e) => &mut e.find,
+            None => &mut s.query,
+        });
+    let mut list = col().w_full();
+    for (name, n) in s.stores_to_rule().into_iter().take(40) {
+        let store = name.clone();
+        list = list.child(
+            row()
+                .key(format!("for-{name}"))
+                .role("button")
+                .label(name.clone())
+                .focusable(true)
+                .w_full()
+                .min_h(52.0)
+                .gap(12.0)
+                .center_y()
+                .child(text(name).font(BODY).color(t.ink).truncate().w(0.0).grow(1.0).min_w(0.0))
+                .child(text(n.to_string()).font(SMALL).color(t.muted))
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    tx.blur();
+                    if let Some(e) = &mut s.editing {
+                        e.store = Some(store.clone());
+                    }
+                }),
+        );
+    }
+    let head = col().key("store-head").focusable(true).autofocus().child(text("New rule").role("heading").font(HEAD).color(t.ink));
+    col().w_full().gap(14.0).child(head).child(field).child(list)
+}

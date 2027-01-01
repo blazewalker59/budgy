@@ -1,0 +1,49 @@
+[package]
+name = "budgy-phone"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Budgy for iPhone, on Rune"
+
+[lib]
+name = "budgy"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+# Taps through the app by itself, for recordings (`src/tour.rs`). Never in a shipped build.
+tour = []
+
+# The iPhone app. On a Mac it runs headless, for screenshots and tests.
+[[bin]]
+name = "budgy-phone"
+path = "src/bin/budgy-phone.rs"
+test = false
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "d8d023646447a5d64c9ee0eac125885314c74e19" }
+# The navigation stack: push, and the swipe back.
+rune-kit-core = { git = "https://github.com/anomalyco/rune", rev = "d8d023646447a5d64c9ee0eac125885314c74e19", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.2"
+ureq = { version = "2", features = ["json"] }
+# Sign-in's SHA-256 challenge (already in the tree through rustls).
+ring = "0.17"
+base64 = "0.22"
+iana-time-zone = "0.1"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSError", "NSString", "NSURL"] }
+block2 = "0.6"
+
+[dev-dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "d8d023646447a5d64c9ee0eac125885314c74e19", features = ["test-support"] }
+tempfile = "3"
+
+# Timing on a Mac: as fast as a release, with Rune's headless tools still in it.
+[profile.measure]
+inherits = "dev"
+opt-level = 3
+debug = "line-tables-only"

@@ -11,6 +11,7 @@
 
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { planView } from './planView'
 import { deviceBearer, findDevice, revokeDevice } from './devices'
 import {
   overviewView,
@@ -38,6 +39,20 @@ import {
   moveTransaction,
   noteTransaction,
 } from '@/lib/ledger/queries'
+import {
+  deleteCategory,
+  hideCategory,
+  renameCategory,
+} from '@/lib/ledger/categories'
+import {
+  removePaySchedule,
+  removePlannedExpense,
+  saveCategoryKind,
+  savePaySchedule,
+} from '@/lib/ledger/checked'
+import { savePlannedExpense } from '@/lib/ledger/plans'
+import { saveTarget } from '@/lib/ledger/targets'
+import { payInput } from '@/lib/model/pay'
 import { restoreMoves, saveStoreRule } from '@/lib/ledger/storeRules'
 import { buildBook } from '@/lib/model/book'
 import { today } from '@/lib/model/dates'
@@ -215,6 +230,8 @@ const READS: Partial<Record<string, Read>> = {
 
   'GET rules': async (book) => rulesView(await book()),
 
+  'GET plan': async (book) => planView(await book()),
+
   /** `lens` is a Lens as JSON; `after` the last purchase the phone has. */
   'GET purchases': async (book, query) => {
     let lens: unknown = {}
@@ -237,7 +254,11 @@ const READS: Partial<Record<string, Read>> = {
 // ─── Changes ─────────────────────────────────────────────────────────────
 
 /** Which purchases to send back as they are now. */
-type About = { id: string } | { store: string; rules?: boolean }
+type About =
+  | { id: string }
+  | { store: string; rules?: boolean }
+  /** What Plan shows; `all` when purchases may have moved too. */
+  | { plan: 'some' | 'all' }
 type Change = (
   scope: HouseholdDatabase,
   sent: unknown,
@@ -282,6 +303,33 @@ const ruleInput = z.object({
   restore: restoreInput.optional(),
 })
 const dismissInput = z.object({ store: STORE, category: NAME })
+
+const CENTS = z.number().int().min(0).max(100_000_000)
+const targetInput = z.object({
+  category: NAME,
+  startsMonth: MONTH,
+  /** Null removes the Target that starts that month. */
+  amount: CENTS.nullable(),
+  was: CENTS.nullable(),
+})
+const kindInput = z.object({
+  tag: z.enum(['need', 'nice', 'fluff']),
+  group: z.enum(['everyday', 'housing']),
+})
+const categoryInput = kindInput.extend({
+  name: NAME,
+  was: kindInput.nullable(),
+})
+const planInput = z.object({
+  id: z.string().regex(/^pe_[a-z0-9]{6,24}$/),
+  name: NAME,
+  category: NAME,
+  store: STORE.nullable(),
+  amount: CENTS.min(1),
+  cadence: z.enum(['once', 'monthly', 'quarterly', 'semiannual', 'annual']),
+  anchor: z.iso.date(),
+  active: z.boolean(),
+})
 
 const CHANGES: Partial<Record<string, Change>> = {
   'POST purchases/move': async (scope, sent) => {
@@ -335,16 +383,86 @@ const CHANGES: Partial<Record<string, Change>> = {
     await dismissSuggestion(scope, suggestionKey(store, category))
     return { about: { store, rules: true } }
   },
+
+  /** A Category's Target from a month on, until a later one. */
+  'POST targets/save': async (scope, sent) => {
+    const { was, ...target } = check(targetInput, sent)
+    await saveTarget(scope, target, was)
+    return { about: { plan: 'some' } }
+  },
+
+  'POST categories/save': async (scope, sent) => {
+    const { was, ...category } = check(categoryInput, sent)
+    await saveCategoryKind(scope, category, was)
+    return { about: { plan: 'some' } }
+  },
+  /** Everywhere it's named. */
+  'POST categories/rename': async (scope, sent) => {
+    const { from, to } = check(z.object({ from: NAME, to: NAME }), sent)
+    await renameCategory(scope, from, to)
+    return { about: { plan: 'all' } }
+  },
+  'POST categories/hide': async (scope, sent) => {
+    const { name, hidden } = check(
+      z.object({ name: NAME, hidden: z.boolean() }),
+      sent,
+    )
+    await hideCategory(scope, name, hidden)
+    return { about: { plan: 'some' } }
+  },
+  /** Only one nothing names. */
+  'POST categories/delete': async (scope, sent) => {
+    const { name } = check(z.object({ name: NAME }), sent)
+    await deleteCategory(scope, name)
+    return { about: { plan: 'some' } }
+  },
+
+  'POST bills/save': async (scope, sent) => {
+    const { was, ...plan } = check(
+      planInput.extend({ was: planInput.nullable() }),
+      sent,
+    )
+    await savePlannedExpense(scope, plan, was)
+    return { about: { plan: 'all' } }
+  },
+  'POST bills/delete': async (scope, sent) => {
+    const { was } = check(z.object({ was: planInput }), sent)
+    await removePlannedExpense(scope, was)
+    return { about: { plan: 'all' } }
+  },
+
+  'POST pay/save': async (scope, sent) => {
+    const { pay, was } = check(
+      z.object({ pay: payInput, was: payInput.nullable() }),
+      sent,
+    )
+    await savePaySchedule(scope, pay, was)
+    return { about: { plan: 'some' } }
+  },
+  'POST pay/delete': async (scope, sent) => {
+    const { was } = check(z.object({ was: payInput }), sent)
+    await removePaySchedule(scope, was)
+    return { about: { plan: 'some' } }
+  },
 }
 
 /** What a change alters on screen: the totals, what's to sort, the rows. */
 function after(book: Book, { owners }: Household, about: About) {
   const suggest = suggester(book.ix, book.today)
+  const now = book.today.slice(0, 7)
+  if ('plan' in about)
+    return {
+      overviews: [overviewView(book, { month: now, owners })],
+      sort: sortView(book),
+      purchases: [],
+      plan: planView(book),
+      /** Purchases may read differently now: read them again. */
+      reread: about.plan === 'all',
+    }
   const store = 'store' in about ? about.store.toLowerCase() : null
   const rows = everyTxn(book.ix).filter((t) =>
     'id' in about ? t.id === about.id : t.store.toLowerCase() === store,
   )
-  const now = book.today.slice(0, 7)
   // This month's, and for one purchase the month it's in.
   const months = new Set(
     'id' in about ? [now, ...rows.map((t) => t.month)] : [now],

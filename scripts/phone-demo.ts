@@ -11,6 +11,7 @@ import {
   rulesView,
   sortView,
 } from '@/lib/api/views'
+import { planView } from '@/lib/api/planView'
 import { buildBook } from '@/lib/model/book'
 import { DEFAULT_CATEGORIES } from '@/lib/model/defaults'
 import { addDays, monthRange } from '@/lib/model/dates'
@@ -86,6 +87,8 @@ for (const month of monthRange('2026-12', 12))
       )
     }
 buy('2026-09-03', 'Anchor Insurance', 'Insurance', 2, 64200)
+for (const m of ['01', '07'])
+  buy(`2026-${m}-14`, 'Evergreen Pest Control', 'Household', 0, 16500)
 buy('2026-12-06', 'Hearth Goods', 'Household', 0, -3450)
 buy('2026-12-12', 'Toy Attic', 'Kids', 1, 6840, { note: 'Gift for Theo' })
 const NEW: Array<[string, number, number, number]> = [
@@ -206,3 +209,4 @@ save(
 )
 save('sort.json', sortView(book))
 save('rules.json', rulesView(book))
+save('plan.json', planView(book))

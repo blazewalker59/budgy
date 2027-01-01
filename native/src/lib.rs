@@ -29,6 +29,7 @@ mod store;
 mod tour;
 pub mod ui;
 pub mod updates;
+pub mod wallet;
 
 use rune::{App, AppSpec, Tx};
 use state::State;

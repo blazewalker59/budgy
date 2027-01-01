@@ -112,6 +112,15 @@ pub const ALL: &[(&str, Show)] = &[
         s.hold_only(|o| o.person = Some(who), tx)
     }),
     ("updates", |s, tx| s.open_updates(tx)),
+    ("wallet-came", |s, tx| {
+        s.open_updates(tx);
+        let days = |d: &str| Some(format!("2026-{d}"));
+        s.wallet = Some(crate::wallet::Wallet::Came(crate::wallet::Came { count: 128, pending: 12, accounts: 2, from: days("05-28"), to: days("07-08"), again: 116 }))
+    }),
+    ("wallet-failed", |s, tx| {
+        s.open_updates(tx);
+        s.wallet = Some(crate::wallet::Wallet::Failed { code: "W-NOLIST".into() })
+    }),
     ("account-behind", |s, tx| {
         let name = s.updates.as_ref().unwrap().accounts[0].name.clone();
         s.open_page(Page::Account, &name, tx)

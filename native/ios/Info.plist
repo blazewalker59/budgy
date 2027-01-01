@@ -35,6 +35,8 @@
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string><string>metal</string></array>
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
   <key>CADisableMinimumFrameDurationOnPhone</key><true/>
+  <!-- Said by iOS if it asks before showing Wallet's list. -->
+  <key>NSFinancialDataUsageDescription</key><string>Budgy gets only the purchases you pick from Wallet, to add to your budget.</string>
   <!-- Only standard encryption (HTTPS). -->
   <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict>

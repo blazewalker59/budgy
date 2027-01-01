@@ -236,7 +236,7 @@ pub fn install(handle: AppHandle<State>) {
     let _ = HANDLE.set(handle);
 }
 
-fn on_ui(f: impl FnOnce(&mut State, &mut Tx) + Send + 'static) {
+pub(crate) fn on_ui(f: impl FnOnce(&mut State, &mut Tx) + Send + 'static) {
     if let Some(h) = HANDLE.get() {
         h.update(f);
     }
@@ -396,10 +396,12 @@ impl State {
             };
             let session = store::begin();
             let (copy, chart, by_date) = (store::load(), store::chart(), store::flag("bills-by-date"));
+            let wallet = crate::wallet::left_over();
             on_ui(move |s, tx| {
                 s.card.tab = chart;
                 s.open(Client::new(&base, &token), session, copy, tx);
                 s.by_date = by_date;
+                s.wallet = wallet;
                 tx.instant();
             });
         });

@@ -14,6 +14,7 @@ use crate::model::{day, dollars, is_balance};
 use crate::plan::Form;
 use crate::state::{Page, State};
 use crate::updates::{Balances, Buys, FORMATS, FileForm, FilePick, ShortcutForm, Tone, Update, UpdateAsk, format_words};
+use crate::wallet::Wallet;
 
 fn ink(tone: Tone, t: &Theme) -> rune::Color {
     match tone {
@@ -57,7 +58,19 @@ pub fn view(s: &State, f: Frame) -> El {
     if u.accounts.is_empty() {
         c = c.child(text("Add an Account first.").font(BODY).color(t.muted));
     }
+    if crate::wallet::offered() {
+        c = c.child(wallet(s, f));
+    }
     page("updates-page", "Updates".into(), None, el(), c, f)
+}
+
+/// Apple Wallet's own list. A test for now, and says so.
+fn wallet(s: &State, f: Frame) -> El {
+    let t = f.t;
+    let said = s.wallet.as_ref().and_then(|w| Some((w.says(&s.today)?, matches!(w, Wallet::Failed { .. }))));
+    let (line, ink) = said.map_or(("A test: it counts what you pick and adds nothing.".into(), t.muted), |(l, bad)| (l, if bad { t.over } else { t.ink }));
+    super::parts::part("Apple Wallet", None, [act("from-wallet", "Add from Apple Wallet", f).on_press(|s: &mut State, tx: &mut Tx| s.pick_from_wallet(tx))], f)
+        .child(text(line).key("wallet-said").role("status").font(SMALL).color(ink).wrap())
 }
 
 /// On an Account's own page: how it updates, and every way to.

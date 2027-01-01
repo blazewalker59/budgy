@@ -179,6 +179,8 @@ pub struct State {
     /// None from a server that doesn't have them for phones yet.
     pub banks: Option<crate::banks::Banks>,
     pub updates: Option<crate::updates::Updates>,
+    /// What the last look in Apple Wallet came to.
+    pub wallet: Option<crate::wallet::Wallet>,
     pub setup: Option<crate::setup::Setup>,
     pub agents: Option<crate::setup::Agents>,
     /// Categories on their way to a first Target.
@@ -292,6 +294,7 @@ impl State {
             invitation: None,
             banks: None,
             updates: None,
+            wallet: None,
             setup: None,
             agents: None,
             firsts: vec![],
@@ -360,6 +363,7 @@ impl State {
             house: Some(crate::demo::first_house()),
             banks: Some(crate::demo::first_banks()),
             updates: Some(crate::demo::first_updates()),
+            wallet: None,
             setup: Some(crate::demo::first_setup()),
             agents: Some(crate::demo::first_agents()),
             lenses: Some(vec![]),

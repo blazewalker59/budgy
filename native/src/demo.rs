@@ -12,6 +12,46 @@ use crate::plan::Edit;
 use crate::state::State;
 use rune::Tx;
 
+/// Overview with one person's filter on.
+pub fn people(lens: &crate::lens::Lens) -> HashMap<String, (crate::lens::Lens, String, Overview)> {
+    let all: Vec<Overview> = serde_json::from_str(&crate::screens::data("people", include_str!("demo/people.json"))).expect("the demo's people");
+    all.into_iter().filter(|o| lens.people.len() == 1 && o.person == lens.people.first().cloned()).map(|o| (o.month.clone(), (lens.clone(), String::new(), o))).collect()
+}
+
+/// What's read only when it's looked at.
+pub fn seen(look: &crate::looks::Look) -> Option<crate::looks::Seen> {
+    use crate::looks::{Look, Seen};
+    let named = |all: &str, key: &str, name: &str| -> Option<serde_json::Value> {
+        let all: Vec<serde_json::Value> = serde_json::from_str(all).expect("the demo's own");
+        all.into_iter().find(|x| x[key] == name)
+    };
+    Some(match look {
+        Look::Stores(name) => Seen::Stores(serde_json::from_value(named(&crate::screens::data("stores", include_str!("demo/stores.json")), "name", name)?).expect("the demo's Stores")),
+        Look::Names => Seen::Names(serde_json::from_str(&crate::screens::data("bank-categories", include_str!("demo/bank-categories.json"))).expect("the demo's bank")),
+        Look::Theirs(who) => Seen::Theirs(serde_json::from_value(named(&crate::screens::data("plan-people", include_str!("demo/plan-people.json")), "person", who)?["plan"].take()).expect("the demo's people")),
+    })
+}
+
+/// Spending's charts: any period, or the last three months with one filter on.
+pub fn spend(ask: &crate::explore::Ask) -> Option<crate::model::Spend> {
+    use crate::model::{Period, Spend};
+    #[derive(serde::Deserialize)]
+    struct Only {
+        lens: crate::lens::Lens,
+        view: Spend,
+    }
+    if ask.lens == crate::lens::Lens::default() {
+        let all: Vec<Spend> = serde_json::from_str(&crate::screens::data("spending", include_str!("demo/spending.json"))).expect("the demo's spending");
+        let n = [1, 3, 6, 12][ask.period as usize];
+        return all.into_iter().find(|x| x.months.len() == n && ask.month.as_ref().is_none_or(|m| x.months[0] == *m));
+    }
+    if ask.period != Period::Three {
+        return None;
+    }
+    let all: Vec<Only> = serde_json::from_str(&crate::screens::data("spending-only", include_str!("demo/spending-only.json"))).expect("the demo's filters");
+    all.into_iter().find(|x| x.lens == ask.lens).map(|x| x.view)
+}
+
 pub const UNSORTED: &str = "Uncategorized";
 
 pub fn moved(views: &mut HashMap<String, Overview>, p: &Purchase, from: &str, to: &str) {
@@ -28,6 +68,7 @@ pub fn moved(views: &mut HashMap<String, Overview>, p: &Purchase, from: &str, to
                 purchases: n.max(0) as u32,
                 planned_paid: 0,
                 planned_left: 0,
+                stores: vec![],
             }),
         }
     };
@@ -37,7 +78,7 @@ pub fn moved(views: &mut HashMap<String, Overview>, p: &Purchase, from: &str, to
 
 /// Where a purchase goes with no rule and no Move: what its bank called it.
 pub fn came_as(p: &Purchase) -> String {
-    let first: crate::model::Purchases = serde_json::from_str(include_str!("demo/purchases.json")).expect("the demo's purchases");
+    let first: crate::model::Purchases = serde_json::from_str(&crate::screens::data("purchases", include_str!("demo/purchases.json"))).expect("the demo's purchases");
     first.items.into_iter().find(|x| x.id == p.id && x.rule.is_none()).map_or(UNSORTED.into(), |x| x.usual)
 }
 

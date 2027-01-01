@@ -15,6 +15,8 @@ pub struct Editing {
     pub rule: Option<Rule>,
     pub find: TextEdit,
     pub every: bool,
+    /// Where its purchases are now, when it's no rule that says so.
+    pub now: Option<String>,
 }
 
 /// A rule just changed, and what Undo puts back.
@@ -38,15 +40,20 @@ impl State {
     }
 
     pub fn back(&mut self, tx: &mut Tx) {
+        // One kind of Account is over the rest of net worth.
+        if *self.nav.top() == Page::Worth && self.kind.take().is_some() {
+            self.held = None;
+            return tx.animated();
+        }
         NavigationStack::<Page>::pop(&mut self.nav, tx);
     }
 
     pub fn open_rule(&mut self, rule: Rule) {
-        self.editing = Some(Editing { store: Some(rule.store.clone()), rule: Some(rule), find: TextEdit::new(""), every: false });
+        self.editing = Some(Editing { store: Some(rule.store.clone()), rule: Some(rule), find: TextEdit::new(""), every: false, now: None });
     }
 
     pub fn new_rule(&mut self) {
-        self.editing = Some(Editing { store: None, rule: None, find: TextEdit::new(""), every: false });
+        self.editing = Some(Editing { store: None, rule: None, find: TextEdit::new(""), every: false, now: None });
     }
 
     /// Stores with no rule yet, the busiest first, whose name has what's typed.
@@ -77,12 +84,30 @@ impl State {
     pub fn choose_rule(&mut self, category: &str, tx: &mut Tx) {
         let Some(e) = self.editing.take() else { return };
         let Some(store) = e.store else { return };
-        if e.rule.as_ref().is_some_and(|r| r.category.as_deref() == Some(category)) {
+        if e.now.as_deref() == Some(category) || e.rule.as_ref().is_some_and(|r| r.category.as_deref() == Some(category)) {
             return;
         }
         let (source, tag) = e.rule.as_ref().map_or((None, None), |r| (r.source.clone(), r.tag));
         let after = Rule { store, source, category: Some(category.into()), tag, purchases: 0, last: None };
         self.change_rule(e.rule, after, tx);
+    }
+
+    /// A Store from its Category's page: its rule for what the bank calls it, or the start of one.
+    pub fn open_store(&mut self, x: &crate::model::StoreIn, category: &str) {
+        let rule = Rule { store: x.store.clone(), source: Some(x.source.clone()), category: x.rule.clone(), tag: x.tag, purchases: x.purchases, last: None };
+        self.open_rule(rule);
+        if let Some(e) = &mut self.editing {
+            e.now = Some(category.into());
+        }
+    }
+
+    /// How much this Store matters, whatever its Category says.
+    pub fn tag_store(&mut self, tag: Option<crate::model::Tag>, tx: &mut Tx) {
+        let Some(rule) = self.editing.take().and_then(|e| e.rule) else { return };
+        if rule.tag != tag {
+            let after = Rule { tag, ..rule.clone() };
+            self.change_rule(Some(rule), after, tx);
+        }
     }
 
     pub fn remove_rule(&mut self, tx: &mut Tx) {
@@ -122,10 +147,12 @@ impl State {
         let rows: Vec<Purchase> = self.purchases.items.iter().filter(its).cloned().collect();
         let words = match &after.category {
             Some(c) => format!("{} always goes in {c}", after.store),
+            None if after.tag.is_some() => format!("{} is {}", after.store, after.tag.map_or("", |t| t.word())),
             None => format!("{}'s rule is gone", after.store),
         };
         let list = self.rules.clone();
-        let save = Save::Rule { rule: after.clone(), was: before.as_ref().and_then(|r| r.category.clone()), back: None };
+        let tagged = before.as_ref().and_then(|r| r.tag) != after.tag && (after.tag.is_some() || after.category.is_some() || before.as_ref().is_some_and(|r| r.category.is_none()));
+        let save = Save::Rule { rule: after.clone(), tagged, was: before.as_ref().and_then(|r| r.category.clone()), back: None };
         if self.is_live() {
             self.show(&save);
             self.save(save, tx);
@@ -162,7 +189,7 @@ impl State {
         let rule = r.before.unwrap_or(Rule { category: None, tag: None, ..r.after.clone() });
         if self.is_live() {
             let took = self.took(&rule.store, &put);
-            self.save(Save::Rule { rule, was: r.after.category, back: Some((put, took)) }, tx);
+            self.save(Save::Rule { rule, tagged: true, was: r.after.category, back: Some((put, took)) }, tx);
         }
         self.requeue();
         self.relist();
@@ -198,7 +225,7 @@ impl State {
     pub(crate) fn list_rule(&mut self, store: &str, category: Option<&str>) {
         let tag = self.rule_for(store).and_then(|r| r.tag);
         let rule = Rule { store: store.into(), source: None, category: category.map(Into::into), tag, purchases: 0, last: None };
-        self.show_rule(&Save::Rule { rule, was: None, back: None });
+        self.show_rule(&Save::Rule { rule, tagged: false, was: None, back: None });
     }
 
     /// Everything from a Store, in Spending.

@@ -10,6 +10,14 @@ API branch's `scripts/phone-demo.ts` from Budgy's own model code).
 - `cargo build --profile measure`, then the same flags with `--fps 120`: how long frames take. Not `--release`: that opens a window.
 - `ios/run.sh`: the simulator. `ios/testflight.sh --check`: an archive, checked. `--upload` sends it.
 
+`python3 scripts/texts.py [SCREEN…]` is part of it: every screen in `src/screens.rs`, with the demo's data and with long
+names, large amounts and dates in other years, on three phones at three text sizes, and as if today were the first or
+last day of a year, a month's last day or Feb 29. It fails when a text is drawn over another, or over an icon, button or
+bar, touches one or is cut off at the side. Add a new screen to `src/screens.rs`. `scripts/days` is the demo on those
+days: `bun scripts/phone-demo.ts native/scripts/days/2027-01-01 2027-01-01` from the repository's root.
+
+Every date is written by `model::day`, which says its year only when it's more than 11 months away.
+
 Totals come from the server. The app never adds them up, and shows a change's total only once the server has answered.
 
 ## Signed in, without anyone's real budget
@@ -24,3 +32,14 @@ Totals come from the server. The app never adds them up, and shows a change's to
 - `Thing` is what something on screen is (a purchase, a Category, a bill, pay, a rule, an Account, Money in), and `Theme::look` is how each looks.
 - `src/ui/parts.rs` draws them: `total`, `heading`, `thing` (a row), `card`, `action`, `danger`, `main_action`, `answer`, `choose`, `fact`, `page`.
   A screen says what's there; it doesn't say how it looks.
+
+### Dense by default
+
+- Count what a screen shows before and after changing it: purchases, Categories, bills, Accounts at 402x874. Fewer needs a reason.
+- Say each fact once. What a filter, a heading or the row above already says isn't said again; the room goes to something that isn't on screen yet, like a note.
+- One line is the default (44 pt, the least a finger needs). A second line only when the two facts don't fit on one, or at large text (`Frame::tight`, `Frame::narrow`).
+- A day's total only when the day has two purchases or more. A heading holds its own columns, and a Category's bar is its separator.
+- No arrow on a row that's plainly tappable, no line of instructions, no big button where a small one beside its figure will do.
+- The room comes from removing things. Type stays the sizes in `theme.rs`, and parts stay `space::PARTS` apart with a ruled heading, so groups never run together.
+
+`BUDGY_ONE=1` is a real list's shape (one Store, one purchase a day), made up; `BUDGY_SAFE=1` leaves an iPhone's own room at the top and bottom.

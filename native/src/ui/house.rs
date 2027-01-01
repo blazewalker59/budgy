@@ -1,15 +1,15 @@
 //! The Household's page: who's in it, its setup, this person's phones, and the way out.
 
-use rune::{El, EnterKeyHint, TextEdit, Tx, col, el, icon, row, text, text_input};
+use rune::{El, EnterKeyHint, TextEdit, Tx, col, el, row, text, text_input};
 
 use super::door::wide;
 use super::forms::{fact as opens, field, head, save};
-use super::parts::{action, danger, fact, heading, main_action, page, round, thing};
+use super::parts::{above, act, action, boxed, choice, danger, fact, main_action, page, part, round, rows, thing, tool};
 use super::theme::{shape, *};
 use super::{Frame, TOUCH, icons};
 use crate::house::{Ask, HouseForm, MOST_PEOPLE};
 use crate::live::Auth;
-use crate::model::{day, day_year};
+use crate::model::day;
 use crate::plan::Form;
 use crate::state::State;
 
@@ -17,39 +17,42 @@ pub fn view(s: &State, f: Frame) -> El {
     let t = f.t;
     let me = s.live.me.as_ref();
     let name = s.house.as_ref().map(|h| h.basics.name.clone()).or_else(|| me?.household.as_ref().map(|h| h.name.clone())).unwrap_or_else(|| "Your Household".into());
-    let mut c = col().key("house").w_full().gap(space::PAGE_PARTS).child(text(name).role("heading").font(TITLE).color(t.ink).wrap());
+    let mut c = col().key("house").w_full().gap(space::PAGE_PARTS);
     let mut edit = el();
     if let Some(h) = &s.house {
-        edit = action("edit-house", "Edit", f).on_press(|s: &mut State, tx: &mut Tx| s.house_form(tx));
-        let mut who = col().w_full().gap(2.0).child(heading("Members", f));
+        edit = tool("edit-house", "Edit", None, f).on_press(|s: &mut State, tx: &mut Tx| s.house_form(tx));
+        let mut who = vec![];
         for m in &h.members {
             let name = if m.you { format!("{} (you)", m.name) } else { m.name.clone() };
             let role = if m.owner { "Owner" } else { "" };
-            let r = thing(Thing::Person, name.clone()).under(m.email.clone(), t.muted).amount(role.into(), t.muted, f).build(Some(format!("member-{}", m.id)), format!("{name}, {} {role}", m.email), f);
+            let opens = h.manage && !m.you;
+            let r = thing(Thing::Person, name.clone()).still(!opens).under(m.email.clone(), t.muted);
+            let r = if m.owner { r.amount(role.into(), t.muted, f) } else { r };
+            let r = r.build(Some(format!("member-{}", m.id)), format!("{name}, {} {role}", m.email), f);
             let id = m.id.clone();
-            who = who.child(if h.manage && !m.you { r.on_press(move |s: &mut State| open(s, Form::Member { id: id.clone(), sure: None })) } else { r.role("group").focusable(false).press_scale(1.0) });
+            who.push(if opens { r.on_press(move |s: &mut State| open(s, Form::Member { id: id.clone(), sure: None })) } else { r });
         }
         for i in &h.invites {
-            let until = format!("Invited, until {}", i.expires.get(..10).map_or(String::new(), day));
+            let until = format!("Invited, until {}", i.expires.get(..10).map_or(String::new(), |d| day(d, &s.today)));
             let id = i.id.clone();
-            let r = thing(Thing::Person, i.email.clone()).quiet(true).under(until.clone(), t.muted).build(Some(format!("invite-{}", i.id)), format!("{}, {until}", i.email), f);
-            who = who.child(if h.manage { r.on_press(move |s: &mut State| open(s, Form::Invited { id: id.clone() })) } else { r.role("group").focusable(false).press_scale(1.0) });
+            let r = thing(Thing::Person, i.email.clone()).quiet(true).still(!h.manage).under(until.clone(), t.muted).build(Some(format!("invite-{}", i.id)), format!("{}, {until}", i.email), f);
+            who.push(if h.manage { r.on_press(move |s: &mut State| open(s, Form::Invited { id: id.clone() })) } else { r });
         }
         if h.manage {
-            who = who.child(action("invite", "Invite someone", f).on_press(|s: &mut State| open(s, Form::Invite { email: TextEdit::new(""), link: None })));
+            who.push(act("invite", "Invite someone", f).on_press(|s: &mut State| open(s, Form::Invite { email: TextEdit::new(""), link: None })));
         }
-        c = c.child(who);
+        c = c.child(part("Members", None, who, f));
         let people = if h.basics.people.is_empty() { "Joint".into() } else { h.basics.people.join(", ") };
-        c = c.child(col().w_full().gap(14.0).child(fact("People", people, f)).child(fact("Time zone", h.zone.clone(), f)));
+        c = c.child(part("Setup", None, [fact("People", people, f), fact("Time zone", h.zone.clone(), f)], f));
         if !h.phones.is_empty() {
-            let mut phones = col().w_full().gap(2.0).child(heading("Your iPhones", f));
+            let mut phones = vec![];
             for p in &h.phones {
-                let when = if p.here { "This one".to_string() } else { format!("Last used {}", p.last_used_at.get(..10).map_or(String::new(), |d| day_year(d, &s.today))) };
-                let r = thing(Thing::Phone, p.name.clone()).under(when.clone(), t.muted).build(Some(format!("phone-{}", p.id)), format!("{}, {when}", p.name), f);
+                let when = if p.here { "This one".to_string() } else { format!("Last used {}", p.last_used_at.get(..10).map_or(String::new(), |d| day(d, &s.today))) };
+                let r = thing(Thing::Phone, p.name.clone()).still(p.here).under(when.clone(), t.muted).build(Some(format!("phone-{}", p.id)), format!("{}, {when}", p.name), f);
                 let id = p.id.clone();
-                phones = phones.child(if p.here { r.role("group").focusable(false).press_scale(1.0) } else { r.on_press(move |s: &mut State| open(s, Form::Phone { id: id.clone() })) });
+                phones.push(if p.here { r } else { r.on_press(move |s: &mut State| open(s, Form::Phone { id: id.clone() })) });
             }
-            c = c.child(phones);
+            c = c.child(part("Your iPhones", None, phones, f));
         }
     }
     let mut out = col().w_full().gap(12.0);
@@ -67,12 +70,12 @@ pub fn view(s: &State, f: Frame) -> El {
     } else {
         out = out
             .child(wide("leave-demo", "Sign in", true, None, f).on_press(|s: &mut State| {
-                *s = State::empty();
+                s.anew();
                 s.live.auth = Auth::Out(None);
             }))
             .child(wide("restart", "Restart demo", false, None, f).on_press(|s: &mut State, tx: &mut Tx| s.start_over(tx)));
     }
-    page("house-page", edit, c.child(out), f)
+    page("house-page", name, None, edit, c.child(out), f)
 }
 
 fn open(s: &mut State, form: Form) {
@@ -127,8 +130,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
                         .gap(4.0)
                         .child(head(m.name.clone(), f))
                         .child(text(m.email.clone()).font(BODY).color(t.muted).wrap())
-                        .child(action("make-owner", "Make owner", f).on_press(ask(true)))
-                        .child(danger("remove-member", "Remove", f).on_press(ask(false)))
+                        .child(above(rows([act("make-owner", "Make owner", f).on_press(ask(true)), danger("remove-member", "Remove", f).on_press(ask(false))], f), f).mt(12.0))
                 }
             };
             ("Member", c)
@@ -197,32 +199,18 @@ fn setup(s: &State, x: &HouseForm, f: Frame) -> El {
     let t = f.t;
     if x.picking {
         let typed = x.find.text.trim().to_lowercase();
-        let mut list = col().w_full().role("radiogroup");
+        let mut list = vec![];
         let all = s.asking.zones.iter().filter(|z| z.name.to_lowercase().contains(&typed));
         // The one chosen first, so it's seen.
         let (now, rest): (Vec<_>, Vec<_>) = all.partition(|z| z.id == x.zone);
         for z in now.into_iter().chain(rest).take(40) {
-            let (id, on) = (z.id.clone(), z.id == x.zone);
-            list = list.child(
-                row()
-                    .key(format!("zone-{}", z.id))
-                    .role("radio")
-                    .label(z.name.clone())
-                    .checked(on)
-                    .focusable(true)
-                    .w_full()
-                    .min_h(50.0)
-                    .center_y()
-                    .justify_between()
-                    .child(text(z.name.clone()).font(if on { BODY_BOLD } else { BODY }).color(if on { t.accent } else { t.ink }).truncate().shrink().min_w(0.0))
-                    .children(on.then(|| icon(&icons::CHECK, 18.0).color(t.accent)))
-                    .on_press(move |s: &mut State, tx: &mut Tx| {
-                        tx.blur();
-                        if let Some(h) = s.form.as_mut().and_then(house_of) {
-                            (h.zone, h.picking) = (id.clone(), false);
-                        }
-                    }),
-            );
+            let id = z.id.clone();
+            list.push(choice(format!("zone-{}", z.id), z.name.clone(), None, z.id == x.zone, f).on_press(move |s: &mut State, tx: &mut Tx| {
+                tx.blur();
+                if let Some(h) = s.form.as_mut().and_then(house_of) {
+                    (h.zone, h.picking) = (id.clone(), false);
+                }
+            }));
         }
         let close = |s: &mut State, tx: &mut Tx| {
             tx.blur();
@@ -231,7 +219,7 @@ fn setup(s: &State, x: &HouseForm, f: Frame) -> El {
             }
         };
         let waiting = s.asking.zones.is_empty().then(|| text("Can't get the time zones yet.").font(BODY).color(t.muted).wrap());
-        return col().key("zones").w_full().gap(14.0).child(head("Time zone".into(), f)).child(field("find-zone", "Find a city", &x.find, "Find a city", |x| house_of(x).map(|h| &mut h.find), f)).children(waiting).child(list).child(action("zone-back", "Back", f).on_press(close));
+        return col().key("zones").w_full().gap(14.0).child(head("Time zone".into(), f)).child(field("find-zone", "Find a city", &x.find, "Find a city", |x| house_of(x).map(|h| &mut h.find), f)).children(waiting).child(rows(list, f).role("radiogroup")).child(action("zone-back", "Back", f).on_press(close));
     }
     let zone = s.asking.zones.iter().find(|z| z.id == x.zone).map(|z| z.name.clone()).or_else(|| s.house.as_ref().filter(|h| h.basics.time_zone == x.zone).map(|h| h.zone.clone())).unwrap_or_else(|| x.zone.clone());
     let pick = |s: &mut State, tx: &mut Tx| {
@@ -296,10 +284,8 @@ pub fn join(s: &State, f: Frame) -> El {
         .h(50.0)
         .px(16.0)
         .py(14.0)
-        .radius(shape::FIELD)
-        .fill(t.sunken)
         .on_edit(|s: &mut State| &mut s.asking.link)
         .on_submit(|s: &mut State, tx: &mut Tx| s.read_invitation(tx));
     let on = !busy && !s.asking.link.text.trim().is_empty();
-    c.child(link).children(why(s, f)).child(row().min_h(TOUCH).w_full().child(wide("read-link", if busy { "One moment…" } else { "Continue" }, on, None, f).disabled(!on).on_press(|s: &mut State, tx: &mut Tx| s.read_invitation(tx))))
+    c.child(boxed(link, f)).children(why(s, f)).child(row().min_h(TOUCH).w_full().child(wide("read-link", if busy { "One moment…" } else { "Continue" }, on, None, f).disabled(!on).on_press(|s: &mut State, tx: &mut Tx| s.read_invitation(tx))))
 }

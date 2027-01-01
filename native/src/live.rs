@@ -755,7 +755,10 @@ impl State {
                 self.live.offline = true;
                 self.live.trouble = if let Error::Trouble(code) = e { Some(code) } else { None };
                 self.live.fails += 1;
-                self.live.next = tx.clock() + (CHECK * f64::from(1 << self.live.fails.min(4)) / 2.0).min(LONGEST);
+                // With no connection nothing leaves the phone, so it keeps looking, and is back soon after that is. Budgy
+                // in trouble is given longer each time.
+                let wait = if self.live.trouble.is_none() { CHECK } else { (CHECK * f64::from(1 << self.live.fails.min(4)) / 2.0).min(LONGEST) };
+                self.live.next = tx.clock() + wait;
             }
         }
     }

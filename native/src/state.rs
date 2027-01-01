@@ -54,12 +54,20 @@ pub enum Page {
     House,
     /// The bank connections.
     Banks,
+    /// How each Account updates.
+    Updates,
     /// What net worth is made of, or one kind of Account.
     Worth,
     /// Purchases that may be here twice.
     Twins,
     /// What the bank's own Categories mean.
     Names,
+    /// Setup's steps, which Categories there are, and the first Targets.
+    Setup,
+    Tidy,
+    Firsts,
+    /// This person's tokens for Agents.
+    Agents,
 }
 
 /// The purchase just given a Category: what Undo returns, and whether the totals have answered yet.
@@ -170,6 +178,13 @@ pub struct State {
     pub invitation: Option<String>,
     /// None from a server that doesn't have them for phones yet.
     pub banks: Option<crate::banks::Banks>,
+    pub updates: Option<crate::updates::Updates>,
+    pub setup: Option<crate::setup::Setup>,
+    pub agents: Option<crate::setup::Agents>,
+    /// Categories on their way to a first Target.
+    pub firsts: Vec<crate::setup::First>,
+    /// A Household about to be started.
+    pub starting: Option<crate::setup::StartForm>,
     pub asking: Asking,
     /// Accounts shows Money in, not the Accounts.
     pub on_money: bool,
@@ -276,6 +291,11 @@ impl State {
             house: None,
             invitation: None,
             banks: None,
+            updates: None,
+            setup: None,
+            agents: None,
+            firsts: vec![],
+            starting: None,
             asking: Asking::default(),
             on_money: false,
             side: 0,
@@ -339,6 +359,9 @@ impl State {
             accounts: serde_json::from_str(&crate::screens::data("accounts", include_str!("demo/accounts.json"))).expect("the demo's Accounts"),
             house: Some(crate::demo::first_house()),
             banks: Some(crate::demo::first_banks()),
+            updates: Some(crate::demo::first_updates()),
+            setup: Some(crate::demo::first_setup()),
+            agents: Some(crate::demo::first_agents()),
             lenses: Some(vec![]),
             ..State::empty()
         };

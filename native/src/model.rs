@@ -619,6 +619,9 @@ pub struct BillGroups {
     pub monthly: i64,
     pub yearly: i64,
     pub groups: Vec<BillGroup>,
+    /// One-offs over with, the latest first: in no group and no total. None from a server that doesn't say.
+    #[serde(default)]
+    pub done: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1074,6 +1077,9 @@ pub struct Me {
     /// The server takes an invitation from a phone.
     #[serde(default)]
     pub joins: bool,
+    /// This person may start one from here.
+    #[serde(default)]
+    pub starts: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1150,6 +1156,11 @@ pub fn parse_dollars(typed: &str) -> Option<i64> {
 }
 
 /// A balance can be a house, or below zero.
+/// Whether a balance is typed.
+pub fn is_balance(typed: &str) -> bool {
+    parse_balance(typed).is_some()
+}
+
 pub fn parse_balance(typed: &str) -> Option<i64> {
     let t = typed.trim();
     match t.strip_prefix(['-', '−']) {
@@ -1197,7 +1208,11 @@ pub fn month_name(date: &str) -> &'static str {
 /// last month.
 pub fn near(date: &str, today: &str) -> bool {
     let now = today.get(..7).unwrap_or("");
-    let edge = |n: i64| format!("{}{}", next_month(now, n), if date.len() > 7 { today.get(7..).unwrap_or("") } else { "" });
+    let on: u32 = today.get(8..10).and_then(|d| d.parse().ok()).unwrap_or(1);
+    let edge = |n: i64| {
+        let m = next_month(now, n);
+        if date.len() > 7 { format!("{m}-{:02}", on.min(month_shape(&m).1)) } else { m }
+    };
     (edge(-11).as_str()..=edge(11).as_str()).contains(&date)
 }
 
@@ -1220,6 +1235,11 @@ impl BillLine {
     /// When it's paid, as its list says it.
     pub fn said(&self, today: &str) -> String {
         if self.plan.cadence == Cadence::Once { day(&self.plan.anchor, today) } else { self.when.clone() }
+    }
+
+    /// A one-off over with: its day has gone by, and it was paid or someone said it's done, which keeps it as paused.
+    pub fn done(&self, today: &str) -> bool {
+        self.plan.cadence == Cadence::Once && self.plan.anchor.as_str() < today && (!self.plan.active || self.paid.iter().any(|x| x.date.is_some()))
     }
 
     /// A one-off whose day has gone by, and whether it was paid: it isn't still to come.
@@ -1262,7 +1282,7 @@ mod tests {
     fn a_year_is_said_only_where_it_could_be_another() {
         let days = |today: &str, all: &[&str]| all.iter().map(|d| day(d, today)).collect::<Vec<_>>().join(", ");
         assert_eq!(days("2027-01-01", &["2026-12-31", "2026-12-30", "2026-02-01", "2026-01-31", "2025-12-30", "2027-12-01", "2027-12-02"]), "Dec 31, Dec 30, Feb 1, Jan 31 ’26, Dec 30 ’25, Dec 1, Dec 2 ’27");
-        assert_eq!(days("2027-01-31", &["2026-12-31", "2026-02-28", "2026-03-01", "2025-12-31"]), "Dec 31, Feb 28 ’26, Mar 1, Dec 31 ’25");
+        assert_eq!(days("2027-01-31", &["2026-12-31", "2026-02-28", "2026-03-01", "2025-12-31"]), "Dec 31, Feb 28, Mar 1, Dec 31 ’25");
         assert_eq!(days("2028-02-29", &["2027-12-31", "2027-03-29", "2027-03-28", "2027-02-28"]), "Dec 31, Mar 29, Mar 28 ’27, Feb 28 ’27");
         assert_eq!(days("2026-12-31", &["2026-12-30", "2026-02-01", "2026-01-31", "2026-01-30", "2027-01-15"]), "Dec 30, Feb 1, Jan 31, Jan 30 ’26, Jan 15");
         assert_eq!(["2026-12", "2026-02", "2026-01", "2025-12", "2027-12"].map(|m| month_title(m, "2027-01-01")), ["December", "February", "January 2026", "December 2025", "December"]);

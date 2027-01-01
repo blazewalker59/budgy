@@ -5,7 +5,7 @@ use rune::{Haptic, Tx};
 
 use serde::Deserialize;
 
-use crate::model::{CategoryStores, Plan};
+use crate::model::{Accounts, CategoryStores, Plan};
 use crate::plan::{Edit, Form};
 use crate::state::{Page, State, Tab};
 
@@ -17,6 +17,15 @@ pub enum Look {
     Theirs(String),
     /// What the bank's own Categories mean.
     Names,
+    /// Accounts of one person, one kind, or both, and what those come to.
+    Held(Only),
+}
+
+/// Which Accounts: whose, and of which kind (its group's title). Neither is all of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Only {
+    pub person: Option<String>,
+    pub kind: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -39,6 +48,7 @@ pub enum Seen {
     Stores(CategoryStores),
     Theirs(Plan),
     Names(BankNames),
+    Held(Accounts),
 }
 
 #[derive(Default)]
@@ -52,9 +62,14 @@ pub struct Looks {
     pub who: Option<String>,
     /// The list of people is open.
     pub choosing: bool,
+    /// Which Accounts show.
+    pub only: Only,
+    pub choosing_only: bool,
     /// Every Store and every month, not only the first few.
     pub stores: bool,
     pub months: bool,
+    /// Bills that are over with.
+    pub done: bool,
 }
 
 const KEPT: usize = 8;
@@ -83,6 +98,26 @@ impl State {
             Seen::Names(x) => Some(&x.categories),
             _ => None,
         }
+    }
+
+    /// The Accounts on screen: all of them, or those the filter leaves once they're here.
+    pub fn holding(&self) -> Option<&Accounts> {
+        if self.looks.only == Only::default() {
+            return self.accounts.as_ref();
+        }
+        match self.seen(&Look::Held(self.looks.only.clone()))? {
+            Seen::Held(x) => Some(x),
+            _ => None,
+        }
+    }
+
+    /// Chosen again, it's taken off.
+    pub fn hold_only(&mut self, to: impl FnOnce(&mut Only), tx: &mut Tx) {
+        to(&mut self.looks.only);
+        (self.looks.choosing_only, self.held, self.all_held) = (false, None, false);
+        tx.haptic(Haptic::Selection);
+        tx.animated();
+        self.look(tx);
     }
 
     pub fn open_names(&mut self, tx: &mut Tx) {
@@ -121,10 +156,16 @@ impl State {
     fn looking_at(&self) -> Option<Look> {
         match self.nav.top() {
             Page::Names => Some(Look::Names),
+            Page::Worth => self.only_held(),
+            Page::Tabs if self.tab == Tab::Accounts && !self.on_money => self.only_held(),
             Page::Category => Some(Look::Stores(self.looking.clone())),
             Page::Tabs if self.tab == Tab::Plan && !self.on_bills => self.looks.who.clone().map(Look::Theirs),
             _ => None,
         }
+    }
+
+    fn only_held(&self) -> Option<Look> {
+        (self.looks.only != Only::default()).then(|| Look::Held(self.looks.only.clone()))
     }
 
     pub(crate) fn next_look(&self, now: f64) -> Option<Look> {
@@ -184,6 +225,26 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_persons_accounts_are_part_of_everyones() {
+        let (mut s, tx) = (State::demo(), &mut Tx::at(1.0));
+        s.tab = Tab::Accounts;
+        let all = s.holding().unwrap().worth.net;
+        let mut sum = 0;
+        for who in s.accounts.as_ref().unwrap().owners.clone() {
+            s.hold_only(|o| o.person = Some(who.clone()), tx);
+            let a = s.holding().unwrap();
+            assert!(a.accounts.iter().all(|x| x.is.owner == who));
+            assert_eq!(a.time.net.last(), Some(&a.worth.net));
+            sum += a.worth.net;
+        }
+        assert_eq!(sum, all);
+        s.hold_only(|o| *o = Only { person: None, kind: Some("Cash".into()) }, tx);
+        assert!(s.holding().unwrap().groups.len() == 1);
+        s.hold_only(|o| *o = Only::default(), tx);
+        assert_eq!(s.holding().unwrap().worth.net, all);
+    }
 
     #[test]
     fn a_persons_months_are_part_of_everyones() {

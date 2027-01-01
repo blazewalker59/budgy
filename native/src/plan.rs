@@ -87,7 +87,7 @@ impl Edit {
         (bill(self).is_some() && bill(self) == bill(other)) || (category(self).is_some() && category(self) == category(other))
     }
 
-    fn words(&self) -> String {
+    fn words(&self, today: &str) -> String {
         match self {
             Edit::Target { category, to: Some(x), .. } => format!("{category} is {} a month", dollars(*x, x % 100 != 0)),
             Edit::Target { category, .. } => format!("{category} has no Target"),
@@ -98,7 +98,7 @@ impl Edit {
             Edit::Rename { from, to } => format!("{from} is now {to}"),
             Edit::Hide { name, hidden } => format!("{name} {}", if *hidden { "hidden" } else { "shown" }),
             Edit::Drop { name, .. } => format!("{name} deleted"),
-            Edit::Bill { to: Some(b), was: Some(w) } if b.active != w.active => format!("{} {}", b.name, if b.active { "resumed" } else { "paused" }),
+            Edit::Bill { to: Some(b), was: Some(w) } if b.active != w.active => format!("{} {}", b.name, match (b.active, b.cadence == Cadence::Once && b.anchor.as_str() < today) { (true, true) => "isn't done", (false, true) => "is done", (true, _) => "resumed", _ => "paused" }),
             Edit::Bill { to: Some(b), was } => format!("{} {}", b.name, if was.is_some() { "saved" } else { "added" }),
             Edit::Pay { to: Some(p), was } => format!("{}'s pay {}", p.name, if was.is_some() { "saved" } else { "added" }),
             Edit::Bill { was: Some(b), .. } => format!("{} deleted", b.name),
@@ -165,15 +165,17 @@ impl Edit {
                     return crate::bills::regroup(plan, &id);
                 };
                 let status = if b.active { Status::Later } else { Status::Paused };
+                // A one-off its day has gone by has nothing more due.
+                let next = (b.active && (b.cadence != Cadence::Once || b.anchor >= plan.today)).then(|| b.anchor.clone());
                 match at {
                     Some(i) => {
                         let line = &mut plan.bills[i];
                         if line.plan.active != b.active || line.plan.anchor != b.anchor {
-                            (line.status, line.next) = (status, b.active.then(|| b.anchor.clone()));
+                            (line.status, line.next) = (status, next);
                         }
                         line.plan = b.clone();
                     }
-                    None => plan.bills.push(BillLine { next: b.active.then(|| b.anchor.clone()), plan: b.clone(), status, more: 0, monthly: 0, in_target: b.cadence == Cadence::Monthly, when: String::new(), unpaid: None, paid: vec![] }),
+                    None => plan.bills.push(BillLine { next, plan: b.clone(), status, more: 0, monthly: 0, in_target: b.cadence == Cadence::Monthly, when: String::new(), unpaid: None, paid: vec![] }),
                 }
                 crate::bills::regroup(plan, &id);
             }
@@ -275,6 +277,14 @@ pub enum Form {
     Disconnect { id: String },
     Feed { account: String },
     Add(Box<crate::banks::AddForm>),
+    /// A file for an Account, and what it would bring.
+    File(Box<crate::updates::FileForm>),
+    Shortcut(Box<crate::updates::ShortcutForm>),
+    /// A Shortcut to stop.
+    Unshortcut { id: String },
+    /// A new token for an Agent, or one to stop.
+    Agent(Box<crate::setup::AgentForm>),
+    Unagent { id: String },
     /// Whether to delete an Account, which can't be undone.
     Sure { account: String },
     /// Nor can removing what came with the first import.
@@ -290,6 +300,7 @@ impl Form {
             Form::Bill(b) => Some((&mut b.now.anchor, &mut b.month)),
             Form::Pay(p) => Some((&mut p.now.anchor, &mut p.month)),
             Form::Balance(b) => Some((&mut b.date, &mut b.month)),
+            Form::File(x) => Some((&mut x.date, &mut x.month)),
             Form::Start { date, month } => Some((date, month)),
             _ => None,
         }
@@ -324,7 +335,7 @@ impl State {
     /// Makes a change: on screen now, on its way to the server, and undoable.
     pub fn edit(&mut self, edit: Edit, tx: &mut Tx) {
         let before = (!self.is_live()).then(|| Box::new(Before { plan: self.plan.clone(), accounts: self.accounts.clone(), views: self.views.clone() }));
-        let words = edit.words();
+        let words = edit.words(&self.today);
         self.form = None;
         tx.blur();
         self.change_plan(&edit, tx);
@@ -449,7 +460,7 @@ impl State {
             form @ (Form::Balance(_) | Form::Account(_) | Form::Money(_) | Form::Start { .. } | Form::Label { .. } | Form::Sure { .. } | Form::Starting { .. }) => Edit::Held(self.held_edit(form)?),
             Form::House(h) => self.house_edit(h)?,
             Form::Lens(l) => self.lens_edit(l)?,
-            Form::Connect { .. } | Form::Disconnect { .. } | Form::Feed { .. } | Form::Add(_) | Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } | Form::Name { .. } => return None,
+            Form::Connect { .. } | Form::Disconnect { .. } | Form::Feed { .. } | Form::File(_) | Form::Shortcut(_) | Form::Unshortcut { .. } | Form::Agent(_) | Form::Unagent { .. } | Form::Add(_) | Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } | Form::Name { .. } => return None,
             Form::Target { category, amount, from } => {
                 let to = if amount.text.trim().is_empty() { None } else { Some(parse_dollars(&amount.text)?) };
                 let was = self.plan_category(category)?.targets.iter().find(|t| t.starts_month == *from).map(|t| t.amount);

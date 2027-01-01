@@ -77,7 +77,7 @@ fn strands(a: &Accounts, s: &State) -> Vec<Strand> {
 
 pub fn view(s: &State, f: Frame) -> El {
     let t = f.t;
-    let Some(a) = &s.accounts else { return page("worth-page", "Net worth".into(), None, row(), col(), f) };
+    let Some(a) = s.holding().or(s.accounts.as_ref()) else { return page("worth-page", "Net worth".into(), None, row(), col(), f) };
     let all = strands(a, s);
     let kind = s.kind.as_ref().and_then(|k| a.groups.iter().find(|g| g.title == *k));
     let whole = all.iter().map(|x| x.now).sum::<i64>();
@@ -233,8 +233,8 @@ fn twin(x: &Twin, s: &State, f: Frame) -> El {
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()
-                .child(tool(format!("merge-{}", x.key), "Keep one", None, f).on_press(move |s: &mut State, tx: &mut Tx| s.settle_twin(&one, true, tx)))
-                .child(tool(format!("both-{}", x.key), "Keep both", None, f).on_press(move |s: &mut State, tx: &mut Tx| s.settle_twin(&both, false, tx))),
+                .child(tool(format!("merge-{}", x.key), "Keep one", None, f).label(format!("Keep one {}", x.stays.store)).on_press(move |s: &mut State, tx: &mut Tx| s.settle_twin(&one, true, tx)))
+                .child(tool(format!("both-{}", x.key), "Keep both", None, f).label(format!("Keep both {}", x.stays.store)).on_press(move |s: &mut State, tx: &mut Tx| s.settle_twin(&both, false, tx))),
         )
 }
 

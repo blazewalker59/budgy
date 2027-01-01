@@ -17,11 +17,13 @@ pub mod parts;
 pub mod plan;
 pub mod rules;
 pub mod search;
+pub mod setup;
 pub mod sheet;
 pub mod spending;
 pub mod stage;
 pub mod theme;
 pub mod tiles;
+pub mod updates;
 mod worth;
 
 use rune::{BackdropBlur, Color, Cx, Drag, El, KeyboardDismissMode, Phase, ScrollSpec, Transition, Tx, col, el, icon, row, text};
@@ -94,8 +96,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let safe = if rune::is_headless() && std::env::var("BUDGY_SAFE").is_ok() { [59.0, 0.0, 34.0, 0.0] } else { cx.safe_area() };
     let [top, _, bottom, _] = safe.map(|v| v / zoom);
     let (width, height) = cx.window_size();
-    let f = Frame { t: theme(cx.system_dark()), width, height, top, bottom, keyboard: cx.keyboard_inset() / zoom, still: cx.is_reduced_motion(), solid: cx.system_reduced_transparency() };
+    let f = Frame { t: theme(crate::setup::is_dark(cx.system_dark())), width, height, top, bottom, keyboard: cx.keyboard_inset() / zoom, still: cx.is_reduced_motion(), solid: cx.system_reduced_transparency() };
     stage::set_still(f.still);
+    crate::setup::tell_system();
     if let Some(door) = door::view(s, f) {
         return col().key("root").w_full().h_full().fill(f.t.background).child(door);
     }
@@ -114,8 +117,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 (Page::Pay, _) => ("pay", plan::pay(s, f)),
                 (Page::Worth, _) => ("worth", worth::view(s, f)),
                 (Page::Twins, _) => ("twins", worth::twins(s, f)),
+                (Page::Updates, _) => ("updates", updates::view(s, f)),
                 (Page::Names, _) => ("names", worth::names(s, f)),
                 (Page::Banks, _) => ("banks", banks::view(s, f)),
+                (Page::Setup, _) => ("setup", setup::view(s, f)),
+                (Page::Tidy, _) => ("tidy", setup::tidy(s, f)),
+                (Page::Firsts, _) => ("firsts", setup::firsts(s, f)),
+                (Page::Agents, _) => ("agents", setup::agents(s, f)),
                 (Page::House, _) => ("house", house::view(s, f)),
                 (Page::Account, _) => ("account", accounts::one(s, f)),
                 (Page::Tabs, Tab::Accounts) => ("tabs", accounts::view(s, f)),

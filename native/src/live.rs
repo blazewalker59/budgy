@@ -105,6 +105,8 @@ pub struct Live {
     pub homeless: bool,
     /// An invitation can be taken here.
     pub joins: bool,
+    /// Or a Household started.
+    pub starts: bool,
     /// The last try got nothing from Budgy.
     pub offline: bool,
     /// It was Budgy's doing, not the connection's: the code to send.
@@ -343,7 +345,7 @@ fn read_all(c: &Client, month: Option<&str>) -> Result<Budget, Error> {
         }
     }
     match c.me() {
-        Ok(me) if me.household.is_none() => return Err(Error::NoHousehold(me.joins)),
+        Ok(me) if me.household.is_none() => return Err(Error::NoHousehold(Box::new(api::Homeless { name: me.name, joins: me.joins, starts: me.starts }))),
         Ok(me) => b.me = Some(me),
         Err(e @ Error::Trouble(_)) => b.missing.push((Part::Me, Part::Me.code(&e))),
         Err(e) => return Err(e),
@@ -565,6 +567,8 @@ impl State {
         }
         self.look_at_house(tx);
         self.look_at_banks(tx);
+        self.look_at_updates(tx);
+        self.look_at_own(tx);
         if self.live.reading {
             return;
         }
@@ -649,6 +653,7 @@ impl State {
                             crate::looks::Look::Stores(_) => Part::Categories,
                             crate::looks::Look::Names => Part::Rules,
                             crate::looks::Look::Theirs(_) => Part::Plan,
+                            crate::looks::Look::Held(_) => Part::Accounts,
                         };
                         self.looks.trouble = Some((look, part.code(&e), tx.clock() + AGAIN));
                     }
@@ -738,18 +743,22 @@ impl State {
     pub(crate) fn failed(&mut self, e: Error, tx: &mut Tx) {
         match e {
             Error::SignedOut(why) => self.ended(why),
-            Error::NoHousehold(joins) => {
+            Error::NoHousehold(x) => {
                 if !self.live.homeless {
                     self.out_of_house();
                 }
-                (self.live.homeless, self.live.joins) = (true, joins);
+                (self.live.homeless, self.live.joins, self.live.starts) = (true, x.joins, x.starts);
+                self.begin_start(&x.name);
                 self.live.next = tx.clock() + CHECK;
             }
             e => {
                 self.live.offline = true;
                 self.live.trouble = if let Error::Trouble(code) = e { Some(code) } else { None };
                 self.live.fails += 1;
-                self.live.next = tx.clock() + (CHECK * f64::from(1 << self.live.fails.min(4)) / 2.0).min(LONGEST);
+                // With no connection nothing leaves the phone, so it keeps looking, and is back soon after that is. Budgy
+                // in trouble is given longer each time.
+                let wait = if self.live.trouble.is_none() { CHECK } else { (CHECK * f64::from(1 << self.live.fails.min(4)) / 2.0).min(LONGEST) };
+                self.live.next = tx.clock() + wait;
             }
         }
     }

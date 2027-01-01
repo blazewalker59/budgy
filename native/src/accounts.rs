@@ -492,6 +492,14 @@ impl State {
         self.back(tx);
         self.show_only(crate::lens::Lens::account(name), tx);
     }
+
+    /// Its purchases that are in no Category yet.
+    pub fn show_new(&mut self, name: &str, tx: &mut Tx) {
+        self.back(tx);
+        let mut lens = crate::lens::Lens::account(name);
+        lens.toggle(crate::lens::Filter::Flag(crate::lens::Flag::Uncategorized));
+        self.show_only(lens, tx);
+    }
 }
 
 #[cfg(test)]

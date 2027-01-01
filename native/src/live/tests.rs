@@ -2,6 +2,7 @@ use crate::demo::UNSORTED;
 use super::*;
 use crate::model::Purchase;
 use crate::state::State;
+use serde_json::json;
 
 /// Signed in, with the demo's budget as the Household's.
 fn signed_in() -> (State, Budget) {
@@ -161,6 +162,146 @@ fn an_answer_to_an_earlier_sheet_is_nobodys() {
     assert_eq!(s.live.auth, Auth::Out(None));
 }
 
+/// Everything asked is answered, then a check later, until both are quiet.
+fn settled(phones: &mut [State; 2], clients: &[Client; 2], now: &mut f64) {
+    let (mut quiet, mut lost) = (0, 0);
+    while quiet < 6 {
+        *now += CHECK + 1.0;
+        quiet += 1;
+        for (s, c) in phones.iter_mut().zip(clients) {
+            s.poll(&mut Tx::at(*now));
+            while !s.live.asked.is_empty() {
+                let (job, epoch) = (s.live.asked.remove(0), s.live.epoch);
+                s.hear(job.run(c, epoch), &mut Tx::at(*now));
+            }
+            // The local server falls over now and then, and comes back: nothing may be lost for it.
+            if s.live.offline {
+                lost += 1;
+                assert!(lost < 60, "the server is gone");
+                (quiet, *now) = (0, now.max(s.live.next));
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        }
+    }
+}
+
+/// From signing in with nothing to a working Household, and a second person into it: on a throwaway database where
+/// neither is in one.
+#[test]
+#[ignore = "needs a local server"]
+fn someone_new_starts_a_household_and_another_joins() {
+    use crate::house::Ask;
+    use crate::setup::Own;
+    use crate::updates::{Sent, UpdateAsk};
+    let get = |k: &str| std::env::var(k).unwrap();
+    let url = get("BUDGY_TEST_URL");
+    let clients = [Client::new(&url, &get("BUDGY_TEST_A")), Client::new(&url, &get("BUDGY_TEST_B"))];
+    let mut now = 0.0;
+    let mut phones = clients.clone().map(|c| {
+        let mut s = State::empty();
+        s.open(c, 1, store::Copy::default(), &mut Tx::at(0.0));
+        s
+    });
+    settled(&mut phones, &clients, &mut now);
+    assert!(phones.iter().all(|s| s.live.homeless && s.live.joins && s.months.is_empty()));
+    assert!(phones[0].may_start().is_some(), "the first person may start one");
+
+    // Started, it opens at once, empty, with its steps.
+    phones[0].starting.as_mut().unwrap().name = rune::TextEdit::new("Maple Street");
+    phones[0].start_household(&mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    let s = &phones[0];
+    assert!(!s.live.homeless && !s.months.is_empty() && s.live.missing.is_empty() && !s.live.offline, "{:?} {:?}", s.asking.why, s.live.missing);
+    assert!(s.purchases.items.is_empty() && !s.choices.is_empty());
+    let done = |s: &State, id: &str| s.setup.as_ref().unwrap().steps.iter().any(|x| x.id == id && x.done);
+    assert!(s.to_set_up().is_some() && !done(s, "connect") && !done(s, "pay"));
+    if let Ok(dir) = std::env::var("BUDGY_KEEP") {
+        let put = |name: &str, x: serde_json::Value| std::fs::write(format!("{dir}/{name}.json"), x.to_string()).unwrap();
+        put("overview", json!(s.months.iter().filter_map(|m| s.views.get(m)).collect::<Vec<_>>()));
+        put("purchases", json!(s.purchases));
+        put("sort", json!({ "categories": s.choices, "today": s.today, "stores": [] }));
+        put("rules", json!(s.rules));
+        put("plan", json!(s.plan));
+        put("accounts", json!(s.accounts));
+        put("updates", json!({ "url": "https://budgy.example/api/updates/upload", "accounts": [] }));
+    }
+
+    // A card, its history from a file, and everything in it given a Category.
+    let today = phones[0].today.clone();
+    let day = |ago: i64| crate::model::day_of(crate::model::serial(&today).unwrap() - ago);
+    let card = Held::Account { name: "Sam's Card".into(), to: Some(crate::model::Fields { owner: "Joint".into(), kind: crate::model::Kind::Credit, ..crate::model::Fields::new() }), was: None, balance: None };
+    phones[0].edit(Edit::Held(card), &mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    let rows: String = (1..70).map(|i| format!("{},Corner Pantry {},{}.50\n", day(i * 2), i % 3, 10 + i)).collect();
+    let sent = Sent { account: "Sam's Card".into(), text: format!("Date,Description,Amount\n{rows}").into(), format: Some("spending-positive".into()), known: None, starting: false };
+    phones[0].ask_house(Ask::Updates(UpdateAsk::Save { sent, purchases: true, balances: false, replace: false }), &mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    assert!(phones[0].purchases.items.len() == 69, "{} {:?}", phones[0].purchases.items.len(), phones[0].asking.why);
+    while !phones[0].to_categorize.is_empty() {
+        now += 1.0;
+        phones[0].categorize_top("Groceries", &mut Tx::at(now));
+        if phones[0].filed.as_ref().is_some_and(|f| !f.always) {
+            phones[0].always(&mut Tx::at(now));
+        }
+        settled(&mut phones, &clients, &mut now);
+    }
+
+    // Pay, a bill, the first Targets, and the steps that are only said to be done.
+    phones[0].edit(Edit::Pay { to: Some(crate::model::PaySchedule { id: "ps_firstpay".into(), name: "Sam".into(), amount: 250_000, cadence: crate::model::PayCadence::Biweekly, anchor: day(3), second_day: None }), was: None }, &mut Tx::at(now));
+    let bill = crate::model::Bill { id: "pe_firstbill".into(), name: "Car insurance".into(), amount: 60_000, ..crate::model::Bill::new(&today) };
+    phones[0].edit(Edit::Bill { to: Some(bill), was: None }, &mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    phones[0].open_firsts(&mut Tx::at(now));
+    assert!(phones[0].firsts[0].category == "Groceries" && phones[0].firsts[0].typical > 0);
+    phones[0].save_firsts(&mut Tx::at(now));
+    phones[0].ask_house(Ask::Own(Own::Mark { step: "categories".into(), mark: Some("done") }), &mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    assert!(phones[0].plan_category("Groceries").unwrap().target.is_some_and(|t| t % 1000 == 0));
+
+    // The second person, by the link.
+    phones[0].open_house(&mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    phones[0].form = Some(crate::plan::Form::Invite { email: rune::TextEdit::new(""), link: None });
+    phones[0].ask_house(Ask::Invite { email: get("BUDGY_TEST_EMAIL_B") }, &mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    let Some(crate::plan::Form::Invite { link: Some(link), .. }) = &phones[0].form else { panic!("{:?}", phones[0].asking.why) };
+    let link = link.clone();
+    phones[1].open_link(&link, &mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    let (token, name) = phones[1].asking.invited.clone().unwrap();
+    assert!(name == "Maple Street" && phones[1].may_start().is_none());
+    phones[1].ask_house(Ask::Join { token }, &mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    assert!(!phones[1].live.homeless && phones[1].purchases == phones[0].purchases && phones[1].this_month() == phones[0].this_month());
+
+    // And it's all done on both.
+    for s in &mut phones {
+        while s.nav.can_pop() {
+            s.back(&mut Tx::at(now));
+        }
+        s.open_setup(&mut Tx::at(now));
+    }
+    settled(&mut phones, &clients, &mut now);
+    for s in &phones {
+        let left: Vec<_> = s.setup.as_ref().unwrap().steps.iter().filter(|x| !x.done).map(|x| x.id.clone()).collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    // Each has their own Agents, and nobody else's.
+    phones[0].agent_form();
+    phones[0].ask_house(Ask::Own(Own::Agent { name: "Digest".into(), edits: false }), &mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    phones.iter_mut().for_each(|s| s.open_agents(&mut Tx::at(now)));
+    settled(&mut phones, &clients, &mut now);
+    assert_eq!(phones.each_ref().map(|s| s.agents.as_ref().unwrap().tokens.len()), [1, 0]);
+    let Some(crate::plan::Form::Agent(x)) = &phones[0].form else { panic!() };
+    assert!(x.token.as_ref().is_some_and(|t| t.len() > 20));
+    let id = phones[0].agents.as_ref().unwrap().tokens[0].id.clone();
+    phones[0].ask_house(Ask::Own(Own::Stop { id }), &mut Tx::at(now));
+    settled(&mut phones, &clients, &mut now);
+    assert!(phones[0].agents.as_ref().unwrap().tokens.is_empty());
+}
+
 /// Two Members' phones on the real server, on a throwaway database: BUDGY_TEST_URL and their tokens.
 #[test]
 #[ignore = "needs a local server"]
@@ -169,28 +310,7 @@ fn two_phones_keep_one_budget() {
     let url = get("BUDGY_TEST_URL");
     let clients = [Client::new(&url, &get("BUDGY_TEST_A")), Client::new(&url, &get("BUDGY_TEST_B"))];
     let mut now = 0.0;
-    // Everything asked is answered, then a check later, until both are quiet.
-    let settle = |phones: &mut [State; 2], now: &mut f64| {
-        let (mut quiet, mut lost) = (0, 0);
-        while quiet < 6 {
-            *now += CHECK + 1.0;
-            quiet += 1;
-            for (s, c) in phones.iter_mut().zip(&clients) {
-                s.poll(&mut Tx::at(*now));
-                while !s.live.asked.is_empty() {
-                    let (job, epoch) = (s.live.asked.remove(0), s.live.epoch);
-                    s.hear(job.run(c, epoch), &mut Tx::at(*now));
-                }
-                // The local server falls over now and then, and comes back: nothing may be lost for it.
-                if s.live.offline {
-                    lost += 1;
-                    assert!(lost < 60, "the server is gone");
-                    (quiet, *now) = (0, now.max(s.live.next));
-                    std::thread::sleep(std::time::Duration::from_secs(1));
-                }
-            }
-        }
-    };
+    let settle = |phones: &mut [State; 2], now: &mut f64| settled(phones, &clients, now);
     let mut phones = clients.clone().map(|c| {
         let mut s = State::empty();
         s.open(c, 1, store::Copy::default(), &mut Tx::at(0.0));

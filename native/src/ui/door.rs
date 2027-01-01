@@ -57,9 +57,18 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
                 .pb(if f.keyboard > f.bottom { f.keyboard + 12.0 } else { f.bottom.max(20.0) + 12.0 })
                 .justify_center()
                 .gap(16.0)
-                .child(text("You're not in a Household yet").role("heading").font(TITLE).color(t.ink).wrap())
-                .child(words(if s.live.joins { "Ask someone in yours to invite you." } else { "Open your invitation, or set one up at budgy.bid. It shows here by itself." }.into()))
-                .children(s.live.joins.then(|| super::house::join(s, f)))
+                .child(text(if s.may_start().is_some() { "Start your budget" } else { "You're not in a Household yet" }).role("heading").font(TITLE).color(t.ink).wrap())
+                .child(words(if s.may_start().is_some() { "Your Household is who shares it. You can invite someone once it's started." } else if s.live.joins { "Ask someone in yours to invite you." } else { "Open your invitation, or set one up at budgy.bid. It shows here by itself." }.into()))
+                .children(s.may_start().map(|_| super::setup::start(s, f)))
+                .children((s.live.joins && s.may_start().is_none()).then(|| super::house::join(s, f)))
+                .children((s.live.starts && s.may_start().is_none() && s.asking.busy.is_none() && f.keyboard <= f.bottom).then(|| {
+                    wide("start-instead", "Start one instead", false, None, f).on_press(|s: &mut State| {
+                        (s.asking.link, s.asking.invited, s.asking.why) = (rune::TextEdit::new(""), None, None);
+                        if let Some(x) = &mut s.starting {
+                            x.invited = false;
+                        }
+                    })
+                }))
                 // Typing, what's typed has the room.
                 .children((f.keyboard <= f.bottom).then(|| wide("sign-out", "Sign out", false, None, f).mt(8.0).on_press(|s: &mut State| s.sign_out()))),
         ),

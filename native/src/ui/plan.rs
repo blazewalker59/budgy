@@ -88,7 +88,9 @@ fn budget(p: &Plan, s: &State, f: Frame) -> El {
         None => take_home(p, &span.budget, &span.spends, f),
     };
     let mut c = col().key("the-budget").child(top);
-    let busy = |c: &&PlanCategory| !c.hidden && (c.target.is_some() || c.typical.iter().any(|x| *x != 0));
+    // A new Household's Plan: every one is there to give a Target.
+    let new = !p.categories.iter().any(|c| c.target.is_some() || c.typical.iter().any(|x| *x != 0));
+    let busy = |c: &&PlanCategory| !c.hidden && (new || c.target.is_some() || c.typical.iter().any(|x| *x != 0));
     for housing in [false, true] {
         let list: Vec<&PlanCategory> = p.categories.iter().filter(busy).filter(|c| c.housing == housing).collect();
         if list.is_empty() {
@@ -256,11 +258,11 @@ fn table(names: &[&'static str], all: Vec<(String, Vec<(String, Color)>)>, every
             for ((x, ink), name) in cells.into_iter().zip(names).filter(|(c, _)| !c.0.is_empty()) {
                 under = under.child(text(format!("{name} {x}")).font(SMALL).color(ink));
             }
-            return r.child(col().w_full().py(5.0).child(text(month).font(SMALL_BOLD).color(t.ink)).child(under));
+            return r.child(col().w_full().py(5.0).a11y_hidden().child(text(month).font(SMALL_BOLD).color(t.ink)).child(under));
         }
-        r = r.child(text(month).font(SMALL).color(t.ink).truncate().w(0.0).grow(1.0).min_w(0.0));
+        r = r.child(text(month).font(SMALL).color(t.ink).a11y_hidden().truncate().w(0.0).grow(1.0).min_w(0.0));
         for (x, ink) in cells {
-            r = r.child(row().w(wide).justify_end().child(text(x).font(SMALL_BOLD).color(ink)));
+            r = r.child(row().w(wide).justify_end().a11y_hidden().child(text(x).font(SMALL_BOLD).color(ink)));
         }
         r
     });
@@ -325,11 +327,12 @@ fn picked_line(month: String, amount: String, ink: Color, f: Frame) -> El {
     row()
         .key("picked")
         .role("status")
+        .label(format!("{month} {amount}"))
         .w_full()
         .gap(12.0)
         .justify_between()
-        .child(text(month).font(BODY).color(f.t.muted).shrink().min_w(0.0).truncate())
-        .child(text(amount).font(BODY_BOLD).color(ink))
+        .child(text(month).font(BODY).color(f.t.muted).a11y_hidden().shrink().min_w(0.0).truncate())
+        .child(text(amount).font(BODY_BOLD).color(ink).a11y_hidden())
 }
 
 /// A page's figure, what it is, and what changes it, on one line.
@@ -455,12 +458,13 @@ fn bills(p: &Plan, s: &State, f: Frame) -> El {
     if p.bills.is_empty() {
         c = c.child(text("Add a bill and it's here before it's due.").font(BODY).color(t.muted).wrap());
     } else {
-        let all = p.by_cadence.clone().unwrap_or_else(|| crate::bills::groups(&p.bills));
+        // A server that doesn't know which are over with leaves that to be worked out here.
+        let all = p.by_cadence.clone().filter(|x| x.done.is_some()).unwrap_or_else(|| crate::bills::groups(&p.bills, &p.today));
         let (now, other) = if s.by_date { ("By date", "how often") } else { ("How often", "date") };
         let order = words("bills-order", now, Some(&icons::ORDER), None, t.accent).label(format!("In order of: {now}")).description(format!("Changes to {other}")).on_press(|s: &mut State, tx: &mut Tx| s.turn_bills(tx));
         let sum = headed("bills-monthly", dollars(all.monthly, false), &format!("a month · {} a year", dollars(all.yearly, false)), t.ink, Some(order), f);
         c = c.child(col().w_full().gap(8.0).child(sum).children(ahead(p, s, f)));
-        c = if s.by_date { c.children(by_date(p, s, f)) } else { c.children(all.groups.iter().map(|g| group(g, p, f))) };
+        c = if s.by_date { c.children(by_date(p, s, f)) } else { c.children(all.groups.iter().map(|g| group(g, p, f))).children(done(all.done.as_deref().unwrap_or_default(), p, s, f)) };
     }
     if !p.suggestions.is_empty() {
         let ideas = p.suggestions.iter().map(|x| {
@@ -554,6 +558,26 @@ fn group(g: &BillGroup, p: &Plan, f: Frame) -> El {
     part(g.cadence.group(), Some(text(sum).font(SMALL).color(t.muted)), lines, f).key(format!("bills-{}", g.cadence.group()))
 }
 
+/// One-offs over with: out of the list and its total, and here when they're asked for.
+fn done(all: &[String], p: &Plan, s: &State, f: Frame) -> Option<El> {
+    let t = f.t;
+    let lines: Vec<(&BillLine, String)> = all.iter().filter_map(|id| p.bills.iter().find(|b| b.plan.id == *id)).map(|b| (b, b.said(&p.today))).collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let open = s.looks.done;
+    let button = words("bills-done", format!("{} done", lines.len()), None, Some(if open { &icons::UP } else { &icons::DOWN }), t.muted).expanded(open).on_press(|s: &mut State| s.looks.done = !s.looks.done);
+    let w = dates_w(lines.iter().map(|x| x.1.as_str()));
+    let list = lines.into_iter().filter(|_| open).map(|(b, when)| {
+        let (id, how) = (b.plan.id.clone(), if b.plan.active { "paid" } else { "done" });
+        let said = format!("{}, {}, {when}, {how}", b.plan.name, dollars(b.plan.amount, false));
+        let r = thing(Thing::Bill, b.plan.name.clone()).quiet(true).amount(dollars(b.plan.amount, false), t.muted, f);
+        let r = if f.tight() && w > 100.0 { r.under(format!("{when} · {how}"), t.muted) } else { r.due_in(&when, t.muted, w).under(how, t.muted) };
+        r.build(Some(format!("bill-{id}")), said, f).on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Bill, &id, tx))
+    });
+    Some(col().key("done").w_full().mt(-10.0).child(button).children(open.then(|| rows(list, f))))
+}
+
 /// Every due date in order, under its month.
 fn by_date(p: &Plan, s: &State, f: Frame) -> Vec<El> {
     let t = f.t;
@@ -597,7 +621,7 @@ pub fn bill(s: &State, f: Frame) -> El {
         tool("edit-bill", "Edit", None, f).on_press(move |s: &mut State| s.bill_form(Some(plan.clone())))
     };
     let next = match (&b.next, b.status) {
-        (_, Status::Paused) => ("Paused".to_string(), t.muted),
+        (_, Status::Paused) => (if b.done(&p.today) { "Done" } else { "Paused" }.to_string(), t.muted),
         (Some(d), _) if d.as_str() < p.today.as_str() => match &b.unpaid {
             Some(Unpaid::Late) => (format!("Overdue since {}: no payment found", day(d, &p.today)), t.over),
             Some(Unpaid::Behind { account, last }) => (format!("Due {}. {} has nothing since {}, so it may be paid", day(d, &p.today), s.account(account).map_or(account.as_str(), |a| a.shown()), day(last, &p.today)), t.ink),
@@ -630,7 +654,17 @@ pub fn bill(s: &State, f: Frame) -> El {
         let id = plan.id.clone();
         tool("paid-by", "Yes, that's it", None, f).on_press(move |s: &mut State, tx: &mut Tx| s.paid_by(&id, tx))
     });
-    let mut inside = col().gap(space::PAGE_PARTS).child(top.children(yes));
+    let turn = |key: &'static str, name: &'static str| {
+        let to = Edit::Bill { to: Some(Bill { active: !plan.active, ..plan.clone() }), was: Some(plan.clone()) };
+        (key, name, move |s: &mut State, tx: &mut Tx| s.edit(to.clone(), tx))
+    };
+    // A one-off its day has gone by, with no payment: it's done when someone says so.
+    let finish = (b.over(&p.today) == Some(false)).then(|| {
+        let (key, name, press) = turn("bill-done", "Mark as done");
+        tool(key, name, None, f).on_press(press)
+    });
+    let asks = (yes.is_some() || finish.is_some()).then(|| row().flex_wrap().gap(10.0).pt(6.0).children(yes).children(finish));
+    let mut inside = col().gap(space::PAGE_PARTS).child(top.children(asks));
     inside = inside.child(above(rows([fact("Category", plan.category.clone(), f), fact("Paid to", plan.store.clone().unwrap_or_else(|| "Any Store, by amount".into()), f)], f), f));
     if plan.active && !b.paid.is_empty() {
         let mut list = vec![];
@@ -648,11 +682,20 @@ pub fn bill(s: &State, f: Frame) -> El {
             inside = inside.child(part("Payments", None, list, f));
         }
     }
-    let (pause, drop) = (Edit::Bill { to: Some(Bill { active: !plan.active, ..plan.clone() }), was: Some(plan.clone()) }, Edit::Bill { to: None, was: Some(plan.clone()) });
-    let more = [
-        now("pause-bill", if plan.active { "Pause" } else { "Resume" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(pause.clone(), tx)),
+    let drop = Edit::Bill { to: None, was: Some(plan.clone()) };
+    let pause = match (plan.active, b.over(&p.today).is_some(), b.done(&p.today)) {
+        (true, true, _) => None,
+        (true, ..) => Some("Pause"),
+        (_, _, true) => Some("Not done"),
+        _ => Some("Resume"),
+    }
+    .map(|name| {
+        let (key, name, press) = turn("pause-bill", name);
+        now(key, name, f).on_press(press)
+    });
+    let more = pause.into_iter().chain([
         danger("delete-bill", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)),
-    ];
+    ]);
     page("bill-page", plan.name.clone(), None, edit, inside.child(above(rows(more, f), f)), f)
 }
 

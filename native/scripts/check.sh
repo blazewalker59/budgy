@@ -13,4 +13,5 @@ for f in scripts/*.json; do
   fi
   echo "ok $name"
 done
+python3 scripts/spoken.py
 python3 scripts/texts.py

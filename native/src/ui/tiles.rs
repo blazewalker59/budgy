@@ -56,7 +56,9 @@ fn tile_h(f: Frame) -> f32 {
 
 /// The rest of the Categories, or only the likely ones again.
 pub fn more(key: &'static str, every: bool, f: Frame) -> El {
-    super::parts::words(key, if every { "Fewer" } else { "More" }, None, Some(if every { &icons::UP } else { &icons::DOWN }), f.t.accent)
+    // Aloud, of what: a screen can have more than one.
+    let of = ["stores", "months", "bills", "balances"].into_iter().find(|x| key.ends_with(x)).map_or(if key == "lens-more" { "to choose" } else { "Categories" }, |x| if x == "stores" { "Stores" } else { x });
+    super::parts::words(key, if every { "Fewer" } else { "More" }, None, Some(if every { &icons::UP } else { &icons::DOWN }), f.t.accent).label(format!("{} {of}", if every { "Fewer" } else { "More" }))
 }
 
 /// A raised button: the Category's icon and name. Down and filled once it's the one.

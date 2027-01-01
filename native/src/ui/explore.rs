@@ -240,11 +240,11 @@ fn measured(key: String, name: String, beside: Option<String>, amount: i64, most
         .center_y()
         .children(on.then(|| icon(&icons::CHECK, 17.0).color(t.accent)))
         .child(text(name.clone()).font(BODY_BOLD).color(ink).truncate().shrink().min_w(0.0))
-        .children(beside.clone().map(|b| text(b).font(SMALL).color(t.muted)));
+        .children(beside.clone().map(|b| text(b).font(SMALL).color(t.muted).a11y_hidden()));
     col()
         .key(key)
         .role("button")
-        .label(format!("{name}, {}{}", dollars(amount, false), beside.map_or(String::new(), |b| format!(", {}", b.replace('×', " purchases")))))
+        .label(format!("{name}, {}{}", dollars(amount, false), beside.map_or(String::new(), |b| format!(", {}", if b == "1×" { "1 purchase".into() } else { b.replace('×', " purchases") }))))
         .checked(on)
         .description("Filters to it")
         .focusable(true)

@@ -136,6 +136,22 @@ pub fn keep_flag(name: &str, on: bool) {
     }
 }
 
+/// Light or dark is the phone's, not the person's: it stays when they sign out.
+fn shade_at() -> Option<PathBuf> {
+    Some(dir()?.with_file_name("Budgy-shade"))
+}
+
+pub fn keep_shade(to: u8) {
+    if let Some(at) = shade_at() {
+        let _ = at.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(at, [to]);
+    }
+}
+
+pub fn shade() -> u8 {
+    shade_at().and_then(|p| std::fs::read(p).ok()).and_then(|x| x.first().copied()).unwrap_or(0)
+}
+
 pub fn flag(name: &str) -> bool {
     dir().and_then(|d| std::fs::read(d.join(name)).ok()).is_some_and(|x| x == b"1")
 }

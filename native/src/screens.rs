@@ -60,6 +60,12 @@ pub const ALL: &[(&str, Show)] = &[
     ("new-category", |s, _| s.category_form(None)),
     ("bills", |s, _| (s.tab, s.on_bills) = (Tab::Plan, true)),
     ("bills-by-date", |s, _| (s.tab, s.on_bills, s.by_date, s.looks.months) = (Tab::Plan, true, true, true)),
+    ("bills-done", |s, _| (s.tab, s.on_bills, s.looks.done) = (Tab::Plan, true, true)),
+    ("bill-gone-by", |s, tx| {
+        s.tab = Tab::Plan;
+        let id = s.plan.as_ref().unwrap().bills.iter().find(|b| b.plan.name.starts_with("Chimney")).unwrap().plan.id.clone();
+        s.open_page(Page::Bill, &id, tx)
+    }),
     ("bill", |s, tx| {
         s.tab = Tab::Plan;
         let id = s.plan.as_ref().unwrap().bills[0].plan.id.clone();
@@ -100,6 +106,46 @@ pub const ALL: &[(&str, Show)] = &[
         s.open_kind(&g, tx)
     }),
     ("twins", |s, tx| s.open_page(Page::Twins, "", tx)),
+    ("accounts-only", |s, tx| {
+        s.tab = Tab::Accounts;
+        let who = s.accounts.as_ref().unwrap().owners[1].clone();
+        s.hold_only(|o| o.person = Some(who), tx)
+    }),
+    ("updates", |s, tx| s.open_updates(tx)),
+    ("account-behind", |s, tx| {
+        let name = s.updates.as_ref().unwrap().accounts[0].name.clone();
+        s.open_page(Page::Account, &name, tx)
+    }),
+    ("file", |s, tx| {
+        let name = s.updates.as_ref().unwrap().accounts[1].name.clone();
+        s.choose_file(&name, tx)
+    }),
+    ("file-balances", |s, tx| {
+        let name = s.updates.as_ref().unwrap().accounts[1].name.clone();
+        s.choose_file(&name, tx);
+        s.upload().unwrap().known = TextEdit::new("1250.40");
+        s.know_balance(tx)
+    }),
+    ("file-known", |s, tx| {
+        let name = s.updates.as_ref().unwrap().accounts[1].name.clone();
+        s.choose_file(&name, tx);
+        s.upload().unwrap().pick = crate::updates::FilePick::Known
+    }),
+    ("file-done", |s, tx| {
+        let name = s.updates.as_ref().unwrap().accounts[1].name.clone();
+        s.choose_file(&name, tx);
+        s.save_file(tx)
+    }),
+    ("shortcut", |s, _| {
+        let name = s.updates.as_ref().unwrap().accounts[0].name.clone();
+        s.shortcut_form(&name)
+    }),
+    ("shortcut-steps", |s, tx| {
+        let name = s.updates.as_ref().unwrap().accounts[0].name.clone();
+        s.shortcut_form(&name);
+        let ask = crate::updates::UpdateAsk::Token { account: name, format: "apple-card".into() };
+        s.ask_house(crate::house::Ask::Updates(ask), tx)
+    }),
     ("banks", |s, tx| s.open_banks(tx)),
     ("banks-add", |s, tx| {
         s.open_banks(tx);
@@ -109,6 +155,23 @@ pub const ALL: &[(&str, Show)] = &[
     ("house-form", |s, tx| {
         s.open_house(tx);
         s.house_form(tx)
+    }),
+    ("setup-card", |s, _| s.setup.as_mut().unwrap().dismissed = false),
+    ("setup", |s, tx| {
+        s.setup.as_mut().unwrap().dismissed = false;
+        s.open_setup(tx)
+    }),
+    ("setup-categories", |s, tx| s.open_page(Page::Tidy, "", tx)),
+    ("first-targets", |s, tx| s.open_firsts(tx)),
+    ("agents", |s, tx| s.open_agents(tx)),
+    ("agent", |s, tx| {
+        s.open_agents(tx);
+        s.agent_form()
+    }),
+    ("agent-token", |s, tx| {
+        s.open_agents(tx);
+        s.agent_form();
+        s.ask_house(crate::house::Ask::Own(crate::setup::Own::Agent { name: "Daily digest".into(), edits: false }), tx)
     }),
     ("invite", |s, tx| {
         s.open_house(tx);
@@ -134,7 +197,11 @@ pub fn play(s: &mut State, tx: &mut Tx) -> bool {
 /// The demo's own data, or with BUDGY_AWKWARD the same with long names and large amounts. BUDGY_DEMO is a folder with the
 /// same for another day.
 pub fn data(name: &str, json: &str) -> String {
-    let other = std::env::var("BUDGY_DEMO").ok().filter(|_| rune::is_headless()).map(|d| std::fs::read_to_string(format!("{d}/{name}.json")).expect("the demo for that day"));
+    let other = std::env::var("BUDGY_DEMO").ok().filter(|_| rune::is_headless()).and_then(|d| {
+        assert!(std::path::Path::new(&d).is_dir(), "no demo in {d}");
+        // What no day changes is only in the demo itself.
+        std::fs::read_to_string(format!("{d}/{name}.json")).ok()
+    });
     let json = other.as_deref().unwrap_or(json);
     if !rune::is_headless() || std::env::var("BUDGY_AWKWARD").is_err() {
         return json.into();
@@ -151,7 +218,7 @@ pub fn data(name: &str, json: &str) -> String {
 }
 
 /// What's a name of the Household's own, wherever it's written.
-const NAMES: [&str; 11] = ["name", "store", "category", "account", "usual", "move", "rule", "suggest", "institution", "means", "note"];
+const NAMES: [&str; 12] = ["name", "store", "category", "account", "usual", "move", "rule", "suggest", "institution", "means", "note", "what"];
 
 fn stretch(x: &mut Value, key: &str) {
     match x {

@@ -58,15 +58,17 @@ pub fn view(s: &State, o: &Overview, f: Frame) -> El {
 
 /// The line over a chart: what matters in it, strong, then the rest.
 fn read(strong: String, ink: Color, rest: String, f: Frame) -> El {
+    let said = format!("{strong} {rest}");
     row()
         .key("read")
         .role("status")
+        .label(said.trim().to_string())
         .w_full()
         .min_h(READ)
         .gap(7.0)
         .center_y()
-        .child(text(strong).font(SMALL_BOLD).color(ink))
-        .child(text(rest).font(SMALL).color(f.t.muted).truncate().w(0.0).grow(1.0).min_w(0.0))
+        .child(text(strong).font(SMALL_BOLD).color(ink).a11y_hidden())
+        .child(text(rest).font(SMALL).color(f.t.muted).a11y_hidden().truncate().w(0.0).grow(1.0).min_w(0.0))
 }
 
 fn date(o: &Overview, i: usize) -> String {

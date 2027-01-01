@@ -100,6 +100,9 @@ pub struct Against<'a> {
 /// Months as a row of small marks, those past the Target in its colour.
 fn spark(all: &[i64], strong: usize, target: Option<i64>, t: &super::theme::Theme) -> El {
     let all = &all[all.len().saturating_sub(12)..];
+    if all.iter().all(|v| *v == 0) {
+        return el().h(18.0);
+    }
     let most = all.iter().copied().chain(target).max().unwrap_or(0).max(1) as f32;
     let bars = all.iter().enumerate().map(|(i, v)| {
         let ink = if target.is_some_and(|x| *v > x) { t.over } else { t.accent };
@@ -196,11 +199,12 @@ pub fn words(key: impl Into<String>, name: impl Into<String>, before: Option<&'s
         .label(name.clone())
         .focusable(true)
         .min_h(TOUCH)
+        .min_w(TOUCH)
         .gap(6.0)
         .center_y()
         .press_scale(motion::PRESS_WORDS)
         .children(before.map(|g| icon(g, 17.0).color(ink)))
-        .child(text(name).font(WORDS).color(ink).wrap().shrink().min_w(0.0))
+        .child(text(name).font(WORDS).color(ink).a11y_hidden().wrap().shrink().min_w(0.0))
         .children(after.map(|g| icon(g, 15.0).color(ink)))
 }
 
@@ -489,6 +493,9 @@ impl Row {
             };
             col().gap(1.0).child(name).children(under.map(|u| u.wrap()))
         };
+        // What the row says whole isn't said again in pieces.
+        let names = if self.still { names.a11y_hidden() } else { names };
+        let end = if self.still { self.end.map(|e| e.a11y_hidden()) } else { self.end };
         let mut r = row();
         if let Some(key) = key {
             r = r.key(key);
@@ -497,9 +504,9 @@ impl Row {
         r = if self.still { r.role("group") } else { r.role("button").focusable(true).press_scale(motion::PRESS_ROW) };
         // Large text: what's at the end goes under the name, so neither is cut short.
         if stacks {
-            return r.children(self.lead).child(names.children(self.end).w(0.0).grow(1.0).min_w(0.0));
+            return r.children(self.lead).child(names.children(end).w(0.0).grow(1.0).min_w(0.0));
         }
-        r.children(self.lead).child(names.w(0.0).grow(1.0).min_w(0.0)).children(self.end)
+        r.children(self.lead).child(names.w(0.0).grow(1.0).min_w(0.0)).children(end)
     }
 }
 

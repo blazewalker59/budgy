@@ -9,7 +9,8 @@ APP = "./target/debug/budgy-phone"
 SIZES = ["375x667", "402x874", "440x956"]
 TEXTS = ["1", "1.35", "1.9"]
 # The demo is on Dec 18, mid-month. These are it on a year's first and last day, a month's last and a leap day.
-MENU = re.compile(r"/(months-menu|orders)(/|$)")
+MENU = re.compile(r"/(months-menu|orders|only|whose)(/|$)")
+NEW = ["overview", "setup-card", "spending", "budget", "bills", "bills-by-date", "accounts", "money-in", "pay", "worth", "updates", "first-targets", "filter", "search"]
 DAYS = sorted(os.listdir("scripts/days"))
 
 
@@ -116,6 +117,11 @@ if __name__ == "__main__":
     jobs = [(s, z, t, a, None) for s in some for z in SIZES for t in TEXTS for a in (False, True)]
     # Dates are at their tightest on the two smaller phones, before large text moves them under the names.
     jobs += [(s, z, t, False, d) for s in some for z in SIZES[:2] for t in TEXTS[:2] for d in DAYS]
+    # A Household just started has nothing in it.
+    jobs += [(s, z, t, False, "../new") for s in some if s in NEW for z in SIZES for t in TEXTS]
+    # GitHub's Mac is slow: there, where it's tightest. All of it runs here before each build.
+    if os.environ.get("CI"):
+        jobs = [j for j in jobs if j[1] == SIZES[0] and j[4] in (None, "2027-01-01", "../new")]
     with pool.ThreadPoolExecutor(os.cpu_count()) as p:
         bad = [x for found in p.map(check, jobs) for x in found]
     print("\n".join(bad))

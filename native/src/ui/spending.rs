@@ -83,7 +83,9 @@ pub fn view(s: &State, f: Frame) -> El {
     }
     let t = f.t;
     let said = Said::by(s);
-    let list = if s.lines.is_empty() {
+    let list = if s.purchases.items.is_empty() {
+        col().w_full().pt(80.0).center().gap(4.0).child(text("No purchases yet").font(BODY).color(t.muted)).child(super::parts::action("first-purchases", "Connect a bank or add a file", f).on_press(|s: &mut State| (s.tab, s.on_money) = (crate::state::Tab::Accounts, false)))
+    } else if s.lines.is_empty() {
         col().w_full().pt(80.0).center().child(text("Nothing found").font(BODY).color(t.muted))
     } else {
         let count = s.lines.len();
@@ -128,10 +130,12 @@ pub fn view(s: &State, f: Frame) -> El {
         .center_y()
         .fill(t.background)
         .child(tools(s, f))
+        .paint_order(1)
         .live_offset(&stage::tuck());
     // The clock and the battery keep their own ground, and the tools go up behind it.
-    let cap = el().key("cap").absolute(0.0, 0.0).w_full().h(f.top).fill(t.background).inert();
-    col().key("spending").w_full().h_full().child(feed).child(tools).child(cap).children(orders(s, f))
+    let cap = el().key("cap").absolute(0.0, 0.0).w_full().h(f.top).fill(t.background).paint_order(2).inert();
+    // Over the list, and read before it.
+    col().key("spending").w_full().h_full().child(tools).child(cap).child(feed).children(orders(s, f))
 }
 
 /// One row: what it's narrowed to and comes to, how it's ordered, and the way to Rules.
@@ -212,6 +216,7 @@ pub fn menu<F: Fn(&mut State, &mut Tx) + 'static>(key: &'static str, name: &'sta
         .key(key)
         .role("menu")
         .label(name)
+        .a11y_modal()
         .raise()
         .w(206.0)
         .max_h(f.height * 0.5)
@@ -254,7 +259,7 @@ pub fn line(s: &State, p: &Purchase, said: Said, dated: bool, sum: Option<i64>, 
         let when = day(&p.date, &s.today);
         after = [if f.narrow() { dollars(p.amount, true) } else { String::new() }, when, after, note.unwrap_or_default()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
         let names = col().w(0.0).grow(1.0).min_w(0.0).gap(2.0).child(text(name).font(BODY_BOLD).color(t.ink).truncate()).child(text(after).font(SMALL).color(ink).truncate());
-        r = r.children(glyph).child(names).children(why).children((!f.narrow()).then_some(money));
+        r = r.children(glyph).child(names.a11y_hidden()).children(why).children((!f.narrow()).then_some(money));
     } else {
         let day = if dated {
             text(day(&p.date, &s.today)).font(SMALL_BOLD).color(t.ink)
@@ -268,7 +273,7 @@ pub fn line(s: &State, p: &Purchase, said: Said, dated: bool, sum: Option<i64>, 
         let first = row().w_full().gap(8.0).items_baseline();
         let first = if new { first.child(name.shrink().min_w(0.0)).child(after_it) } else { first.child(name.max_w_frac(if after.is_empty() { 1.0 } else { 0.74 })).child(after_it.truncate().w(0.0).grow(1.0).min_w(0.0)) };
         let names = col().w(0.0).grow(1.0).min_w(0.0).gap(1.0).child(first).children(note.map(|n| text(n).font(SMALL).color(t.muted).truncate()));
-        r = r.child(row().min_w(w - 8.0).child(day)).children(glyph).child(names).children(why).child(money);
+        r = r.child(row().min_w(w - 8.0).child(day.a11y_hidden())).children(glyph).child(names.a11y_hidden()).children(why).child(money);
         if !dated {
             from += w;
         }

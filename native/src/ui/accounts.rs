@@ -10,6 +10,7 @@ use super::{Frame, TOUCH, figure, icons};
 use crate::model::{Account, Accounts, Money, Use, day, day_named, dollars, month_title};
 use crate::plan::Form;
 use crate::live::Part;
+use crate::looks::Only;
 use crate::state::{Page, State};
 
 /// A label's words and their ground, as the web has them (src/lib/model/labels.ts).
@@ -37,7 +38,7 @@ pub fn chip(s: &State, name: &str, f: Frame) -> El {
 
 pub fn view(s: &State, f: Frame) -> El {
     let Some(a) = &s.accounts else { return super::parts::on_its_way(s, Part::Accounts, "Accounts", f) };
-    let n = a.money_in.to_review;
+    let (t, n) = (f.t, a.money_in.to_review);
     let tab = |key: &'static str, name: &'static str, money: bool| {
         subtab(key, name, s.on_money == money, if money { n } else { 0 }, f).on_press(move |s: &mut State, tx: &mut Tx| {
             if s.on_money != money {
@@ -47,18 +48,72 @@ pub fn view(s: &State, f: Frame) -> El {
             }
         })
     };
-    let new = (!s.on_money).then(|| tool("new-account", "New", None, f).label("New Account").on_press(|s: &mut State| s.account_form(None)));
+    let new = (!s.on_money).then(|| {
+        let new = tool("new-account", "New", None, f).label("New Account").on_press(|s: &mut State| s.account_form(None));
+        let filter = (a.accounts.len() > 1).then(|| super::parts::round("only-filter", "Filter", &icons::FILTER, 20.0, t.accent).expanded(s.looks.choosing_only).on_press(|s: &mut State| s.looks.choosing_only = !s.looks.choosing_only));
+        row().children(filter).child(new)
+    });
     let head = subtabs(vec![tab("held", "Accounts", false), tab("money-in", "Money in", true)], new, f);
-    let inside = if s.on_money { money_in(a, f) } else { held(a, s, f) };
+    let inside = if s.on_money {
+        money_in(a, f)
+    } else {
+        let only = on_only(s, f);
+        match (s.holding(), s.unseen().filter(|_| only.is_some())) {
+            (Some(a), None) => held(a, only, s, f),
+            (_, Some(code)) => col().key("held-accounts").children(only).child(super::explore::missed(code, f)),
+            _ => col().key("held-accounts").children(only).child(text("Getting them…").role("status").font(BODY).color(t.muted)),
+        }
+    };
     let inside = col().gap(6.0).children(super::parts::older(s, Part::Accounts, f)).child(inside.w_full().gap(space::PARTS));
     let feed = feed("accounts-scroll", inside.w_full().px(space::EDGE).pt(8.0).pb(f.end()));
-    col().key("accounts").w_full().h_full().child(head).child(feed)
+    col().key("accounts").w_full().h_full().child(head).child(feed).children(choosing(a, s, f))
+}
+
+/// Whose, and which kind: one of each at most.
+fn choosing(a: &Accounts, s: &State, f: Frame) -> Vec<El> {
+    if !s.looks.choosing_only || s.on_money {
+        return vec![];
+    }
+    let now = &s.looks.only;
+    type Press = Box<dyn Fn(&mut State, &mut Tx)>;
+    let mut all: Vec<(String, bool, Press)> = vec![("All Accounts".into(), *now == Only::default(), Box::new(|s: &mut State, tx: &mut Tx| s.hold_only(|o| *o = Only::default(), tx)))];
+    for who in a.owners.iter().filter(|o| a.accounts.iter().any(|x| x.is.owner == **o)) {
+        let (who, on) = (who.clone(), now.person.as_ref() == Some(who));
+        all.push((who.clone(), on, Box::new(move |s: &mut State, tx: &mut Tx| s.hold_only(|o| o.person = (!on).then(|| who.clone()), tx))));
+    }
+    for g in &a.groups {
+        let (kind, on) = (g.title.clone(), now.kind.as_ref() == Some(&g.title));
+        all.push((kind.clone(), on, Box::new(move |s: &mut State, tx: &mut Tx| s.hold_only(|o| o.kind = (!on).then(|| kind.clone()), tx))));
+    }
+    super::spending::menu("only", "Which Accounts", "only-filter", rune::Align::End, all, |s: &mut State| s.looks.choosing_only = false, f)
+}
+
+/// What the filter is on, each to take off.
+fn on_only(s: &State, f: Frame) -> Option<El> {
+    let t = f.t;
+    let now = &s.looks.only;
+    let chip = |key: &'static str, name: &String| {
+        row()
+            .key(key)
+            .role("button")
+            .label(format!("Only {name}. Take it off"))
+            .focusable(true)
+            .h(TOUCH)
+            .center_y()
+            .child(row().h(34.0).pl(12.0).pr(8.0).gap(5.0).center_y().radius(17.0).fill(t.accent_soft).child(text(name.clone()).font(WORDS).color(t.accent)).child(rune::icon(&icons::CROSS, 14.0).color(t.accent)))
+    };
+    let whose = now.person.as_ref().map(|p| chip("only-who", p).on_press(|s: &mut State, tx: &mut Tx| s.hold_only(|o| o.person = None, tx)));
+    let kind = now.kind.as_ref().map(|k| chip("only-kind", k).on_press(|s: &mut State, tx: &mut Tx| s.hold_only(|o| o.kind = None, tx)));
+    (whose.is_some() || kind.is_some()).then(|| row().w_full().gap(8.0).flex_wrap().children(whose).children(kind))
 }
 
 // ------------------------------------------------------------ What's held
 
-fn held(a: &Accounts, s: &State, f: Frame) -> El {
+fn held(a: &Accounts, only: Option<El>, s: &State, f: Frame) -> El {
     let t = f.t;
+    if a.accounts.is_empty() && only.is_some() {
+        return col().key("held-accounts").children(only).child(text("No Accounts like that.").font(BODY).color(t.muted));
+    }
     if a.accounts.is_empty() {
         return col()
             .key("no-accounts")
@@ -66,7 +121,7 @@ fn held(a: &Accounts, s: &State, f: Frame) -> El {
             .child(text("Add an Account and your net worth starts here.").font(BODY).color(t.muted).wrap())
             .children(connect(s, f));
     }
-    let mut c = col().key("held-accounts").child(worth(a, s, f)).children(super::banks::note(s, f)).children(super::worth::twins_note(a, f));
+    let mut c = col().key("held-accounts").children(only.map(|o| o.mb(-16.0))).child(worth(a, s, f)).children(super::banks::note(s, f)).children(super::worth::twins_note(a, f));
     for g in &a.groups {
         let total = match g.equity {
             Some(x) => format!("{} yours", dollars(x, false)),
@@ -84,6 +139,7 @@ fn held(a: &Accounts, s: &State, f: Frame) -> El {
             end.extend(a.closed.iter().filter_map(|name| s.account(name)).map(|x| account(x, a, s, f)));
         }
     }
+    end.extend(super::updates::way_in(s, f));
     end.extend(connect(s, f));
     if end.is_empty() { c } else { c.child(above(rows(end, f), f)) }
 }
@@ -212,8 +268,14 @@ pub fn one(s: &State, f: Frame) -> El {
     if let Some(e) = &x.equity {
         facts.extend([fact("Owed on it", dollars(e.owed, false), f), fact("Yours", dollars(e.left, false), f)]);
     }
-    facts.extend(super::banks::of_account(s, &name, x.is.closed, f));
+    // With the other ways to update it, where there are any.
+    if x.is.closed || s.update(&name).is_none() {
+        facts.extend(super::banks::of_account(s, &name, x.is.closed, f));
+    }
     inside = inside.child(above(rows(facts, f), f));
+    if !x.is.closed {
+        inside = inside.children(super::updates::of_account(s, &name, f));
+    }
     if !x.balances.is_empty() {
         let mut list = vec![];
         for b in x.balances.iter().take(if s.all_held { usize::MAX } else { FEW }) {
@@ -315,9 +377,9 @@ fn review(x: &Money, a: &Accounts, f: Frame) -> El {
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()
-                .child(answer("offset", "Pays us back").on_press(move |s: &mut State| s.money_form(&id, true)))
-                .child(answer("income", "Income").on_press(file(Use::Income)))
-                .child(answer("transfer", "Transfer").on_press(file(Use::Transfer))),
+                .child(answer("offset", "Pays us back").label(format!("{} pays us back", x.store)).on_press(move |s: &mut State| s.money_form(&id, true)))
+                .child(answer("income", "Income").label(format!("{} is income", x.store)).on_press(file(Use::Income)))
+                .child(answer("transfer", "Transfer").label(format!("{} is a transfer", x.store)).on_press(file(Use::Transfer))),
         )
 }
 

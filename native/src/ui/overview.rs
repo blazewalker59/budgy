@@ -172,6 +172,12 @@ fn month(s: &State, o: &Overview, fresh: bool, f: Frame) -> El {
     if current && !filtered && s.loaded && (!s.to_categorize.is_empty() || s.filed.is_some() || !s.is_live()) {
         c = c.child(categorize(s, f));
     }
+    if current && !filtered {
+        c = c.children(super::setup::card(s, f));
+    }
+    if s.loaded && s.purchases.items.is_empty() {
+        return c.child(text("Your charts and Categories show here once the first purchases are in.").font(BODY).color(f.t.muted).wrap()).children(bills(s, o, f)).children(coming(s, o, f));
+    }
     c = c.child(super::charts::view(s, o, f)).children(categories(s, o, f));
     c = c.children(bills(s, o, f)).children(stores(s, o, f)).children(coming(s, o, f));
     if fresh && o.everyday.spent != 0 {
@@ -210,22 +216,24 @@ fn headline(o: &Overview, f: Frame) -> El {
 fn categorize(s: &State, f: Frame) -> El {
     let t = f.t;
     let left = s.to_categorize.len() - usize::from(s.landing.is_some());
-    let mut title = row().w_full().h(28.0).center_y().justify_between().child(if left > 0 {
+    let mut title = row().w_full().h(28.0).gap(8.0).center_y().justify_between().child(if left > 0 {
         row()
             .key("to-categorize")
             .role("heading")
             .label(format!("{left} to categorize"))
             .gap(6.0)
             .center_y()
-            .child(row().min_w(27.0).h(27.0).px(7.0).center().radius(9.0).fill(t.accent_soft).child(figure("left-to-do", left.to_string(), BODY_BOLD, t.accent, f)))
-            .child(text("to categorize").font(BODY_BOLD).color(t.accent))
+            .child(row().min_w(27.0).h(27.0).px(7.0).center().radius(9.0).fill(t.accent_soft).child(figure("left-to-do", left.to_string(), BODY_BOLD, t.accent, f)).a11y_hidden())
+            .child(text("to categorize").font(BODY_BOLD).color(t.accent).a11y_hidden())
     } else {
         row()
             .key("all-done")
             .gap(8.0)
             .center_y()
+            .shrink()
+            .min_w(0.0)
             .child(icon(&icons::CHECK, 20.0).color(t.accent))
-            .child(text("All categorized").role("heading").font(BODY_BOLD).color(t.accent))
+            .child(text("All categorized").role("heading").font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0))
     });
     if let Some(d) = s.categorized_here() {
         // Room for it beside the title, however large the text.

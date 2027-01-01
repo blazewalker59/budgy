@@ -3,7 +3,7 @@
 use rune::{Color, Drag, El, EnterKeyHint, Phase, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el, icon, row, text, text_input};
 
 use super::theme::{motion, shape, *};
-use super::{Frame, TOUCH, icons, tiles};
+use super::{Frame, TOUCH, glyphs, icons, tiles};
 use super::parts::boxed;
 use crate::demo::UNSORTED;
 use crate::lens::Filter;
@@ -66,6 +66,9 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
     });
     let alone = sheet.alone.then(|| about(format!("Categorized on its own. A rule for {} won’t move it.", p.store)));
     let ask = if p.category == UNSORTED { "Choose a Category" } else { "Category" };
+    // What its icon's colour says in the lists.
+    let tag = glyphs::tag(s, &p.category).map(|x| text(x.word()).key(format!("tag-{}", x.word())).font(SMALL_BOLD).color(t.tag(x)).transition(Transition::none()));
+    let ask = row().gap(8.0).items_baseline().child(text(ask).font(SMALL_BOLD).color(t.muted)).children(tag);
     let more = tiles::more("sheet-more", sheet.every, f).on_press(|s: &mut State| {
         if let Some(sheet) = &mut s.sheet {
             sheet.every = !sheet.every;
@@ -92,7 +95,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
     let note = boxed(note, f);
     let mut inside = col().w_full().gap(18.0).px(20.0).child(head).child(note);
     if !sheet.writing {
-        inside = inside.child(col().w_full().gap(12.0).child(col().w_full().gap(3.0).child(text(ask).font(SMALL_BOLD).color(t.muted)).children(alone).children(bill)).child(grid)).child(row().w_full().mt(-10.0).gap(16.0).justify_between().child(more).child(like("sheet-account", p.account.clone(), WORDS, t.accent, Filter::Account(p.account.clone()), f)));
+        inside = inside.child(col().w_full().gap(12.0).child(col().w_full().gap(3.0).child(ask).children(alone).children(bill)).child(grid)).child(row().w_full().mt(-10.0).gap(16.0).justify_between().child(more).child(like("sheet-account", p.account.clone(), WORDS, t.accent, Filter::Account(p.account.clone()), f)));
     }
     // As tall as it needs to be, up to most of the screen; past that it scrolls.
     let body = col()
@@ -176,12 +179,30 @@ fn first(from: &str, suggest: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Tag;
 
     #[test]
     fn a_category_is_offered_once() {
         let suggest = ["Groceries", "Shopping", "Kids"].map(String::from);
         assert_eq!(first("Shopping", &suggest), ["Shopping", "Groceries", "Kids"]);
         assert_eq!(first(UNSORTED, &suggest), suggest);
+    }
+
+    /// The word is the icon's colour, goes with the Category at once, and isn't there without one.
+    #[test]
+    fn the_tag_goes_with_the_category() {
+        let mut s = State::demo();
+        let t = theme(true);
+        let p = s.purchases.items.iter().find(|p| p.category == UNSORTED).unwrap().clone();
+        assert_eq!(glyphs::tag(&s, &p.category), None);
+        for (to, tag) in [("Groceries", Tag::Need), ("Kids", Tag::Nice), ("Entertainment", Tag::Fluff)] {
+            s.sheet = None;
+            s.open_sheet(&p.id, &mut Tx::at(0.0));
+            s.move_one(&p.id, to, &mut Tx::at(0.0));
+            let now = &s.purchase(&p.id).unwrap().category;
+            assert_eq!(glyphs::tag(&s, now), Some(tag));
+            assert!(glyphs::mark(&s, now, &t).1 == t.tag(tag));
+        }
     }
 
     /// A note doesn't count, and neither does a Category that came from the Store or the bank.

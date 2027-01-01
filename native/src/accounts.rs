@@ -4,7 +4,7 @@
 use rune::{TextEdit, Tx};
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Account, Accounts, Balance, Fields, Filing, Group, Kind, Label, Point, Use, dollars, parse_balance, parse_dollars};
+use crate::model::{Twin, Account, Accounts, Balance, Fields, Filing, Group, Kind, Label, Point, Use, dollars, parse_balance, parse_dollars};
 use crate::plan::{Edit, Form, typed};
 use crate::state::{State};
 
@@ -26,6 +26,10 @@ pub enum Held {
     /// The day net worth is counted from; None lets Budgy choose.
     Start { to: Option<String>, was: Option<String> },
     Money { id: String, store: String, to: Filing, was: Filing },
+    /// One purchase here twice: one of them goes, or (`both`) it's two after all. Neither is undone.
+    Twins { goes: String, stays: String, store: String, both: bool },
+    /// Its purchases from the first bulk import go. Not undone either.
+    Starting { account: String, n: u32 },
 }
 
 fn back(d: Day) -> Day {
@@ -40,6 +44,7 @@ impl Held {
             Held::Label { to, was, on } => Held::Label { to: was, was: to, on },
             Held::Start { to, was } => Held::Start { to: was, was: to },
             Held::Money { id, store, to, was } => Held::Money { id, store, to: was, was: to },
+            x @ (Held::Twins { .. } | Held::Starting { .. }) => x,
         }
     }
 
@@ -47,12 +52,13 @@ impl Held {
     pub fn with(&self, other: &Held) -> bool {
         fn account(h: &Held) -> Option<&str> {
             match h {
-                Held::Account { name, .. } | Held::Balance { account: name, .. } => Some(name),
+                Held::Account { name, .. } | Held::Balance { account: name, .. } | Held::Starting { account: name, .. } => Some(name),
                 _ => None,
             }
         }
         match (self, other) {
             (Held::Money { id: a, .. }, Held::Money { id: b, .. }) => a == b,
+            (Held::Twins { goes: a, .. }, Held::Twins { goes: b, .. }) => a == b,
             (Held::Label { .. }, Held::Label { .. }) | (Held::Start { .. }, Held::Start { .. }) => true,
             _ => account(self).is_some() && account(self) == account(other),
         }
@@ -66,6 +72,7 @@ impl Held {
             Held::Label { to, was, .. } => to == was,
             Held::Start { to, was } => to == was,
             Held::Money { to, was, .. } => to == was,
+            Held::Twins { .. } | Held::Starting { .. } => false,
         }
     }
 
@@ -81,6 +88,8 @@ impl Held {
             Held::Label { to: Some(l), .. } => format!("{} saved", l.name),
             Held::Label { was, .. } => format!("{} deleted", was.as_ref().map_or("", |l| &l.name)),
             Held::Start { .. } => "Net worth starts there now".into(),
+            Held::Twins { store, both, .. } => format!("{store}: kept {}", if *both { "both" } else { "one" }),
+            Held::Starting { account, .. } => format!("{account}'s first import removed"),
             Held::Money { store, to, was, .. } => match (to.is, &to.category) {
                 _ if to.is == was.is && to.category == was.category && to.offset == was.offset => format!("{store}'s note saved"),
                 (Use::Income, _) => format!("{store} is income"),
@@ -110,6 +119,7 @@ impl Held {
                         equity: None,
                         purchases: 0,
                         last_purchase: None,
+                        starting: 0,
                         months: vec![],
                         balances: vec![],
                     }),
@@ -149,6 +159,12 @@ impl Held {
                     (b.date, b.auto) = (d.clone(), false);
                 } else if let Some(b) = &mut a.baseline {
                     b.auto = true;
+                }
+            }
+            Held::Twins { goes, .. } => a.duplicates.iter_mut().for_each(|all| all.retain(|x| x.goes.id != *goes)),
+            Held::Starting { account, n } => {
+                if let Some(x) = a.accounts.iter_mut().find(|x| x.name == *account) {
+                    (x.starting, x.purchases) = (0, x.purchases.saturating_sub(*n));
                 }
             }
             Held::Money { id, to, .. } => {
@@ -403,6 +419,7 @@ impl State {
                 }
                 Held::Label { to: Some(Label { name, color: color.clone() }), was: Some(was.clone()), on: vec![] }
             }
+            Form::Starting { account, n } => Held::Starting { account: account.clone(), n: *n },
             Form::Sure { account } => {
                 let a = self.account(account)?;
                 let last = a.balances.first().map(|b| Day { date: b.date.clone(), to: None, was: Some(b.amount) });
@@ -429,6 +446,25 @@ impl State {
             self.edit(edit, tx);
             self.edited = None;
         }
+    }
+
+    /// One of the two goes, or both stay. There's no undoing it, so nothing offers to.
+    pub fn settle_twin(&mut self, x: &Twin, one: bool, tx: &mut Tx) {
+        let held = Held::Twins { goes: x.goes.id.clone(), stays: x.stays.id.clone(), store: x.stays.store.clone(), both: !one };
+        self.edit(Edit::Held(held), tx);
+        self.edited = None;
+        tx.animated();
+        let left = self.accounts.as_ref().and_then(|a| a.duplicates.as_ref()).map_or(0, Vec::len);
+        if left == 0 && *self.nav.top() == crate::state::Page::Twins {
+            self.back(tx);
+        }
+    }
+
+    /// One kind of Account, over what net worth is made of.
+    pub fn open_kind(&mut self, title: &str, tx: &mut Tx) {
+        self.kind = Some(title.into());
+        tx.haptic(rune::Haptic::Selection);
+        tx.animated();
     }
 
     pub fn delete_balance(&mut self, tx: &mut Tx) {

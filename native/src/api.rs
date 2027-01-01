@@ -1,6 +1,7 @@
 //! Budgy's server, `/api/v1` (budgy-api's src/lib/api/v1.ts), and this phone's sign-in in the Keychain. All of it
 //! blocks: never on the UI thread.
 
+use std::io::Read as _;
 use std::time::Duration;
 
 use rune::credentials::Credentials;
@@ -27,6 +28,9 @@ pub enum Error {
     NoHousehold(bool),
     /// Someone else changed it first, to this. Nothing was saved.
     Changed(Option<String>, String),
+    /// It answered, but not with anything this app can use: "S503" its status, "D" an answer it can't read, "T" parts
+    /// that never agreed. No fault of the connection.
+    Trouble(String),
     /// No answer. A change may or may not be saved; asking again is safe, since it says what it saw.
     Offline,
     /// The server's words for the person.
@@ -68,7 +72,8 @@ impl Client {
         if r.status() == 304 {
             return Ok(Read::Same);
         }
-        let tag = r.header("etag").unwrap_or("").to_string();
+        // Weakened on its way or not, it's the same moment.
+        let tag = r.header("etag").unwrap_or("").trim_start_matches("W/").to_string();
         Ok(Read::New(body(r)?, tag))
     }
 
@@ -113,6 +118,41 @@ impl Client {
 
     pub fn overview(&self, month: Option<&str>, tag: Option<&str>) -> Result<Read<Overview>, Error> {
         self.read(&month.map_or("overview".into(), |m| format!("overview?month={}", encode(m))), tag)
+    }
+
+    /// A month through a filter.
+    pub fn glance(&self, month: &str, lens: &crate::lens::Lens) -> Result<(Overview, String), Error> {
+        let lens = serde_json::to_string(lens).unwrap_or_default();
+        match self.read(&format!("overview?month={}&lens={}", encode(month), encode(&lens)), None)? {
+            Read::New(o, tag) => Ok((o, tag)),
+            Read::Same => Err(Error::Offline),
+        }
+    }
+
+    /// What's read only when it's looked at.
+    pub fn look(&self, look: &crate::looks::Look) -> Result<(crate::looks::Seen, String), Error> {
+        use crate::looks::{Look, Seen};
+        fn new<T>(r: Read<T>) -> Result<(T, String), Error> {
+            match r {
+                Read::New(x, tag) => Ok((x, tag)),
+                Read::Same => Err(Error::Trouble("T".into())),
+            }
+        }
+        match look {
+            Look::Stores(name) => new(self.read(&format!("category?name={}", encode(name)), None)?).map(|(x, tag)| (Seen::Stores(x), tag)),
+            Look::Names => new(self.read("bank-categories", None)?).map(|(x, tag)| (Seen::Names(x), tag)),
+            Look::Theirs(who) => new(self.read(&format!("plan?person={}", encode(who)), None)?).map(|(x, tag)| (Seen::Theirs(x), tag)),
+        }
+    }
+
+    /// Spending's charts.
+    pub fn spending(&self, ask: &crate::explore::Ask) -> Result<(crate::model::Spend, String), Error> {
+        let lens = serde_json::to_string(&ask.lens).unwrap_or_default();
+        let month = ask.month.as_ref().map_or(String::new(), |m| format!("&month={}", encode(m)));
+        match self.read(&format!("spending?period={}{month}&lens={}", ask.period.id(), encode(&lens)), None)? {
+            Read::New(x, tag) => Ok((x, tag)),
+            Read::Same => Err(Error::Trouble("T".into())),
+        }
     }
 
     pub fn sort(&self, tag: Option<&str>) -> Result<Read<Sort>, Error> {
@@ -168,6 +208,7 @@ impl Client {
             Edit::Pay { to: Some(to), was } => ("pay/save", json!({ "pay": to, "was": was })),
             Edit::Pay { to: None, was } => ("pay/delete", json!({ "was": was })),
             Edit::Lens { id, to, was } => ("lenses/save", json!({ "id": id, "lens": to, "was": was })),
+            Edit::Name { name, to, was } => ("bank-categories/file", json!({ "name": name, "category": to, "was": was })),
             Edit::House { to, was } => ("household/save", json!({ "setup": to, "was": was })),
             Edit::Held(h) => match h {
                 Held::Account { name, to: Some(to), was, balance } => {
@@ -185,6 +226,8 @@ impl Client {
                 }
                 Held::Label { to: None, was, .. } => ("labels/delete", json!({ "name": was.as_ref().map(|l| &l.name) })),
                 Held::Start { to, was } => ("worth/start", json!({ "date": to, "was": was })),
+                Held::Twins { goes, stays, both, .. } => (if *both { "duplicates/keep" } else { "duplicates/merge" }, json!({ "goes": goes, "stays": stays })),
+                Held::Starting { account, n } => ("accounts/remove-starting", json!({ "name": account, "was": n })),
                 Held::Money { id, to, was, .. } => ("money-in/save", json!({ "id": id, "filing": to, "was": was })),
             },
         };
@@ -214,7 +257,7 @@ impl Client {
                 }
             }
         }
-        Err(Error::Offline)
+        Err(Error::Trouble("T".into()))
     }
 
     fn change(&self, path: &str, sent: Value) -> Result<Changed, Error> {
@@ -236,8 +279,11 @@ impl Client {
 
     /// Make `rule` so; `was` is the Category it gave as the person saw it. `back`, when this undoes another, is where
     /// the Moves that one cleared were.
-    pub fn rule(&self, rule: &Rule, was: Option<&str>, back: Option<(&str, &AlwaysWas)>) -> Result<Changed, Error> {
+    pub fn rule(&self, rule: &Rule, tagged: bool, was: Option<&str>, back: Option<(&str, &AlwaysWas)>) -> Result<Changed, Error> {
         let mut sent = json!({ "store": rule.store, "source": rule.source, "category": rule.category, "was": was });
+        if tagged {
+            sent["tag"] = json!(rule.tag);
+        }
         if let Some((category, undo)) = back {
             sent["tag"] = json!(rule.tag);
             // A removal took no Moves.
@@ -266,7 +312,9 @@ impl Client {
 
 fn body<T: DeserializeOwned>(r: ureq::Response) -> Result<T, Error> {
     // Cut off, or not from Budgy (a hotel's sign-in page): no answer.
-    serde_json::from_reader(r.into_reader()).map_err(|_| Error::Offline)
+    let mut all = vec![];
+    r.into_reader().read_to_end(&mut all).map_err(|_| Error::Offline)?;
+    serde_json::from_slice(&all).map_err(|_| if serde_json::from_slice::<serde::de::IgnoredAny>(&all).is_ok() { Error::Trouble("D".into()) } else { Error::Offline })
 }
 
 fn answer(sent: Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, Error> {
@@ -288,7 +336,8 @@ fn answer(sent: Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, E
             said,
         ),
         // No fault of the change: it's tried again.
-        (429 | 500.., _) | (_, "") => Error::Offline,
+        (429 | 500.., _) => Error::Trouble(format!("S{status}")),
+        (_, "") => Error::Offline,
         _ => Error::Refused(said),
     })
 }
@@ -314,7 +363,7 @@ pub fn forget_token(base: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read as _, Write as _};
+    use std::io::Write as _;
 
     use super::*;
 
@@ -343,6 +392,13 @@ mod tests {
             "",
         ] {
             assert_eq!(told(r), Error::Offline, "{r}");
+        }
+        for (r, code) in [
+            ("HTTP/1.1 503 Busy\r\nConnection: close\r\n\r\n<html>error code: 1102", "S503"),
+            ("HTTP/1.1 429 Busy\r\nConnection: close\r\n\r\n", "S429"),
+            ("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"name\":7}", "D"),
+        ] {
+            assert_eq!(told(r), Error::Trouble(code.into()), "{r}");
         }
     }
 

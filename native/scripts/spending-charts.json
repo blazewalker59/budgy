@@ -1,0 +1,1 @@
+{"events": [{"t": 0.3, "type": "tap", "key": "tab-Spending", "hold": 0.05}, {"t": 1.2, "type": "tap", "key": "open-charts", "hold": 0.05}, {"t": 2.6, "type": "tap", "key": "period-6 mo", "hold": 0.05}, {"t": 3.6, "type": "tap", "key": "period-3 mo", "hold": 0.05}, {"t": 4.6, "type": "tap", "key": "share-Groceries", "hold": 0.05}]}

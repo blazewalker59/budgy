@@ -33,7 +33,14 @@ pub enum Save {
     Unalways { store: String, category: String, undo: Option<AlwaysWas> },
     /// A rule as it should be, no Category to remove it. `back`, when it undoes one: where that one put things, and
     /// what its answer said it took.
-    Rule { rule: Rule, was: Option<String>, back: Option<(String, Option<AlwaysWas>)> },
+    /// `tagged` when its Tag is what changes: otherwise the server keeps the one there is.
+    Rule {
+        rule: Rule,
+        #[serde(default)]
+        tagged: bool,
+        was: Option<String>,
+        back: Option<(String, Option<AlwaysWas>)>,
+    },
     Dismiss { store: String, category: String },
     Plan(Edit),
 }
@@ -98,8 +105,14 @@ pub struct Live {
     pub homeless: bool,
     /// An invitation can be taken here.
     pub joins: bool,
-    /// The last try didn't reach Budgy.
+    /// The last try got nothing from Budgy.
     pub offline: bool,
+    /// It was Budgy's doing, not the connection's: the code to send.
+    pub trouble: Option<String>,
+    /// The parts the last reading couldn't have: what's shown of them is older, or nothing.
+    pub missing: Vec<(Part, String)>,
+    /// What's shown isn't all of one moment, so the tag says nothing of it: all of it is asked for again, not before this.
+    again: Option<f64>,
     /// When what's shown was last known to be the newest, in Unix seconds.
     pub at: u64,
     pub conflict: Option<Conflict>,
@@ -107,7 +120,7 @@ pub struct Live {
     pub saves: VecDeque<Save>,
     client: Option<Client>,
     session: u64,
-    tag: String,
+    pub(crate) tag: String,
     sending: bool,
     reading: bool,
     /// Counts the changes made here: a read begun before one is out of date.
@@ -133,6 +146,12 @@ pub enum Job {
     /// All of it, unless it's still at `tag`.
     Budget { tag: String, month: Option<String> },
     Month(String),
+    /// A month with Overview's filter on.
+    Glance(Box<crate::lens::Lens>, String),
+    /// What's read only when it's looked at.
+    Look(crate::looks::Look),
+    /// Spending's charts.
+    Explore(Box<crate::explore::Ask>),
     House(Ask),
 }
 
@@ -142,23 +161,69 @@ pub enum Answer {
     Saved(Save, Result<Box<Changed>, Error>),
     Budget(u64, Result<Option<Box<Budget>>, Error>),
     Month(String, Result<Box<(Overview, String)>, Error>),
+    Look(crate::looks::Look, Result<Box<(crate::looks::Seen, String)>, Error>),
+    Explore(Box<crate::explore::Ask>, Result<Box<(crate::model::Spend, String)>, Error>),
+    Glance(Box<crate::lens::Lens>, String, Result<Box<(Overview, String)>, Error>),
     House(Ask, Result<Told, Error>),
 }
 
+/// What a phone reads, each by itself: one that can't be had never keeps the rest away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Me,
+    Overview,
+    Purchases,
+    Categories,
+    Rules,
+    Plan,
+    Accounts,
+    Filters,
+    /// Its charts.
+    Spending,
+}
+
+impl Part {
+    /// For someone to send on: which part, and what went wrong with it.
+    fn code(self, e: &Error) -> String {
+        let part = match self {
+            Part::Me => "ME",
+            Part::Overview => "OV",
+            Part::Purchases => "PU",
+            Part::Categories => "CA",
+            Part::Rules => "RU",
+            Part::Plan => "PL",
+            Part::Accounts => "AC",
+            Part::Filters => "FI",
+            Part::Spending => "SP",
+        };
+        match e {
+            Error::Trouble(why) => format!("{part}-{why}"),
+            _ => format!("{part}-N"),
+        }
+    }
+}
+
+#[derive(Default)]
 pub struct Budget {
     pub tag: String,
     pub me: Option<Me>,
     pub overviews: Vec<Overview>,
-    pub sort: Sort,
-    pub purchases: Purchases,
+    pub sort: Option<Sort>,
+    pub purchases: Option<Purchases>,
     pub rules: Option<Rules>,
     pub plan: Option<Plan>,
     pub accounts: Option<Accounts>,
     pub lenses: Option<Vec<crate::lens::Saved>>,
+    /// What couldn't be had, each with its code.
+    pub missing: Vec<(Part, String)>,
+    /// Its parts are from different moments.
+    pub torn: bool,
 }
 
 /// How often an open phone asks whether anything changed.
 const CHECK: f64 = 5.0;
+/// How long before asking again for what couldn't be had.
+const AGAIN: f64 = 30.0;
 /// How long to leave a server that isn't answering, at most.
 const LONGEST: f64 = 30.0;
 
@@ -198,9 +263,9 @@ impl Job {
                     Save::Note { id, to, was, .. } => c.note(id, to.as_deref(), was.as_deref()),
                     Save::Always { store, category, was } => c.always(store, Some(category), was.as_deref()),
                     Save::Unalways { store, category, undo } => c.undo_always(store, category, undo.as_ref().unwrap_or(&AlwaysWas::default())),
-                    Save::Rule { rule, was, back } => {
+                    Save::Rule { rule, tagged, was, back } => {
                         let back = back.as_ref().and_then(|(c, u)| Some((c.as_str(), u.as_ref()?)));
-                        c.rule(rule, was.as_deref(), back)
+                        c.rule(rule, *tagged, was.as_deref(), back)
                     }
                     Save::Dismiss { store, category } => c.dismiss(store, category),
                     Save::Plan(edit) => c.edit(edit),
@@ -211,6 +276,18 @@ impl Job {
             Job::House(ask) => {
                 let r = ask.run(c);
                 Answer::House(ask, r)
+            }
+            Job::Glance(lens, m) => {
+                let r = c.glance(&m, &lens).map(Box::new);
+                Answer::Glance(lens, m, r)
+            }
+            Job::Look(look) => {
+                let r = c.look(&look).map(Box::new);
+                Answer::Look(look, r)
+            }
+            Job::Explore(ask) => {
+                let r = c.spending(&ask).map(Box::new);
+                Answer::Explore(ask, r)
             }
             Job::Month(m) => {
                 let r = match c.overview(Some(&m), None) {
@@ -224,37 +301,83 @@ impl Job {
     }
 }
 
-/// The whole budget as of one moment: if it changes while it's being read, it's read again.
+/// The whole budget as of one moment: if it changes while it's being read, it's read again. If it never settles, what
+/// there is will do for now.
 fn budget(c: &Client, tag: &str, month: Option<&str>) -> Result<Option<Budget>, Error> {
-    if !tag.is_empty() && c.changes(tag)?.is_none() {
+    if !tag.is_empty() && matches!(c.changes(tag), Ok(None)) {
         return Ok(None);
     }
-    let me = c.me()?;
-    if me.household.is_none() {
-        return Err(Error::NoHousehold(me.joins));
+    let mut b = read_all(c, month)?;
+    for _ in 0..2 {
+        if !b.torn {
+            break;
+        }
+        b = read_all(c, month)?;
     }
-    for _ in 0..4 {
-        let Read::New(first, tag) = c.overview(None, None)? else { return Err(Error::Offline) };
-        let mut overviews = vec![first];
-        if let Some(m) = month.filter(|m| *m != overviews[0].month) {
-            let Read::New(o, t) = c.overview(Some(m), None)? else { return Err(Error::Offline) };
-            if t != tag {
-                continue;
+    Ok(Some(b))
+}
+
+fn read_all(c: &Client, month: Option<&str>) -> Result<Budget, Error> {
+    let mut b = Budget::default();
+    let mut tags: Vec<String> = vec![];
+    // What it is, or why not. Only being signed out or in no Household stops it all.
+    macro_rules! part {
+        ($part:expr, $read:expr) => {
+            match $read {
+                Ok((x, tag)) => {
+                    tags.push(tag);
+                    Some(x)
+                }
+                Err(e @ (Error::SignedOut(_) | Error::NoHousehold(_))) => return Err(e),
+                Err(e) => {
+                    b.missing.push(($part, $part.code(&e)));
+                    None
+                }
             }
-            overviews.push(o);
-        }
-        let Read::New(sort, t) = c.sort(None)? else { return Err(Error::Offline) };
-        let (purchases, u) = c.purchases()?;
-        let rules = c.rules()?;
-        let plan = c.plan()?;
-        let accounts = c.accounts()?;
-        let lenses = c.lenses()?;
-        let same = rules.as_ref().is_none_or(|(_, t)| *t == tag) && plan.as_ref().is_none_or(|(_, t)| *t == tag) && accounts.as_ref().is_none_or(|(_, t)| *t == tag) && lenses.as_ref().is_none_or(|(_, t)| *t == tag);
-        if t == tag && u == tag && same {
-            return Ok(Some(Budget { tag, me: Some(me), overviews, sort, purchases, rules: rules.map(|(r, _)| r), plan: plan.map(|(p, _)| p), accounts: accounts.map(|(a, _)| a), lenses: lenses.map(|(l, _)| l) }));
+        };
+    }
+    fn new<T>(r: Result<Read<T>, Error>) -> Result<(T, String), Error> {
+        match r? {
+            Read::New(x, tag) => Ok((x, tag)),
+            Read::Same => Err(Error::Trouble("T".into())),
         }
     }
-    Err(Error::Offline)
+    match c.me() {
+        Ok(me) if me.household.is_none() => return Err(Error::NoHousehold(me.joins)),
+        Ok(me) => b.me = Some(me),
+        Err(e @ Error::Trouble(_)) => b.missing.push((Part::Me, Part::Me.code(&e))),
+        Err(e) => return Err(e),
+    }
+    let first = part!(Part::Overview, new(c.overview(None, None)));
+    let more = month.filter(|m| first.as_ref().is_some_and(|o| o.month != *m));
+    b.overviews.extend(first);
+    if let Some(m) = more {
+        let o = part!(Part::Overview, new(c.overview(Some(m), None)));
+        b.overviews.extend(o);
+    }
+    b.purchases = part!(Part::Purchases, c.purchases());
+    if b.overviews.is_empty() && b.purchases.is_none() {
+        // Nothing to show: why not is all there is to say.
+        let code = b.missing[0].1.clone();
+        return Err(if b.missing.iter().all(|(_, c)| c.ends_with("-N")) { Error::Offline } else { Error::Trouble(code) });
+    }
+    b.sort = part!(Part::Categories, new(c.sort(None)));
+    // None from a server that doesn't have them yet.
+    macro_rules! newer {
+        ($part:expr, $read:expr) => {
+            match $read.transpose() {
+                Some(r) => part!($part, r),
+                None => None,
+            }
+        };
+    }
+    b.rules = newer!(Part::Rules, c.rules());
+    b.plan = newer!(Part::Plan, c.plan());
+    b.accounts = newer!(Part::Accounts, c.accounts());
+    b.lenses = newer!(Part::Filters, c.lenses());
+    b.tag = tags.first().cloned().unwrap_or_default();
+    b.torn = tags.iter().any(|t| *t != b.tag);
+    Ok(b)
 }
 
 impl State {
@@ -270,9 +393,11 @@ impl State {
                 return on_ui(|s, _| s.live.auth = Auth::Out(None));
             };
             let session = store::begin();
-            let copy = store::load();
+            let (copy, chart, by_date) = (store::load(), store::chart(), store::flag("bills-by-date"));
             on_ui(move |s, tx| {
+                s.card.tab = chart;
                 s.open(Client::new(&base, &token), session, copy, tx);
+                s.by_date = by_date;
                 tx.instant();
             });
         });
@@ -285,12 +410,13 @@ impl State {
 
     /// Signed in: the last known budget, and the changes still to save, then the newest.
     pub fn open(&mut self, client: Client, session: u64, copy: store::Copy, tx: &mut Tx) {
-        let rev = self.lines_rev + 1;
-        *self = State { lines_rev: rev, ..State::empty() };
+        self.anew();
         let v = copy.views;
         // Two halves from different moments show, but aren't taken for the newest.
-        let whole = copy.purchases.is_some();
+        let whole = copy.purchases.is_some() && !v.overviews.is_empty();
         self.live = Live { auth: Auth::In, client: Some(client), session, at: v.at, me: v.me, saves: copy.saves.into(), ..Live::default() };
+        // Nor one with a part missing: an older build, or an older server, may have left it out.
+        let whole = whole && v.rules.is_some() && v.plan.as_ref().is_some_and(|p| p.by_cadence.is_some()) && v.accounts.as_ref().is_some_and(|a| a.duplicates.is_some()) && v.lenses.is_some();
         self.live.tag = if whole { v.tag } else { String::new() };
         (self.months, self.views, self.choices, self.rules, self.plan, self.accounts) = (v.months, v.overviews, v.choices, v.rules, v.plan, v.accounts);
         (self.house, self.lenses, self.banks) = (v.house, v.lenses, v.banks);
@@ -363,8 +489,10 @@ impl State {
             let (epoch, session) = (self.live.epoch, self.live.session);
             std::thread::spawn(move || {
                 let answer = job.run(&c, epoch);
-                if let Answer::Budget(_, Ok(Some(b))) = &answer {
-                    store::keep_purchases(session, &b.purchases);
+                if let Answer::Budget(_, Ok(Some(b))) = &answer
+                    && let Some(p) = &b.purchases
+                {
+                    store::keep_purchases(session, p);
                 }
                 on_ui(move |s, tx| {
                     if s.live.session == session && s.is_live() {
@@ -442,6 +570,29 @@ impl State {
         }
         if now < self.live.next {
             tx.wake_at(self.live.next);
+            if self.live.fails == 0
+                && let Some(look) = self.next_look(now)
+            {
+                self.looks.asked = Some(look.clone());
+                self.ask(Job::Look(look));
+            }
+            if self.live.fails == 0
+                && let Some(job) = self.next_explore(now)
+            {
+                if let Job::Explore(ask) = &job {
+                    self.explore.asked = Some((**ask).clone());
+                }
+                self.ask(job);
+            }
+            if self.live.fails == 0
+                && self.loaded
+                && let Some(job) = self.next_glance()
+            {
+                if let Job::Glance(lens, m) = &job {
+                    self.glance.asked = Some(((**lens).clone(), m.clone()));
+                }
+                self.ask(job);
+            }
             if self.live.month.is_none() && self.live.fails == 0 && self.loaded {
                 let near = [Some(self.at), self.at.checked_sub(1), Some(self.at + 1)];
                 let old = |m: &String| self.tags.get(m) != Some(&self.live.tag);
@@ -455,7 +606,8 @@ impl State {
         }
         self.live.reading = true;
         let month = self.months.get(self.at).cloned();
-        self.ask(Job::Budget { tag: self.live.tag.clone(), month });
+        let tag = if self.live.again.is_some() { String::new() } else { self.live.tag.clone() };
+        self.ask(Job::Budget { tag, month });
     }
 
     // ------------------------------------------------------------ Hearing back
@@ -474,9 +626,64 @@ impl State {
                             None => {}
                             // Something was done here meanwhile: this answer doesn't have it.
                             Some(_) if epoch != self.live.epoch => self.live.next = tx.clock(),
-                            Some(b) => self.newest(*b),
+                            Some(b) => self.newest(*b, tx),
                         }
                         self.keep_views();
+                    }
+                    Err(e) => self.failed(e, tx),
+                }
+            }
+            Answer::Look(look, r) => {
+                self.looks.asked = None;
+                match r {
+                    Ok(got) => {
+                        let (x, tag) = *got;
+                        if tag != self.live.tag {
+                            self.sooner(tx);
+                        }
+                        self.saw(look, tag, x);
+                        tx.animated();
+                    }
+                    Err(e @ (Error::Trouble(_) | Error::Refused(_))) => {
+                        let part = match look {
+                            crate::looks::Look::Stores(_) => Part::Categories,
+                            crate::looks::Look::Names => Part::Rules,
+                            crate::looks::Look::Theirs(_) => Part::Plan,
+                        };
+                        self.looks.trouble = Some((look, part.code(&e), tx.clock() + AGAIN));
+                    }
+                    Err(e) => self.failed(e, tx),
+                }
+            }
+            Answer::Explore(ask, r) => {
+                self.explore.asked = None;
+                match r {
+                    Ok(got) => {
+                        let (x, tag) = *got;
+                        if tag != self.live.tag {
+                            self.sooner(tx);
+                        }
+                        self.explored(*ask, tag, x);
+                        tx.animated();
+                    }
+                    // Only the charts: the rest of Budgy is as it was.
+                    Err(e @ Error::Trouble(_)) => self.explore.trouble = Some((Part::Spending.code(&e), tx.clock() + AGAIN)),
+                    Err(e) => self.failed(e, tx),
+                }
+            }
+            Answer::Glance(lens, m, r) => {
+                self.glance.asked = None;
+                match r {
+                    Ok(got) => {
+                        let (o, tag) = *got;
+                        if tag != self.live.tag {
+                            self.sooner(tx);
+                        }
+                        // Chosen again meanwhile: this is nobody's now.
+                        if *lens == self.glance.lens {
+                            self.glance.views.insert(m, (*lens, tag, o));
+                            tx.animated();
+                        }
                     }
                     Err(e) => self.failed(e, tx),
                 }
@@ -489,7 +696,7 @@ impl State {
                         self.tags.insert(m.clone(), tag.clone());
                         self.views.insert(m, o);
                         if tag != self.live.tag {
-                            self.live.next = tx.clock();
+                            self.sooner(tx);
                         }
                     }
                     Err(e) => self.failed(e, tx),
@@ -500,13 +707,31 @@ impl State {
     }
 
     fn reached(&mut self, tx: &mut Tx) {
-        (self.live.offline, self.live.fails, self.live.at) = (false, 0, unix_now());
+        (self.live.offline, self.live.fails, self.live.at, self.live.trouble) = (false, 0, unix_now(), None);
         self.live.next = tx.clock() + CHECK;
+    }
+
+    /// Something's newer: ask, but never over and over for a budget that won't come whole.
+    fn sooner(&mut self, tx: &mut Tx) {
+        self.live.next = self.live.again.map_or(tx.clock(), |at| at.max(tx.clock()));
+    }
+
+    /// Why a part isn't here, or isn't the newest: its code.
+    pub fn missed(&self, part: Part) -> Option<&str> {
+        self.live.missing.iter().find(|(p, _)| *p == part).map(|(_, code)| code.as_str())
+    }
+
+    /// Someone's asked for it.
+    pub fn try_again(&mut self, tx: &mut Tx) {
+        self.soon(tx);
+        (self.explore.trouble, self.looks.trouble) = (None, None);
+        tx.haptic(rune::Haptic::Selection);
+        self.live_poll(tx);
     }
 
     /// Ask for the newest right away.
     pub(crate) fn soon(&mut self, tx: &mut Tx) {
-        (self.live.next, self.live.fails) = (tx.clock(), 0);
+        (self.live.next, self.live.fails, self.live.again) = (tx.clock(), 0, None);
         self.live.tag.clear();
     }
 
@@ -520,31 +745,52 @@ impl State {
                 (self.live.homeless, self.live.joins) = (true, joins);
                 self.live.next = tx.clock() + CHECK;
             }
-            _ => {
+            e => {
                 self.live.offline = true;
+                self.live.trouble = if let Error::Trouble(code) = e { Some(code) } else { None };
                 self.live.fails += 1;
                 self.live.next = tx.clock() + (CHECK * f64::from(1 << self.live.fails.min(4)) / 2.0).min(LONGEST);
             }
         }
     }
 
-    fn newest(&mut self, b: Budget) {
+    /// What was had takes the place of what was there; what wasn't leaves it be.
+    fn newest(&mut self, b: Budget, tx: &mut Tx) {
         let shown = self.months.get(self.at).cloned();
         let was_now = shown.as_deref() == self.today.get(..7);
         self.live.tag = b.tag.clone();
+        self.live.again = (b.torn || !b.missing.is_empty()).then(|| tx.clock() + AGAIN);
+        if let Some(at) = self.live.again {
+            self.live.next = at;
+        }
+        self.live.missing = b.missing;
         self.live.me = b.me.or(self.live.me.take());
-        self.today = b.purchases.today.clone();
+        if let Some(day) = b.purchases.as_ref().map(|p| &p.today).or(b.overviews.first().map(|o| &o.today)) {
+            self.today = day.clone();
+        }
+        let none = b.overviews.is_empty();
         for o in b.overviews {
             self.months.clone_from(&o.months);
             self.tags.insert(o.month.clone(), b.tag.clone());
             self.views.insert(o.month.clone(), o);
         }
         self.views.retain(|m, _| self.months.contains(m));
-        (self.rules, self.plan, self.accounts) = (b.rules, b.plan, b.accounts);
-        self.lenses = b.lenses;
-        self.choices = b.sort.categories;
-        self.purchases = b.purchases;
-        self.loaded = true;
+        self.rules = b.rules.or(self.rules.take());
+        self.plan = b.plan.or(self.plan.take());
+        self.accounts = b.accounts.or(self.accounts.take());
+        self.lenses = b.lenses.or(self.lenses.take());
+        if let Some(sort) = b.sort {
+            self.choices = sort.categories;
+        }
+        if let Some(p) = b.purchases {
+            self.purchases = p;
+            self.loaded = true;
+        }
+        // Without Overview the purchases still say which months there are.
+        if none && self.months.is_empty() {
+            let months = self.purchases.items.iter().filter_map(|p| p.date.get(..7)).chain(self.today.get(..7));
+            self.months = months.map(String::from).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        }
         // Left open over midnight on the last of a month, this month is still what's shown.
         self.show_month(shown.as_deref().filter(|_| !was_now));
         if self.sheet.as_ref().is_some_and(|s| self.purchase(&s.id).is_none()) {
@@ -558,7 +804,14 @@ impl State {
         self.live.sending = false;
         self.live.epoch += 1;
         let r = match r {
-            Err(Error::Offline) => return self.failed(Error::Offline, tx),
+            // Saved, in words this app can't read: what came of it is in the whole budget, asked for again.
+            Err(Error::Trouble(why)) if why == "D" => {
+                self.live.saves.pop_front();
+                self.live.again = Some(tx.clock());
+                (self.live.offline, self.live.fails, self.live.next) = (false, 0, tx.clock());
+                return self.keep_saves();
+            }
+            Err(e @ (Error::Offline | Error::Trouble(_))) => return self.failed(e, tx),
             Err(Error::SignedOut(why)) => return self.ended(why),
             r => r,
         };
@@ -675,7 +928,7 @@ impl State {
                 self.live.notice = Some(said);
                 return;
             }
-            Save::Rule { rule, back: None, .. } => Save::Rule { rule, was: now.clone(), back: None },
+            Save::Rule { rule, tagged, back: None, .. } => Save::Rule { rule, tagged, was: now.clone(), back: None },
             Save::Unalways { store, .. } | Save::Rule { rule: Rule { store, .. }, .. } => {
                 self.live.notice = Some(format!("{store}'s rule was just changed, so it stays."));
                 return;
@@ -826,8 +1079,7 @@ impl State {
     /// Taken out of the Household, or not in one yet: still signed in, but none of a budget stays here.
     fn out_of_house(&mut self) {
         let live = std::mem::take(&mut self.live);
-        let rev = self.lines_rev + 1;
-        *self = State { lines_rev: rev, ..State::empty() };
+        self.anew();
         self.live = Live { auth: Auth::In, client: live.client, fails: live.fails, epoch: live.epoch + 1, ..Live::default() };
         if HANDLE.get().is_some() {
             store::clear();
@@ -844,9 +1096,13 @@ impl State {
         });
     }
 
+    /// Nothing of a budget, as when the app was new. An invitation being followed isn't part of one.
+    pub(crate) fn anew(&mut self) {
+        *self = State { lines_rev: self.lines_rev + 1, invitation: self.invitation.take(), ..State::empty() };
+    }
+
     fn leave(&mut self, why: Option<String>) {
-        let rev = self.lines_rev + 1;
-        *self = State { lines_rev: rev, ..State::empty() };
+        self.anew();
         self.live.auth = Auth::Out(why);
     }
 }

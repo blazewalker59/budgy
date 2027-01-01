@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- Sign-in's way back into the app. -->
-  <key>com.apple.developer.associated-domains</key><array><string>webcredentials:budgy.bid</string></array>
+  <!-- Sign-in's way back into the app, and Household invitations. -->
+  <key>com.apple.developer.associated-domains</key><array><string>webcredentials:budgy.bid</string><string>applinks:budgy.bid</string></array>
 </dict>
 </plist>

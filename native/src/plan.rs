@@ -33,6 +33,8 @@ pub enum Edit {
     Held(Held),
     /// Filters kept under a name; `to` None forgets them.
     Lens { id: String, to: Option<Named>, was: Option<Named> },
+    /// What one of the bank's own Categories means; None is nothing.
+    Name { name: String, to: Option<String>, was: Option<String> },
     /// The Household's name, day and people.
     House { to: Setup, was: Setup },
 }
@@ -50,6 +52,7 @@ impl Edit {
             Edit::Bill { to, was } => Edit::Bill { to: was, was: to },
             Edit::Pay { to, was } => Edit::Pay { to: was, was: to },
             Edit::Held(h) => Edit::Held(h.undone()),
+            Edit::Name { name, to, was } => Edit::Name { name, to: was, was: to },
             Edit::House { to, was } => Edit::House { to: was, was: to },
             Edit::Lens { id, to, was } => Edit::Lens { id, to: was, was: to },
         }
@@ -102,6 +105,8 @@ impl Edit {
             Edit::Pay { was: Some(p), .. } => format!("{}'s pay deleted", p.name),
             Edit::Held(h) => h.words(),
             Edit::House { .. } => "Household saved".into(),
+            Edit::Name { name, to: Some(c), .. } => format!("{name} goes in {c}"),
+            Edit::Name { name, .. } => format!("{name} goes nowhere"),
             Edit::Lens { to: Some(l), .. } => format!("{} kept", l.name),
             Edit::Lens { was, .. } => format!("{} forgotten", was.as_ref().map_or("", |l| &l.name)),
             Edit::Bill { .. } | Edit::Pay { .. } => String::new(),
@@ -155,7 +160,10 @@ impl Edit {
             Edit::Bill { to, was } => {
                 let id = to.as_ref().or(was.as_ref()).map(|b| b.id.clone()).unwrap_or_default();
                 let at = plan.bills.iter().position(|b| b.plan.id == id);
-                let Some(b) = to else { return plan.bills.retain(|b| b.plan.id != id) };
+                let Some(b) = to else {
+                    plan.bills.retain(|b| b.plan.id != id);
+                    return crate::bills::regroup(plan, &id);
+                };
                 let status = if b.active { Status::Later } else { Status::Paused };
                 match at {
                     Some(i) => {
@@ -165,8 +173,9 @@ impl Edit {
                         }
                         line.plan = b.clone();
                     }
-                    None => plan.bills.push(BillLine { next: b.active.then(|| b.anchor.clone()), plan: b.clone(), status, more: 0, monthly: 0, in_target: b.cadence == Cadence::Monthly, paid: vec![] }),
+                    None => plan.bills.push(BillLine { next: b.active.then(|| b.anchor.clone()), plan: b.clone(), status, more: 0, monthly: 0, in_target: b.cadence == Cadence::Monthly, when: String::new(), unpaid: None, paid: vec![] }),
                 }
+                crate::bills::regroup(plan, &id);
             }
             Edit::Pay { to, was } => {
                 let id = to.as_ref().or(was.as_ref()).map(|p| p.id.clone()).unwrap_or_default();
@@ -176,7 +185,7 @@ impl Edit {
                     None => plan.pay.schedules.push(PayLine { next: p.anchor.clone(), schedule: p.clone(), monthly: 0 }),
                 }
             }
-            Edit::Held(_) | Edit::House { .. } | Edit::Lens { .. } => {}
+            Edit::Held(_) | Edit::Name { .. } | Edit::House { .. } | Edit::Lens { .. } => {}
         }
     }
 }
@@ -268,6 +277,10 @@ pub enum Form {
     Add(Box<crate::banks::AddForm>),
     /// Whether to delete an Account, which can't be undone.
     Sure { account: String },
+    /// Nor can removing what came with the first import.
+    Starting { account: String, n: u32 },
+    /// Where what the bank calls something goes.
+    Name { it: crate::looks::BankName, every: bool },
 }
 
 impl Form {
@@ -361,6 +374,9 @@ impl State {
         if let Edit::House { to, .. } = edit {
             return self.show_house(to);
         }
+        if let Edit::Name { name, to, .. } = edit {
+            return self.show_name(name, to.as_ref());
+        }
         if let (Edit::Held(h), Some(a)) = (edit, &mut self.accounts) {
             return h.apply(a);
         }
@@ -399,11 +415,11 @@ impl State {
         self.form = Some(Form::Target { category: category.into(), amount, from });
     }
 
-    /// The next month, or back to this one.
+    /// The next month, or back as far as the last one.
     pub fn target_from(&mut self, later: bool) {
         let now = self.plan.as_ref().map_or(String::new(), |p| p.month.clone());
         if let Some(Form::Target { from, .. }) = &mut self.form {
-            *from = if later { next_month(from, 1) } else if *from > now { next_month(from, -1) } else { now };
+            *from = if later { next_month(from, 1) } else if *from >= now { next_month(from, -1) } else { from.clone() };
         }
     }
 
@@ -430,10 +446,10 @@ impl State {
     pub fn form_edit(&self) -> Option<Edit> {
         let named = |t: &TextEdit| Some(t.text.trim().to_string()).filter(|n| !n.is_empty() && n.chars().count() <= 60);
         Some(match self.form.as_ref()? {
-            form @ (Form::Balance(_) | Form::Account(_) | Form::Money(_) | Form::Start { .. } | Form::Label { .. } | Form::Sure { .. }) => Edit::Held(self.held_edit(form)?),
+            form @ (Form::Balance(_) | Form::Account(_) | Form::Money(_) | Form::Start { .. } | Form::Label { .. } | Form::Sure { .. } | Form::Starting { .. }) => Edit::Held(self.held_edit(form)?),
             Form::House(h) => self.house_edit(h)?,
             Form::Lens(l) => self.lens_edit(l)?,
-            Form::Connect { .. } | Form::Disconnect { .. } | Form::Feed { .. } | Form::Add(_) | Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } => return None,
+            Form::Connect { .. } | Form::Disconnect { .. } | Form::Feed { .. } | Form::Add(_) | Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } | Form::Name { .. } => return None,
             Form::Target { category, amount, from } => {
                 let to = if amount.text.trim().is_empty() { None } else { Some(parse_dollars(&amount.text)?) };
                 let was = self.plan_category(category)?.targets.iter().find(|t| t.starts_month == *from).map(|t| t.amount);

@@ -42,6 +42,8 @@ impl Was {
 pub enum Page {
     Tabs,
     Rules,
+    /// Spending over time.
+    Charts,
     /// One Category, one bill, or the pay, from Plan.
     Category,
     Bill,
@@ -52,6 +54,12 @@ pub enum Page {
     House,
     /// The bank connections.
     Banks,
+    /// What net worth is made of, or one kind of Account.
+    Worth,
+    /// Purchases that may be here twice.
+    Twins,
+    /// What the bank's own Categories mean.
+    Names,
 }
 
 /// The purchase just given a Category: what Undo returns, and whether the totals have answered yet.
@@ -130,11 +138,14 @@ impl Order {
     }
 }
 
-/// A line of Spending: a day, or one of its purchases.
+/// A line of Spending: which purchase, and what it says of its day.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Line {
-    Day(String),
-    Purchase(usize),
+pub struct Line {
+    pub at: usize,
+    /// It says the day: the day's first, or any when they aren't in order of days.
+    pub dated: bool,
+    /// What its day comes to here, on the second of two or more.
+    pub sum: Option<i64>,
 }
 
 pub struct State {
@@ -155,6 +166,8 @@ pub struct State {
     pub plan: Option<Plan>,
     pub accounts: Option<Accounts>,
     pub house: Option<House>,
+    /// The token of an invitation that was opened in the app, until it can be read.
+    pub invitation: Option<String>,
     /// None from a server that doesn't have them for phones yet.
     pub banks: Option<crate::banks::Banks>,
     pub asking: Asking,
@@ -168,6 +181,10 @@ pub struct State {
     pub all_held: bool,
     /// Plan shows its bills, not the Budget.
     pub on_bills: bool,
+    /// The kind of Account open on net worth's page.
+    pub kind: Option<String>,
+    /// Bills go by date, not by how often.
+    pub by_date: bool,
     /// Which of the Plan's spans a typical month averages.
     pub span: usize,
     /// The Category or bill whose page is open.
@@ -195,15 +212,32 @@ pub struct State {
     pub query: TextEdit,
     /// What Spending is narrowed to, besides the search.
     pub lens: Lens,
+    /// Overview's own.
+    pub glance: crate::glance::Glance,
+    /// What Plan reads only when it's looked at.
+    pub looks: crate::looks::Looks,
+    /// Spending's charts.
+    pub explore: crate::explore::Explore,
     /// The ones kept; None from a server that doesn't say yet.
     pub lenses: Option<Vec<Saved>>,
     pub order: Order,
     /// The list of orders is open.
     pub ordering: bool,
     pub lines: Vec<Line>,
+    /// A date in the list says its year.
+    pub dated_far: bool,
     /// Counts the changes to `lines`.
     pub lines_rev: u64,
     pub sheet: Option<Sheet>,
+    /// Search is open, over any tab, and what's typed in it.
+    pub searching: bool,
+    pub find: TextEdit,
+    /// Overview's charts: which, and how far into it.
+    pub card: crate::card::Card,
+    /// The Accounts said to be behind that someone has dismissed.
+    pub behind_seen: String,
+    /// The list of months is open.
+    pub choosing_month: bool,
     pub pager: Pager,
 }
 
@@ -240,6 +274,7 @@ impl State {
             plan: None,
             accounts: None,
             house: None,
+            invitation: None,
             banks: None,
             asking: Asking::default(),
             on_money: false,
@@ -247,6 +282,8 @@ impl State {
             held: None,
             all_held: false,
             on_bills: false,
+            kind: None,
+            by_date: false,
             span: 0,
             looking: String::new(),
             picked: None,
@@ -266,31 +303,40 @@ impl State {
             purchases: Purchases { today: String::new(), count: 0, total: 0, items: vec![], next: None },
             query: TextEdit::new(""),
             lens: Lens::default(),
+            glance: Default::default(),
+            explore: Default::default(),
+            looks: Default::default(),
             lenses: None,
             order: Order::Newest,
             ordering: false,
             lines: vec![],
+            dated_far: false,
             lines_rev: 0,
             sheet: None,
+            searching: false,
+            find: TextEdit::new(""),
+            card: crate::card::Card::default(),
+            behind_seen: String::new(),
+            choosing_month: false,
         }
     }
 
     pub fn demo() -> State {
-        let all: Vec<Overview> = serde_json::from_str(include_str!("demo/overview.json")).expect("the demo's months");
+        let all: Vec<Overview> = serde_json::from_str(&crate::screens::data("overview", include_str!("demo/overview.json"))).expect("the demo's months");
         let months: Vec<String> = all.iter().map(|o| o.month.clone()).collect();
         let at = months.len() - 1;
-        let purchases: Purchases = serde_json::from_str(include_str!("demo/purchases.json")).expect("the demo's purchases");
+        let purchases: Purchases = serde_json::from_str(&crate::screens::data("purchases", include_str!("demo/purchases.json"))).expect("the demo's purchases");
         let mut s = State {
             at,
             months,
             today: purchases.today.clone(),
             views: all.into_iter().map(|o| (o.month.clone(), o)).collect(),
-            choices: serde_json::from_str::<Sort>(include_str!("demo/sort.json")).expect("the demo's Categories").categories,
+            choices: serde_json::from_str::<Sort>(&crate::screens::data("sort", include_str!("demo/sort.json"))).expect("the demo's Categories").categories,
             purchases,
             loaded: true,
-            rules: serde_json::from_str(include_str!("demo/rules.json")).expect("the demo's rules"),
-            plan: serde_json::from_str(include_str!("demo/plan.json")).expect("the demo's Plan"),
-            accounts: serde_json::from_str(include_str!("demo/accounts.json")).expect("the demo's Accounts"),
+            rules: serde_json::from_str(&crate::screens::data("rules", include_str!("demo/rules.json"))).expect("the demo's rules"),
+            plan: serde_json::from_str(&crate::screens::data("plan", include_str!("demo/plan.json"))).expect("the demo's Plan"),
+            accounts: serde_json::from_str(&crate::screens::data("accounts", include_str!("demo/accounts.json"))).expect("the demo's Accounts"),
             house: Some(crate::demo::first_house()),
             banks: Some(crate::demo::first_banks()),
             lenses: Some(vec![]),
@@ -347,6 +393,7 @@ impl State {
             self.pager.grab = 0.0;
         }
         self.at = i;
+        self.card.let_go();
         tx.haptic(Haptic::Selection);
         self.settle(width, 0.0, still, tx);
     }
@@ -401,6 +448,7 @@ impl State {
             let to = self.at as i64 - dx.signum() as i64;
             if (0..self.months.len() as i64).contains(&to) {
                 self.at = to as usize;
+                self.card.let_go();
                 tx.haptic(Haptic::Selection);
             }
         }
@@ -628,16 +676,12 @@ impl State {
     /// What the search and the filter leave, in the order chosen.
     pub fn relist(&mut self) {
         let q = self.query.text.trim().to_lowercase();
-        let has = |p: &Purchase| {
-            let words = [Some(&p.store), Some(&p.category), Some(&p.description), p.note.as_ref()];
-            q.is_empty() || words.into_iter().flatten().any(|w| w.to_lowercase().contains(&q))
-        };
         self.lines.clear();
         self.lines_rev += 1;
         let items = &self.purchases.items;
         let kinds = self.kinds();
         let mut found: Vec<usize> =
-            (0..items.len()).filter(|i| self.lens.finds(&items[*i], &kinds) && has(&items[*i])).collect();
+            (0..items.len()).filter(|i| self.lens.finds(&items[*i], &kinds) && crate::lens::says(&items[*i], &q)).collect();
         // They come newest first, and stay so where the order says nothing. Money back is as large as it is.
         match self.order {
             Order::Newest => {}
@@ -646,14 +690,15 @@ impl State {
             Order::Smallest => found.sort_by_key(|i| items[*i].amount.abs()),
             Order::Store => found.sort_by_cached_key(|i| items[*i].store.to_lowercase()),
         }
-        let mut day = "";
-        for i in found {
-            let p = &items[i];
-            if self.order.by_day() && p.date != day {
-                day = &p.date;
-                self.lines.push(Line::Day(p.date.clone()));
-            }
-            self.lines.push(Line::Purchase(i));
+        let by_day = self.order.by_day();
+        self.dated_far = found.iter().any(|i| !crate::model::near(&items[*i].date, &self.today));
+        let mut from = 0;
+        while from < found.len() {
+            let day = &items[found[from]].date;
+            let n = if by_day { found[from..].iter().take_while(|i| items[**i].date == *day).count() } else { 1 };
+            let sum = found[from..from + n].iter().map(|i| items[*i].amount).sum();
+            self.lines.extend(found[from..from + n].iter().enumerate().map(|(k, at)| Line { at: *at, dated: k == 0, sum: (k == 1).then_some(sum) }));
+            from += n;
         }
     }
 
@@ -663,6 +708,7 @@ impl State {
         let now = tx.clock();
         let mut changed = false;
         self.live_poll(tx);
+        self.follow_invitation(tx);
         if let Some(t) = self.ruled.as_ref().map(|r| r.at + UNDO_FOR) {
             if now >= t {
                 self.ruled = None;
@@ -797,11 +843,12 @@ mod tests {
     fn spending_keeps_its_order_through_a_filter_and_a_search() {
         let mut s = State::demo();
         let shown = |s: &State| -> Vec<Purchase> {
-            s.lines.iter().filter_map(|l| if let Line::Purchase(i) = l { Some(s.purchases.items[*i].clone()) } else { None }).collect()
+            s.lines.iter().map(|l| s.purchases.items[l.at].clone()).collect()
         };
         let all = shown(&s).len();
         s.order_by(Order::Largest, &mut Tx::at(1.0));
-        assert_eq!((shown(&s).len(), s.lines.len()), (all, all), "no days between them");
+        assert_eq!(shown(&s).len(), all);
+        assert!(s.lines.iter().all(|l| l.dated && l.sum.is_none()), "each says its own day");
         s.show_only(Lens::category("Groceries"), &mut Tx::at(1.0));
         s.query = TextEdit::new("a");
         s.relist();
@@ -809,9 +856,23 @@ mod tests {
         assert!(found.len() > 2 && found.iter().all(|p| p.category == "Groceries"));
         assert!(found.windows(2).all(|w| w[0].amount.abs() >= w[1].amount.abs()));
         s.order_by(Order::Oldest, &mut Tx::at(1.0));
-        assert!(shown(&s).windows(2).all(|w| w[0].date <= w[1].date) && matches!(s.lines[0], Line::Day(_)));
+        assert!(shown(&s).windows(2).all(|w| w[0].date <= w[1].date)  && s.lines[0].dated);
         s.order_by(Order::Store, &mut Tx::at(1.0));
         assert!(shown(&s).windows(2).all(|w| (w[0].store.to_lowercase(), &w[1].date) <= (w[1].store.to_lowercase(), &w[0].date)));
+    }
+
+    #[test]
+    fn a_day_says_its_date_once_and_its_total_only_when_theres_more_than_one() {
+        let s = State::demo();
+        let day = |l: &Line| &s.purchases.items[l.at].date;
+        for (i, l) in s.lines.iter().enumerate() {
+            let same: Vec<&Line> = s.lines.iter().filter(|x| day(x) == day(l)).collect();
+            assert_eq!(l.dated, i == 0 || day(&s.lines[i - 1]) != day(l));
+            assert_eq!(same.iter().filter(|x| x.sum.is_some()).count(), usize::from(same.len() > 1));
+            if let Some(sum) = l.sum {
+                assert_eq!(sum, same.iter().map(|x| s.purchases.items[x.at].amount).sum::<i64>());
+            }
+        }
     }
 
     #[test]

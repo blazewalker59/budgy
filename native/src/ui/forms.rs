@@ -1,10 +1,10 @@
 //! The sheets that change something on Plan.
 
-use rune::{Color, El, InputMode, TextEdit, TextStyle, Tx, col, el, icon, row, text, text_input};
+use rune::{Color, El, InputMode, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
 
-use super::parts::{action, choose, danger, main_action, round};
+use super::parts::{action, boxed, choose, danger, main_action, round, rows};
 use super::plan::{groups, tags};
-use super::theme::{motion, shape, *};
+use super::theme::{motion, *};
 use super::{Frame, TOUCH, icons, tiles};
 use crate::demo::UNSORTED;
 use crate::model::{Cadence, PayCadence, day, month_shape, month_title, next_month};
@@ -23,7 +23,7 @@ pub fn head(name: String, f: Frame) -> El {
 /// `edit` finds the field's text in the form that's open.
 pub fn field(key: impl Into<String>, label: impl Into<String>, now: &TextEdit, hint: &'static str, edit: impl Fn(&mut Form) -> Option<&mut TextEdit> + 'static, f: Frame) -> El {
     let t = f.t;
-    text_input(now, TYPED)
+    let input = text_input(now, TYPED)
         .key(key.into())
         .label(label.into())
         .single_line()
@@ -31,16 +31,15 @@ pub fn field(key: impl Into<String>, label: impl Into<String>, now: &TextEdit, h
         .placeholder(hint, t.muted)
         .color(t.ink)
         .w_full()
-        .h(50.0)
-        .px(16.0)
-        .py(14.0)
-        .radius(shape::FIELD)
-        .fill(t.sunken)
+        .h(46.0)
+        .px(14.0)
+        .py(12.0)
         .on_edit(move |s: &mut State| match s.form.as_mut().and_then(&edit) {
             Some(e) => e,
             None => &mut s.query,
         })
-        .on_submit(|_: &mut State, tx: &mut Tx| tx.blur())
+        .on_submit(|_: &mut State, tx: &mut Tx| tx.blur());
+    boxed(input, f)
 }
 
 pub fn money(now: &TextEdit, label: &'static str, edit: fn(&mut Form) -> Option<&mut TextEdit>, f: Frame) -> El {
@@ -56,17 +55,17 @@ pub fn money(now: &TextEdit, label: &'static str, edit: fn(&mut Form) -> Option<
         .w(0.0)
         .grow(1.0)
         .min_w(0.0)
-        .h(60.0)
-        .py(9.0)
+        .h(54.0)
+        .py(6.0)
         .on_edit(move |s: &mut State| match s.form.as_mut().and_then(edit) {
             Some(e) => e,
             None => &mut s.query,
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.save_form(tx));
-    row().w_full().h(60.0).px(16.0).gap(4.0).center_y().radius(shape::FIELD).fill(t.sunken).child(text("$").font(TextStyle::new(34.0, 700.0)).color(t.muted).a11y_hidden()).child(input)
+    boxed(row().w_full().h(54.0).px(16.0).gap(4.0).center_y(), f).child(text("$").font(TextStyle::new(34.0, 700.0)).color(t.muted).a11y_hidden()).child(input)
 }
 
-/// A fact that opens into its own choices.
+/// A fact that opens into its own choices. They go in `rows`.
 pub fn fact(key: &'static str, name: &'static str, value: String, f: Frame) -> El {
     let t = f.t;
     row()
@@ -75,13 +74,13 @@ pub fn fact(key: &'static str, name: &'static str, value: String, f: Frame) -> E
         .label(format!("{name}, {value}"))
         .focusable(true)
         .w_full()
-        .min_h(50.0)
+        .min_h(TOUCH)
         .gap(16.0)
         .center_y()
         .justify_between()
         .press_scale(motion::PRESS_ROW)
         .child(text(name).font(BODY).color(t.muted))
-        .child(row().gap(6.0).center_y().shrink().min_w(0.0).child(text(value).font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0)).child(icon(&icons::RIGHT, 16.0).color(t.accent)))
+        .child(row().gap(6.0).center_y().shrink().min_w(0.0).child(text(value).font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0)))
 }
 
 fn amount_of(form: &mut Form) -> Option<&mut TextEdit> {
@@ -146,7 +145,7 @@ pub fn calendar(month: &str, on: &str, today: &str, past: bool, f: Frame) -> El 
                 cell = cell
                     .key(format!("day-{n}"))
                     .role("button")
-                    .label(day(&date))
+                    .label(day(&date, today))
                     .checked(here)
                     .disabled(off)
                     .focusable(true)
@@ -181,7 +180,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
     let Some(form) = &s.form else { return vec![] };
     let (name, inside) = match form {
         Form::Target { category, amount, from } => {
-            let now = s.plan.as_ref().is_some_and(|p| p.month == *from);
+            let first = s.plan.as_ref().is_some_and(|p| *from < p.month);
             let turn = |key: &'static str, name: &'static str, glyph: &'static rune::Icon, later: bool, on: bool| {
                 round(key, name, glyph, 20.0, if on { t.accent } else { t.border }).disabled(!on).on_press(move |s: &mut State| s.target_from(later))
             };
@@ -189,7 +188,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
                 .w_full()
                 .center_y()
                 .justify_between()
-                .child(turn("sooner", "An earlier month", &icons::LEFT, false, !now))
+                .child(turn("sooner", "An earlier month", &icons::LEFT, false, !first))
                 .child(text(s.from_words(from)).key("from").role("status").font(BODY_BOLD).color(t.ink))
                 .child(turn("later", "A later month", &icons::RIGHT, true, true));
             // This one is only a number: the keypad is up with it.
@@ -227,7 +226,7 @@ fn bill(s: &State, b: &BillForm, f: Frame) -> El {
     match b.pick {
         Pick::Category => {
             let names: Vec<String> = s.choices.iter().map(|c| c.name.clone()).filter(|n| n != UNSORTED).collect();
-            let grid = tiles::grid(s, &names, Some(&b.now.category), f, |name| {
+            let grid = tiles::grid(s, &names, Some(&b.now.category), None, f, |name| {
                 move |s: &mut State, tx: &mut Tx| {
                     if let Some(Form::Bill(b)) = &mut s.form {
                         (b.now.category, b.pick) = (name.clone(), Pick::None);
@@ -244,18 +243,18 @@ fn bill(s: &State, b: &BillForm, f: Frame) -> El {
             found.sort_unstable();
             found.dedup();
             let choose = |key: String, name: String, store: Option<String>| {
-                row().key(key).role("button").label(name.clone()).focusable(true).w_full().min_h(50.0).center_y().child(text(name).font(BODY).color(if store.is_none() { t.accent } else { t.ink }).truncate()).on_press(move |s: &mut State, tx: &mut Tx| {
+                row().key(key).role("button").label(name.clone()).focusable(true).w_full().min_h(TOUCH).center_y().child(text(name).font(BODY).color(if store.is_none() { t.accent } else { t.ink }).truncate()).on_press(move |s: &mut State, tx: &mut Tx| {
                     tx.blur();
                     if let Some(Form::Bill(b)) = &mut s.form {
                         (b.now.store, b.pick) = (store.clone(), Pick::None);
                     }
                 })
             };
-            let mut list = col().w_full().child(choose("any-store".into(), "Any Store, by amount".into(), None));
+            let mut list = vec![choose("any-store".into(), "Any Store, by amount".into(), None)];
             for n in found.into_iter().take(40) {
-                list = list.child(choose(format!("store-{n}"), n.into(), Some(n.into())));
+                list.push(choose(format!("store-{n}"), n.into(), Some(n.into())));
             }
-            col().key("bill-store").w_full().gap(14.0).child(head("Paid to".into(), f)).child(field("find-store", "Find a Store", &b.find, "Find a Store", |x| bill_of(x).map(|b| &mut b.find), f)).child(list)
+            col().key("bill-store").w_full().gap(14.0).child(head("Paid to".into(), f)).child(field("find-store", "Find a Store", &b.find, "Find a Store", |x| bill_of(x).map(|b| &mut b.find), f)).child(rows(list, f))
         }
         Pick::None => {
             let often: Vec<(Cadence, &str, Color)> = Cadence::ALL.iter().map(|c| (*c, c.words(), t.planned)).collect();
@@ -273,11 +272,14 @@ fn bill(s: &State, b: &BillForm, f: Frame) -> El {
                 .child(money(&b.amount, "Amount", |x| bill_of(x).map(|b| &mut b.amount), f))
                 .child(choose("often", &often, b.now.cadence, set, f))
                 .child(
-                    col()
-                        .w_full()
-                        .child(fact("bill-due", "Due", day(&b.now.anchor), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Day, tx)))
-                        .child(fact("bill-category", "Category", b.now.category.clone(), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Category, tx)))
-                        .child(fact("bill-store", "Paid to", b.now.store.clone().unwrap_or_else(|| "Any Store".into()), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Store, tx))),
+                    rows(
+                        [
+                            fact("bill-due", "Due", day(&b.now.anchor, &s.today), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Day, tx)),
+                            fact("bill-category", "Category", b.now.category.clone(), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Category, tx)),
+                            fact("bill-store", "Paid to", b.now.store.clone().unwrap_or_else(|| "Any Store".into()), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Store, tx)),
+                        ],
+                        f,
+                    ),
                 )
                 .child(save(s, f))
         }
@@ -304,7 +306,7 @@ fn pay(s: &State, p: &PayForm, f: Frame) -> El {
         .child(money(&p.amount, "What lands in the bank each time", |x| pay_of(x).map(|p| &mut p.amount), f))
         .child(text("What lands in the bank each time").font(SMALL).color(t.muted).wrap())
         .child(choose("paid", &often, p.now.cadence, set, f))
-        .child(fact("pay-day", "A payday", day(&p.now.anchor), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Day, tx)));
+        .child(fact("pay-day", "A payday", day(&p.now.anchor, &s.today), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Day, tx)));
     if p.now.cadence == PayCadence::Semimonthly {
         let n = p.now.second_day.unwrap_or(31);
         let step = |key: &'static str, name: &'static str, glyph: &'static rune::Icon, by: i32| {

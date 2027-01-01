@@ -79,6 +79,29 @@ pub fn clear() {
     }
 }
 
+/// Each part by itself: one an older build kept in other words is asked for again, and the rest still shows.
+fn parts(mut v: serde_json::Value) -> Views {
+    fn part<T: DeserializeOwned>(v: &mut serde_json::Value, key: &str) -> Option<T> {
+        serde_json::from_value(v.get_mut(key)?.take()).ok()
+    }
+    let overviews: HashMap<String, serde_json::Value> = part(&mut v, "overviews").unwrap_or_default();
+    let overviews: HashMap<String, Overview> = overviews.into_iter().filter_map(|(m, o)| Some((m, serde_json::from_value(o).ok()?))).collect();
+    Views {
+        tag: part(&mut v, "tag").unwrap_or_default(),
+        at: part(&mut v, "at").unwrap_or_default(),
+        me: part(&mut v, "me"),
+        months: part(&mut v, "months").unwrap_or_default(),
+        overviews,
+        choices: part(&mut v, "choices").unwrap_or_default(),
+        rules: part(&mut v, "rules").flatten(),
+        plan: part(&mut v, "plan").flatten(),
+        accounts: part(&mut v, "accounts").flatten(),
+        house: part(&mut v, "house").flatten(),
+        banks: part(&mut v, "banks").flatten(),
+        lenses: part(&mut v, "lenses").flatten(),
+    }
+}
+
 pub fn load() -> Copy {
     dir().map(|d| load_in(&d)).unwrap_or_default()
 }
@@ -89,7 +112,7 @@ fn load_in(dir: &Path) -> Copy {
         serde_json::from_slice(&std::fs::read(path).ok()?).ok()
     }
     Copy {
-        views: read(dir.join(VIEWS)).unwrap_or_default(),
+        views: read(dir.join(VIEWS)).map(parts).unwrap_or_default(),
         purchases: read(dir.join(PURCHASES)),
         saves: read(dir.join(SAVES)).unwrap_or_default(),
     }
@@ -179,6 +202,20 @@ fn protect(_: &Path) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As each update leaves it: a part in an older build's words is asked for again, and the rest opens.
+    #[test]
+    fn an_older_builds_copy_still_opens_with_what_it_has() {
+        let d = crate::state::State::demo();
+        let v = Views { tag: "t".into(), months: d.months.clone(), overviews: d.views.clone(), plan: d.plan.clone(), accounts: d.accounts.clone(), ..Views::default() };
+        let mut old = serde_json::to_value(&v).unwrap();
+        for o in old["overviews"].as_object_mut().unwrap().values_mut() {
+            o.as_object_mut().unwrap().remove("rings");
+        }
+        old["accounts"]["today"] = 7.into();
+        let got = parts(old);
+        assert!(got.overviews.is_empty() && got.accounts.is_none() && got.months == d.months && got.plan == d.plan);
+    }
 
     #[test]
     fn the_copy_comes_back_whole_and_a_broken_one_not_at_all() {

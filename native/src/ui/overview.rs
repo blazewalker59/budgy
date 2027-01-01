@@ -7,10 +7,14 @@ use super::theme::space::EDGE;
 use super::theme::{shape, *};
 use super::{Frame, TOUCH, figure, glyphs, icons, tiles};
 use crate::model::{CategoryRow, Coming, MonthBill, Overview, Purchase, away, day, dollars, month_name, month_title};
+use crate::live::Part;
 use crate::state::{Page, State, TURN};
 
 pub fn view(s: &State, f: Frame) -> El {
     let width = f.width;
+    if s.glimpse(s.at).is_none() && !s.turning() {
+        return col().key("overview").w_full().h_full().child(header(s, f)).child(super::parts::on_its_way(s, Part::Overview, "Overview", f).h(0.0).grow(1.0)).children(months(s, f));
+    }
     // At rest only the month in view is built; its neighbours come while a finger or a slide needs them.
     let mut strip = col().key("months").w_full();
     let shown: Vec<usize> = if s.turning() {
@@ -103,6 +107,9 @@ fn header(s: &State, f: Frame) -> El {
     // When it isn't the newest it says so, here, where a glance at the figures passes.
     let words = if !s.is_live() {
         Some("Demo".to_string())
+    } else if let Some(code) = s.live.trouble.as_deref().or(s.live.missing.first().map(|(_, code)| code.as_str())) {
+        // Not the connection's doing: the code says what, to send on.
+        Some(format!("Problem {code}"))
     } else if s.live.offline {
         Some(match s.live.saves.len() {
             0 => super::door::offline(s.live.at),
@@ -160,7 +167,7 @@ fn months(s: &State, f: Frame) -> Vec<El> {
 fn month(s: &State, o: &Overview, fresh: bool, f: Frame) -> El {
     let filtered = !s.glance.lens.is_empty();
     let current = o.month == o.today.get(..7).unwrap_or("");
-    let mut c = col().px(EDGE).pb(f.end()).gap(14.0).child(headline(o, f)).children(super::charts::behind(s, o, f));
+    let mut c = col().px(EDGE).pb(f.end()).gap(14.0).children(super::parts::older(s, Part::Overview, f)).child(headline(o, f)).children(super::charts::behind(s, o, f));
     // Signed in, once there's nothing left it goes with the last one's Undo.
     if current && !filtered && s.loaded && (!s.to_categorize.is_empty() || s.filed.is_some() || !s.is_live()) {
         c = c.child(categorize(s, f));

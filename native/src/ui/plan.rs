@@ -8,10 +8,11 @@ use super::theme::{space, *};
 use super::{Frame, TOUCH, figure, glyphs, icons};
 use crate::model::{Bill, BillLine, Plan, PlanCategory, Split, Status, Tag, away, day, dollars, month_name, month_title};
 use crate::plan::Edit;
+use crate::live::Part;
 use crate::state::{Page, State};
 
 pub fn view(s: &State, f: Frame) -> El {
-    let Some(p) = &s.plan else { return super::parts::on_its_way(s, "Plan", f) };
+    let Some(p) = &s.plan else { return super::parts::on_its_way(s, Part::Plan, "Plan", f) };
     let tab = |key: &'static str, name: &'static str, bills: bool| {
         subtab(key, name, s.on_bills == bills, 0, f).on_press(move |s: &mut State, tx: &mut Tx| {
             if s.on_bills != bills {
@@ -28,7 +29,8 @@ pub fn view(s: &State, f: Frame) -> El {
     };
     let head = subtabs(vec![tab("budget", "Budget", false), tab("bills", "Bills", true)], Some(new), f);
     let inside = if s.on_bills { bills(p, s, f) } else { budget(p, s, f) };
-    let feed = feed("plan-scroll", inside.w_full().px(space::EDGE).pt(8.0).pb(f.end()).gap(space::PARTS));
+    let inside = col().gap(6.0).children(super::parts::older(s, Part::Plan, f)).child(inside.w_full().gap(space::PARTS));
+    let feed = feed("plan-scroll", inside.w_full().px(space::EDGE).pt(8.0).pb(f.end()));
     col().key("plan").w_full().h_full().child(head).child(feed)
 }
 

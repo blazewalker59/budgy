@@ -7,7 +7,7 @@ use crate::state::State;
 fn signed_in() -> (State, Budget) {
     let d = State::demo();
     let sort: Sort = serde_json::from_str(include_str!("../demo/sort.json")).unwrap();
-    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort, purchases: d.purchases.clone(), rules: d.rules.clone(), plan: d.plan.clone(), accounts: None, lenses: None };
+    let b = Budget { tag: "t1".into(), me: None, overviews: vec![d.this_month().unwrap().clone()], sort: Some(sort), purchases: Some(d.purchases.clone()), rules: d.rules.clone(), plan: d.plan.clone(), ..Budget::default() };
     let mut s = State::empty();
     s.open(Client::new("http://127.0.0.1:9", "bgp_x"), 1, store::Copy::default(), &mut Tx::at(0.0));
     assert!(matches!(s.live.asked.pop(), Some(Job::Budget { .. })));
@@ -15,7 +15,7 @@ fn signed_in() -> (State, Budget) {
 }
 
 fn copy(b: &Budget) -> Budget {
-    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone(), rules: b.rules.clone(), plan: b.plan.clone(), accounts: None, lenses: None }
+    Budget { tag: b.tag.clone(), me: None, overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: b.purchases.clone(), rules: b.rules.clone(), plan: b.plan.clone(), ..Budget::default() }
 }
 
 fn ready() -> (State, Budget) {
@@ -35,7 +35,7 @@ fn sending(s: &mut State) -> Save {
 }
 
 fn answer(b: &Budget, row: Purchase, undo: Option<AlwaysWas>) -> Box<Changed> {
-    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone(), purchases: vec![row], undo, rules: None, lenses: None, plan: None, accounts: None, tag: "t2".into() })
+    Box::new(Changed { overviews: b.overviews.clone(), sort: b.sort.clone().unwrap(), purchases: vec![row], undo, rules: None, lenses: None, plan: None, accounts: None, tag: "t2".into() })
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn changes_left_in_line_are_there_when_the_app_opens_again() {
     s.categorize_top("Kids", &mut Tx::at(1.0));
     let kept = store::Copy {
         views: store::Views { tag: "t1".into(), at: 5, months: s.months.clone(), overviews: s.views.clone(), ..Default::default() },
-        purchases: Some(b.purchases.clone()),
+        purchases: b.purchases.clone(),
         saves: s.live.saves.clone().into(),
     };
     let mut s = State::empty();
@@ -506,4 +506,124 @@ fn overviews_filter_shows_only_what_the_server_says_for_it() {
     s.hear(Answer::Glance(l, m, Ok(Box::new((theirs, "t1".into())))), &mut Tx::at(1.3));
     let (o, fresh) = s.glimpse(s.at).unwrap();
     assert!(fresh && o.everyday.spent == 5);
+}
+
+/// Every shape of Household the server can answer for, made up (scripts/shapes.ts), decoded as the app does.
+#[test]
+fn shapes_of_every_household_decode() {
+    use crate::model::{Accounts, Plan, Purchases, Rules};
+    use serde_json::{Value, from_value};
+    let big = std::env::var("BUDGY_SHAPES").ok().map(|p| std::fs::read_to_string(p).unwrap());
+    let all: Vec<Value> = serde_json::from_str(big.as_deref().unwrap_or(include_str!("shapes.json"))).unwrap();
+    assert!(!all.is_empty());
+    fn read<T: serde::de::DeserializeOwned>(h: &Value, part: &str) -> T {
+        from_value(h[part].clone()).unwrap_or_else(|e| panic!("{} {part}: {e}", h["name"]))
+    }
+    for h in &all {
+        let _: Me = read(h, "me");
+        for o in h["overviews"].as_array().unwrap() {
+            let _: Overview = from_value(o.clone()).unwrap_or_else(|e| panic!("{} overview {}: {e}", h["name"], o["month"]));
+        }
+        let (_, _, _, _): (Sort, Rules, Plan, Accounts) = (read(h, "sort"), read(h, "rules"), read(h, "plan"), read(h, "accounts"));
+        let _: Purchases = read(h, "purchases");
+        let _: Vec<crate::lens::Saved> = from_value(h["lenses"]["lenses"].clone()).unwrap();
+    }
+}
+
+/// Budgy's answers as the phone gets them, one connection each. `tag` and `reply` say how each is sent.
+fn served(tag: fn(&str, usize) -> String, reply: fn(&str, String) -> (u16, String)) -> String {
+    use std::io::{Read, Write};
+    let all: Vec<serde_json::Value> = serde_json::from_str(include_str!("shapes.json")).unwrap();
+    let h = all.into_iter().find(|h| h["name"] == "first of the month").unwrap();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let mut s = s.unwrap();
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap();
+            let asked = String::from_utf8_lossy(&buf[..n]).to_string();
+            let path = asked.split(' ').nth(1).unwrap().trim_start_matches("/api/v1/").split('?').next().unwrap().to_string();
+            let body = match path.as_str() {
+                "changes" => "{}".into(),
+                // No filters kept: an answer too small for Cloudflare to compress.
+                "lenses" => r#"{"lenses":[]}"#.into(),
+                "overview" => h["overviews"].as_array().unwrap().iter().rfind(|o| o["person"].is_null()).unwrap().to_string(),
+                p => h[p].to_string(),
+            };
+            let tag = tag(&path, body.len());
+            let (status, body) = reply(&path, body);
+            let _ = write!(s, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nETag: {tag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    base
+}
+
+/// Signs in with nothing kept on the phone, and hears one answer.
+fn first_time(base: &str) -> State {
+    let c = Client::new(base, "bgp_x");
+    let mut s = State::empty();
+    s.open(c.clone(), 1, store::Copy::default(), &mut Tx::at(0.0));
+    let (job, epoch) = (s.live.asked.remove(0), s.live.epoch);
+    s.hear(job.run(&c, epoch), &mut Tx::at(1.0));
+    s
+}
+
+/// 31 December 2026: nobody could get in. Cloudflare weakens the tag of an answer it compresses and not of a small
+/// one, so no two readings of one moment ever agreed.
+#[test]
+fn tags_weakened_on_their_way_are_the_same_moment() {
+    let s = first_time(&served(|_, size| if size > 50 { "W/\"2.7.x\"".into() } else { "\"2.7.x\"".into() }, |_, b| (200, b)));
+    assert!(!s.months.is_empty() && !s.live.offline && s.live.again.is_none() && s.live.missing.is_empty());
+    assert!(s.plan.is_some() && s.accounts.is_some() && s.loaded);
+}
+
+#[test]
+fn a_budget_that_never_settles_still_shows() {
+    let s = first_time(&served(|path, _| format!("\"{path}\""), |_, b| (200, b)));
+    assert!(s.loaded && !s.months.is_empty() && s.plan.is_some() && s.accounts.is_some());
+    assert!(s.live.again.is_some(), "asked for again");
+    assert!(s.live.next >= 1.0 + AGAIN, "but not over and over");
+}
+
+#[test]
+fn no_one_part_keeps_the_rest_away() {
+    fn same(_: &str, _: usize) -> String {
+        "\"1\"".into()
+    }
+    macro_rules! without {
+        ($path:literal, $status:expr, $body:expr) => {
+            first_time(&served(same, |p, b| if p == $path { ($status, $body.into()) } else { (200, b) }))
+        };
+    }
+    let s = without!("accounts", 200, r#"{"today":7}"#);
+    assert!(s.loaded && s.plan.is_some() && s.accounts.is_none() && s.missed(Part::Accounts) == Some("AC-D"));
+    let s = without!("plan", 503, "<html>");
+    assert!(s.loaded && s.plan.is_none() && s.accounts.is_some() && s.missed(Part::Plan) == Some("PL-S503"));
+    let s = without!("overview", 500, "");
+    assert!(s.loaded && !s.months.is_empty() && s.plan.is_some() && s.missed(Part::Overview) == Some("OV-S500"));
+    let s = without!("purchases", 200, r#"{"items":[{}]}"#);
+    assert!(!s.loaded && s.this_month().is_some() && s.missed(Part::Purchases) == Some("PU-D"));
+    for s in [without!("sort", 500, ""), without!("rules", 500, ""), without!("lenses", 200, "[]"), without!("me", 500, "")] {
+        assert!(s.loaded && s.plan.is_some() && s.live.missing.len() == 1 && s.live.again.is_some());
+    }
+    // All of it: it says so, and it isn't the connection.
+    let s = first_time(&served(same, |_, _| (503, "<html>".into())));
+    assert!(s.months.is_empty() && s.live.offline && s.live.trouble.is_some());
+    let s = first_time("http://127.0.0.1:9");
+    assert!(s.live.offline && s.live.trouble.is_none());
+}
+
+#[test]
+fn what_is_missing_comes_when_it_can_and_what_was_there_stays() {
+    let (mut s, b) = ready();
+    let epoch = s.live.epoch;
+    let plan = s.plan.clone();
+    s.hear(Answer::Budget(epoch, Ok(Some(Box::new(Budget { plan: None, missing: vec![(Part::Plan, "PL-D".into())], ..copy(&b) })))), &mut Tx::at(1.0));
+    assert!(plan.is_some() && s.plan == plan && s.missed(Part::Plan).is_some());
+    s.live.asked.clear();
+    s.try_again(&mut Tx::at(2.0));
+    assert!(s.live.asked.iter().any(|j| matches!(j, Job::Budget { tag, .. } if tag.is_empty())));
+    s.hear(Answer::Budget(epoch, Ok(Some(Box::new(copy(&b))))), &mut Tx::at(3.0));
+    assert!(s.live.missing.is_empty() && s.live.again.is_none());
 }

@@ -71,6 +71,9 @@ fn line_h(s: &State, p: &Purchase, said: Said, f: Frame) -> f32 {
 }
 
 pub fn view(s: &State, f: Frame) -> El {
+    if s.purchases.items.is_empty() && !s.loaded && s.is_live() {
+        return super::parts::on_its_way(s, crate::live::Part::Purchases, "Spending", f);
+    }
     let t = f.t;
     let said = Said::by(s);
     let list = if s.lines.is_empty() {

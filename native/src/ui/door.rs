@@ -63,14 +63,21 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
                 // Typing, what's typed has the room.
                 .children((f.keyboard <= f.bottom).then(|| wide("sign-out", "Sign out", false, None, f).mt(8.0).on_press(|s: &mut State| s.sign_out()))),
         ),
-        Auth::In if s.months.is_empty() => Some(
+        Auth::In if s.months.is_empty() => Some({
+            let (title, why) = match (&s.live.trouble, s.live.offline) {
+                (Some(code), _) => ("Budgy had a problem", Some(format!("It isn't your connection. It keeps trying. If it goes on, send this code: {code}"))),
+                (None, true) => ("No connection", Some("Budgy opens once this iPhone is online.".to_string())),
+                _ => ("Getting your budget…", None),
+            };
+            let stuck = why.is_some();
             page()
                 .center()
                 .gap(16.0)
-                .child(text(if s.live.offline { "Can't reach Budgy" } else { "Getting your budget…" }).role("status").font(HEAD).color(t.ink))
-                .children(s.live.offline.then(|| words("It keeps trying.".into())))
-                .children(s.live.offline.then(|| wide("sign-out", "Sign out", false, None, f).on_press(|s: &mut State| s.sign_out()))),
-        ),
+                .child(text(title).role("status").font(HEAD).color(t.ink))
+                .children(why.map(|w| text(w).font(BODY).color(t.muted).align(rune::Align::Center).wrap()))
+                .children(stuck.then(|| wide("try-again", "Try again", true, None, f).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx))))
+                .children(stuck.then(|| wide("sign-out", "Sign out", false, None, f).on_press(|s: &mut State| s.sign_out())))
+        }),
         Auth::In => None,
         Auth::Out(_) | Auth::Waiting => {
             // What the app is about, in its own terms: a month, and where today is in it.

@@ -1,6 +1,7 @@
 //! Budgy's server, `/api/v1` (budgy-api's src/lib/api/v1.ts), and this phone's sign-in in the Keychain. All of it
 //! blocks: never on the UI thread.
 
+use std::io::Read as _;
 use std::time::Duration;
 
 use rune::credentials::Credentials;
@@ -27,6 +28,9 @@ pub enum Error {
     NoHousehold(bool),
     /// Someone else changed it first, to this. Nothing was saved.
     Changed(Option<String>, String),
+    /// It answered, but not with anything this app can use: "S503" its status, "D" an answer it can't read, "T" parts
+    /// that never agreed. No fault of the connection.
+    Trouble(String),
     /// No answer. A change may or may not be saved; asking again is safe, since it says what it saw.
     Offline,
     /// The server's words for the person.
@@ -68,7 +72,8 @@ impl Client {
         if r.status() == 304 {
             return Ok(Read::Same);
         }
-        let tag = r.header("etag").unwrap_or("").to_string();
+        // Weakened on its way or not, it's the same moment.
+        let tag = r.header("etag").unwrap_or("").trim_start_matches("W/").to_string();
         Ok(Read::New(body(r)?, tag))
     }
 
@@ -223,7 +228,7 @@ impl Client {
                 }
             }
         }
-        Err(Error::Offline)
+        Err(Error::Trouble("T".into()))
     }
 
     fn change(&self, path: &str, sent: Value) -> Result<Changed, Error> {
@@ -275,7 +280,9 @@ impl Client {
 
 fn body<T: DeserializeOwned>(r: ureq::Response) -> Result<T, Error> {
     // Cut off, or not from Budgy (a hotel's sign-in page): no answer.
-    serde_json::from_reader(r.into_reader()).map_err(|_| Error::Offline)
+    let mut all = vec![];
+    r.into_reader().read_to_end(&mut all).map_err(|_| Error::Offline)?;
+    serde_json::from_slice(&all).map_err(|_| if serde_json::from_slice::<serde::de::IgnoredAny>(&all).is_ok() { Error::Trouble("D".into()) } else { Error::Offline })
 }
 
 fn answer(sent: Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, Error> {
@@ -297,7 +304,8 @@ fn answer(sent: Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, E
             said,
         ),
         // No fault of the change: it's tried again.
-        (429 | 500.., _) | (_, "") => Error::Offline,
+        (429 | 500.., _) => Error::Trouble(format!("S{status}")),
+        (_, "") => Error::Offline,
         _ => Error::Refused(said),
     })
 }
@@ -323,7 +331,7 @@ pub fn forget_token(base: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read as _, Write as _};
+    use std::io::Write as _;
 
     use super::*;
 
@@ -352,6 +360,13 @@ mod tests {
             "",
         ] {
             assert_eq!(told(r), Error::Offline, "{r}");
+        }
+        for (r, code) in [
+            ("HTTP/1.1 503 Busy\r\nConnection: close\r\n\r\n<html>error code: 1102", "S503"),
+            ("HTTP/1.1 429 Busy\r\nConnection: close\r\n\r\n", "S429"),
+            ("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"name\":7}", "D"),
+        ] {
+            assert_eq!(told(r), Error::Trouble(code.into()), "{r}");
         }
     }
 

@@ -6,6 +6,7 @@ use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::theme::{motion, rule, shape, space, *};
 use super::{Frame, TOUCH, figure, icons};
+use crate::live::Part;
 use crate::model::dollars;
 use crate::state::State;
 
@@ -456,10 +457,26 @@ impl Row {
 
 // ------------------------------------------------------------ Pages
 
-/// A tab whose part of the budget this phone hasn't had yet.
-pub fn on_its_way(s: &State, name: &str, f: Frame) -> El {
-    let said = if s.live.offline { format!("{name} shows once there's a connection") } else { format!("Getting {name}…") };
-    col().key("on-its-way").w_full().h_full().px(space::EDGE).center().child(text(said).role("status").font(BODY).color(f.t.muted).wrap())
+/// A tab whose part of the budget this phone hasn't had yet, and why if it couldn't.
+pub fn on_its_way(s: &State, part: Part, name: &str, f: Frame) -> El {
+    let t = f.t;
+    let c = col().key("on-its-way").w_full().h_full().px(space::EDGE).center().gap(6.0);
+    let again = || tool("try-again", "Try again", None, f).mt(8.0).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx));
+    let words = |w: String| text(w).font(SMALL).color(t.muted).align(rune::Align::Center).wrap();
+    if let Some(code) = s.missed(part).or(s.live.trouble.as_deref()) {
+        return c.child(text(format!("{name} didn't load")).role("status").font(HEAD).color(t.ink)).child(words(format!("Budgy had a problem. Code {code}"))).child(again());
+    }
+    if s.live.offline {
+        return c.child(text("No connection").role("status").font(HEAD).color(t.ink)).child(words(format!("{name} shows once this iPhone is online."))).child(again());
+    }
+    c.child(text(format!("Getting {name}…")).role("status").font(BODY).color(t.muted))
+}
+
+/// Over a part that's older than the rest: it couldn't be had this time.
+pub fn older(s: &State, part: Part, f: Frame) -> Option<El> {
+    let code = s.missed(part)?;
+    let said = text(format!("Not the newest. Code {code}")).role("status").font(SMALL).color(f.t.nice).wrap().w(0.0).grow(1.0).min_w(0.0);
+    Some(row().key("older").w_full().min_h(TOUCH).gap(12.0).center_y().child(said).child(words("try-again", "Try again", None, None, f.t.accent).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx))))
 }
 
 /// A page over the tabs: back, its name and one tool on one line, then what's on it.

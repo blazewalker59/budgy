@@ -9,6 +9,7 @@ use super::theme::{motion, space, *};
 use super::{Frame, TOUCH, figure, icons};
 use crate::model::{Account, Accounts, Money, Use, day, day_year, dollars, month_title};
 use crate::plan::Form;
+use crate::live::Part;
 use crate::state::{Page, State};
 
 /// A label's words and their ground, as the web has them (src/lib/model/labels.ts).
@@ -35,7 +36,7 @@ pub fn chip(s: &State, name: &str, f: Frame) -> El {
 }
 
 pub fn view(s: &State, f: Frame) -> El {
-    let Some(a) = &s.accounts else { return super::parts::on_its_way(s, "Accounts", f) };
+    let Some(a) = &s.accounts else { return super::parts::on_its_way(s, Part::Accounts, "Accounts", f) };
     let n = a.money_in.to_review;
     let tab = |key: &'static str, name: &'static str, money: bool| {
         subtab(key, name, s.on_money == money, if money { n } else { 0 }, f).on_press(move |s: &mut State, tx: &mut Tx| {
@@ -49,7 +50,8 @@ pub fn view(s: &State, f: Frame) -> El {
     let new = (!s.on_money).then(|| tool("new-account", "New", None, f).label("New Account").on_press(|s: &mut State| s.account_form(None)));
     let head = subtabs(vec![tab("held", "Accounts", false), tab("money-in", "Money in", true)], new, f);
     let inside = if s.on_money { money_in(a, f) } else { held(a, s, f) };
-    let feed = feed("accounts-scroll", inside.w_full().px(space::EDGE).pt(8.0).pb(f.end()).gap(space::PARTS));
+    let inside = col().gap(6.0).children(super::parts::older(s, Part::Accounts, f)).child(inside.w_full().gap(space::PARTS));
+    let feed = feed("accounts-scroll", inside.w_full().px(space::EDGE).pt(8.0).pb(f.end()));
     col().key("accounts").w_full().h_full().child(head).child(feed)
 }
 

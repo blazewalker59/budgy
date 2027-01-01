@@ -53,6 +53,10 @@ fn first() -> State {
         if std::env::var("BUDGY_DOOR").is_ok_and(|d| d == "join") {
             (s.live.auth, s.live.homeless, s.live.joins) = (live::Auth::In, true, true);
         }
+        // Signed in, with nothing to show: Budgy's doing, or the connection's.
+        if let Ok(why @ ("stuck" | "offline")) = std::env::var("BUDGY_DOOR").as_deref() {
+            (s.live.auth, s.live.offline, s.live.trouble) = (live::Auth::In, true, (why == "stuck").then(|| "OV-S503".into()));
+        }
         s
     } else if rune::is_headless() || touring {
         let mut s = State::demo();
@@ -65,6 +69,7 @@ fn first() -> State {
         // A phone that hasn't had its Plan or Accounts yet.
         if std::env::var("BUDGY_BARE").is_ok() {
             (s.plan, s.accounts) = (None, None);
+            s.live.missing = vec![(live::Part::Accounts, "AC-D".into()), (live::Part::Overview, "OV-S503".into())];
         }
         // One Store, one purchase most days: a real list's shape, made up.
         if std::env::var("BUDGY_ONE").is_ok() {

@@ -371,4 +371,55 @@ fn two_phones_keep_one_budget() {
     phones[0].edit(Edit::Held(gone), &mut Tx::at(now));
     settle(&mut phones, &mut now);
     assert!(phones[1].account("Jar").is_none());
+
+    // The Household's setup: the same, and of two at once the second is told.
+    use crate::house::{Ask, Setup};
+    for p in &mut phones {
+        p.open_house(&mut Tx::at(now));
+    }
+    settle(&mut phones, &mut now);
+    let was = phones[1].house.clone().unwrap().basics;
+    let named = |n: &str| Edit::House { to: Setup { name: n.into(), people: vec!["Kai".into()], ..was.clone() }, was: was.clone() };
+    phones[0].edit(named("One"), &mut Tx::at(now));
+    let undo = phones[0].edited.take();
+    settle(&mut phones, &mut now);
+    for p in &phones {
+        assert_eq!((p.house.as_ref().unwrap().basics.name.as_str(), held(p).owners), ("One", vec!["Joint".to_string(), "Kai".into()]));
+    }
+    phones[0].edited = undo;
+    phones[0].undo_edit(&mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert_eq!(phones[1].house.clone().unwrap().basics, was);
+    for (i, n) in [(0, "Mine"), (1, "Yours")] {
+        phones[i].edit(named(n), &mut Tx::at(now));
+    }
+    settle(&mut phones, &mut now);
+    // Whichever came first: the local server may have fallen over between them.
+    let told: Vec<bool> = phones.iter_mut().map(|p| p.live.notice.take().is_some()).collect();
+    let name = if told[1] { "Mine" } else { "Yours" };
+    let names = phones.each_ref().map(|p| p.house.as_ref().unwrap().basics.name.clone());
+    assert!(told[0] != told[1] && names == [name, name], "{told:?} {names:?}");
+
+    // Out of the Household nothing of it is left on that phone; its person's invitation brings it back.
+    if !phones[0].house.as_ref().unwrap().manage {
+        return;
+    }
+    let other = phones[0].house.as_ref().unwrap().members.iter().find(|m| !m.you).unwrap().clone();
+    phones[0].ask_house(Ask::Remove { member: other.id }, &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert!(phones[1].live.homeless && phones[1].live.joins && phones[1].is_live());
+    assert!(phones[1].purchases.items.is_empty() && phones[1].views.is_empty() && phones[1].accounts.is_none() && phones[1].house.is_none());
+    phones[0].form = Some(crate::plan::Form::Invite { email: rune::TextEdit::new(""), link: None });
+    phones[0].ask_house(Ask::Invite { email: other.email }, &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    let Some(crate::plan::Form::Invite { link: Some(link), .. }) = &phones[0].form else { panic!("{:?}", phones[0].asking.why) };
+    phones[1].asking.link = rune::TextEdit::new(link.clone());
+    phones[1].read_invitation(&mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    let (token, name) = phones[1].asking.invited.clone().unwrap();
+    assert_eq!(Some(name), phones[0].house.as_ref().map(|h| h.basics.name.clone()));
+    phones[1].ask_house(Ask::Join { token }, &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert!(!phones[1].live.homeless && phones[0].house.as_ref().unwrap().members.len() == 2);
+    agree(&phones);
 }

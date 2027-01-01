@@ -6,6 +6,7 @@ use rune_kit_core::shell::NavigationStackState;
 
 use rune::{Haptic, ImpactStrength, Spring, TextEdit, Tx};
 
+use crate::house::{Asking, House};
 use crate::demo;
 use crate::live::{Auth, Live, Save};
 use crate::model::{Accounts, Choice, Overview, Plan, Purchase, Purchases, Rules, Sort};
@@ -67,6 +68,8 @@ pub enum Page {
     Pay,
     /// One Account.
     Account,
+    /// The Household, this person's phones, and the way out.
+    House,
 }
 
 /// The purchase just given a Category: what Undo returns, and whether the totals have answered yet.
@@ -169,6 +172,8 @@ pub struct State {
     pub ruled: Option<crate::rules::Ruled>,
     pub plan: Option<Plan>,
     pub accounts: Option<Accounts>,
+    pub house: Option<House>,
+    pub asking: Asking,
     /// Accounts shows Money in, not the Accounts.
     pub on_money: bool,
     /// What the big chart on Accounts is of: net worth, what's held, what's owed.
@@ -190,8 +195,6 @@ pub struct State {
     pub form: Option<Form>,
     /// The change to Plan just made, for Undo.
     pub edited: Option<Edited>,
-    /// Who's signed in, or the way to: the sheet is open.
-    pub account: bool,
     pub tab: Tab,
     pub views: HashMap<String, Overview>,
     pub months: Vec<String>,
@@ -249,6 +252,8 @@ impl State {
             ruled: None,
             plan: None,
             accounts: None,
+            house: None,
+            asking: Asking::default(),
             on_money: false,
             side: 0,
             held: None,
@@ -260,7 +265,6 @@ impl State {
             empty_too: false,
             form: None,
             edited: None,
-            account: false,
             tab: Tab::Overview,
             at: 0,
             pager: Pager { x: rune::Live::new([0.0; 2]), from: 0, grab: 0.0, held: false, until: None, thrown: (0.0, 0.0, 0.0) },
@@ -298,6 +302,7 @@ impl State {
             rules: serde_json::from_str(include_str!("demo/rules.json")).expect("the demo's rules"),
             plan: serde_json::from_str(include_str!("demo/plan.json")).expect("the demo's Plan"),
             accounts: serde_json::from_str(include_str!("demo/accounts.json")).expect("the demo's Accounts"),
+            house: Some(crate::demo::first_house()),
             ..State::empty()
         };
         s.pager.from = at;

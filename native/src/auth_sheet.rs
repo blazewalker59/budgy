@@ -39,7 +39,7 @@ impl Anchor {
 }
 
 /// The app's window: the first scene's first.
-fn window() -> Option<Retained<AnyObject>> {
+pub(crate) fn window() -> Option<Retained<AnyObject>> {
     unsafe {
         let app: Option<Retained<AnyObject>> = msg_send![class!(UIApplication), sharedApplication];
         let scenes: Retained<AnyObject> = msg_send![&*app?, connectedScenes];

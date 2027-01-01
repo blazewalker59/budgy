@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::house::House;
 use crate::live::Save;
 use crate::model::{Accounts, Choice, Me, Overview, Plan, Purchases, Rules};
 
@@ -29,6 +30,8 @@ pub struct Views {
     pub plan: Option<Plan>,
     #[serde(default)]
     pub accounts: Option<Accounts>,
+    #[serde(default)]
+    pub house: Option<House>,
 }
 
 #[derive(Debug, Default, PartialEq)]

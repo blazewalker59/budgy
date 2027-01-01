@@ -21,11 +21,11 @@ pub fn head(name: String, f: Frame) -> El {
 }
 
 /// `edit` finds the field's text in the form that's open.
-pub fn field(key: &'static str, label: &'static str, now: &TextEdit, hint: &'static str, edit: fn(&mut Form) -> Option<&mut TextEdit>, f: Frame) -> El {
+pub fn field(key: impl Into<String>, label: impl Into<String>, now: &TextEdit, hint: &'static str, edit: impl Fn(&mut Form) -> Option<&mut TextEdit> + 'static, f: Frame) -> El {
     let t = f.t;
     text_input(now, TYPED)
-        .key(key)
-        .label(label)
+        .key(key.into())
+        .label(label.into())
         .single_line()
         .max_len(60)
         .placeholder(hint, t.muted)
@@ -36,7 +36,7 @@ pub fn field(key: &'static str, label: &'static str, now: &TextEdit, hint: &'sta
         .py(14.0)
         .radius(shape::FIELD)
         .fill(t.sunken)
-        .on_edit(move |s: &mut State| match s.form.as_mut().and_then(edit) {
+        .on_edit(move |s: &mut State| match s.form.as_mut().and_then(&edit) {
             Some(e) => e,
             None => &mut s.query,
         })
@@ -214,7 +214,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
         }
         Form::Bill(b) => ("Bill", bill(s, b, f)),
         Form::Pay(p) => ("Pay", pay(s, p, f)),
-        other => match super::account_forms::inside(s, other, f) {
+        other => match super::account_forms::inside(s, other, f).or_else(|| super::house::inside(s, other, f)) {
             Some(x) => x,
             None => return vec![],
         },

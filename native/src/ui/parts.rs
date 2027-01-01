@@ -63,8 +63,8 @@ pub fn main_action(key: &'static str, name: &'static str, on: bool, takes_away: 
 }
 
 /// An icon to press, a finger wide.
-pub fn round(key: &'static str, name: &'static str, glyph: &'static rune::Icon, size: f32, ink: Color) -> El {
-    el().key(key).role("button").label(name).focusable(true).size(TOUCH, TOUCH).center().press_scale(motion::PRESS_ICON).child(icon(glyph, size).color(ink))
+pub fn round(key: impl Into<String>, name: impl Into<String>, glyph: &'static rune::Icon, size: f32, ink: Color) -> El {
+    el().key(key.into()).role("button").label(name.into()).focusable(true).size(TOUCH, TOUCH).center().press_scale(motion::PRESS_ICON).child(icon(glyph, size).color(ink))
 }
 
 /// One of a few answers, in its own shape.

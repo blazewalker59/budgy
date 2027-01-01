@@ -6,10 +6,13 @@ mod api;
 pub mod auth_sheet;
 pub mod connect;
 pub mod demo;
+pub mod house;
 pub mod live;
 pub mod model;
 pub mod plan;
 pub mod rules;
+#[cfg(target_os = "ios")]
+mod share;
 pub mod state;
 mod store;
 #[cfg(feature = "tour")]
@@ -39,6 +42,10 @@ fn first() -> State {
     if door {
         let mut s = State::empty();
         s.live.auth = live::Auth::Out(None);
+        // Signed in, in no Household.
+        if std::env::var("BUDGY_DOOR").is_ok_and(|d| d == "join") {
+            (s.live.auth, s.live.homeless, s.live.joins) = (live::Auth::In, true, true);
+        }
         s
     } else if rune::is_headless() || touring {
         State::demo()

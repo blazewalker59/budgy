@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::accounts::{AccountForm, BalanceForm, Held, MoneyForm};
 use crate::demo;
+use crate::house::{HouseForm, Setup};
 use crate::live::Save;
 use crate::model::{Accounts, Bill, BillLine, Cadence, Label, Overview, PayCadence, PayLine, PaySchedule, Plan, PlanCategory, Status, Tag, TargetFrom, dollars, month_title, next_month, parse_dollars};
 use crate::state::{Only, Page, State, UNDO_FOR};
@@ -28,6 +29,8 @@ pub enum Edit {
     Pay { to: Option<PaySchedule>, was: Option<PaySchedule> },
     /// Something on Accounts.
     Held(Held),
+    /// The Household's name, day and people.
+    House { to: Setup, was: Setup },
 }
 
 impl Edit {
@@ -43,6 +46,7 @@ impl Edit {
             Edit::Bill { to, was } => Edit::Bill { to: was, was: to },
             Edit::Pay { to, was } => Edit::Pay { to: was, was: to },
             Edit::Held(h) => Edit::Held(h.undone()),
+            Edit::House { to, was } => Edit::House { to: was, was: to },
         }
     }
 
@@ -66,6 +70,9 @@ impl Edit {
         if let (Edit::Held(a), Edit::Held(b)) = (self, other) {
             return a.with(b);
         }
+        if let (Edit::House { .. }, Edit::House { .. }) = (self, other) {
+            return true;
+        }
         (bill(self).is_some() && bill(self) == bill(other)) || (category(self).is_some() && category(self) == category(other))
     }
 
@@ -86,6 +93,7 @@ impl Edit {
             Edit::Bill { was: Some(b), .. } => format!("{} deleted", b.name),
             Edit::Pay { was: Some(p), .. } => format!("{}'s pay deleted", p.name),
             Edit::Held(h) => h.words(),
+            Edit::House { .. } => "Household saved".into(),
             Edit::Bill { .. } | Edit::Pay { .. } => String::new(),
         }
     }
@@ -158,7 +166,7 @@ impl Edit {
                     None => plan.pay.schedules.push(PayLine { next: p.anchor.clone(), schedule: p.clone(), monthly: 0 }),
                 }
             }
-            Edit::Held(_) => {}
+            Edit::Held(_) | Edit::House { .. } => {}
         }
     }
 }
@@ -234,6 +242,13 @@ pub enum Form {
     /// Where net worth is counted from.
     Start { date: String, month: String },
     Label { was: Label, name: TextEdit, color: String },
+    House(Box<HouseForm>),
+    /// Someone here: hand the Household over (true), or take them out of it.
+    Member { id: String, sure: Option<bool> },
+    /// The link, once it's made.
+    Invite { email: TextEdit, link: Option<String> },
+    Invited { id: String },
+    Phone { id: String },
     /// Whether to delete an Account, which can't be undone.
     Sure { account: String },
 }
@@ -323,6 +338,9 @@ impl State {
 
     /// Puts a change on screen.
     pub(crate) fn show_edit(&mut self, edit: &Edit) {
+        if let Edit::House { to, .. } = edit {
+            return self.show_house(to);
+        }
         if let (Edit::Held(h), Some(a)) = (edit, &mut self.accounts) {
             return h.apply(a);
         }
@@ -394,6 +412,8 @@ impl State {
         let named = |t: &TextEdit| Some(t.text.trim().to_string()).filter(|n| !n.is_empty() && n.chars().count() <= 60);
         Some(match self.form.as_ref()? {
             form @ (Form::Balance(_) | Form::Account(_) | Form::Money(_) | Form::Start { .. } | Form::Label { .. } | Form::Sure { .. }) => Edit::Held(self.held_edit(form)?),
+            Form::House(h) => self.house_edit(h)?,
+            Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } => return None,
             Form::Target { category, amount, from } => {
                 let to = if amount.text.trim().is_empty() { None } else { Some(parse_dollars(&amount.text)?) };
                 let was = self.plan_category(category)?.targets.iter().find(|t| t.starts_month == *from).map(|t| t.amount);
@@ -438,6 +458,7 @@ impl State {
             Edit::Bill { to, was } => to == was,
             Edit::Pay { to, was } => to == was,
             Edit::Held(h) => h.same(),
+            Edit::House { to, was } => to == was,
             _ => false,
         };
         if same {

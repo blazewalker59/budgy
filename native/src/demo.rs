@@ -6,8 +6,10 @@ use std::collections::HashMap;
 
 use crate::accounts::{Held, regroup};
 use crate::model::{CategoryRow, Overview, Plan, PlanCategory, Purchase, Tag, Use};
+use crate::house::{Ask, House, Invite, Member, Phone, Setup, Told, Zone};
 use crate::plan::Edit;
 use crate::state::State;
+use rune::Tx;
 
 pub const UNSORTED: &str = "Uncategorized";
 
@@ -121,4 +123,44 @@ pub fn reworth(s: &mut State, edit: &Edit) {
         }
         o.everyday.spent += sign * off;
     }
+}
+
+/// The demo's Household: made up, like the rest.
+pub fn first_house() -> House {
+    let member = |id: &str, name: &str, owner: bool, you: bool| Member { id: id.into(), name: name.into(), email: format!("{id}@example.com"), owner, you };
+    let phone = |id: &str, name: &str, day: &str, here: bool| Phone { id: id.into(), name: name.into(), last_used_at: format!("{day}T12:00:00Z"), here };
+    House {
+        basics: Setup { name: "Maple Street".into(), time_zone: "America/New_York".into(), people: vec!["Riley".into(), "Sam".into()] },
+        zone: "New York (America)".into(),
+        manage: true,
+        members: vec![member("sam", "Sam", true, true), member("riley", "Riley", false, false)],
+        invites: vec![],
+        phones: vec![phone("this", "iPhone", "2026-12-18", true), phone("old", "iPhone", "2026-10-02", false)],
+    }
+}
+
+/// Answers for the server, at once. Its links go nowhere.
+pub fn house(s: &mut State, ask: &Ask, tx: &mut Tx) {
+    let Some(mut h) = s.house.clone() else { return };
+    match ask {
+        Ask::SignOut { phone } => h.phones.retain(|p| p.id != *phone),
+        Ask::Uninvite { id } => h.invites.retain(|i| i.id != *id),
+        Ask::Remove { member } => h.members.retain(|m| m.id != *member),
+        Ask::Owner { member } => {
+            h.members.iter_mut().for_each(|m| m.owner = m.id == *member);
+            (h.manage, h.invites) = (false, vec![]);
+        }
+        Ask::Invite { email } => {
+            h.invites.retain(|i| i.email != *email);
+            h.invites.push(Invite { id: email.clone(), email: email.clone(), expires: "2026-12-25T12:00:00Z".into() });
+            return s.heard_house(ask, Ok(Told::Link("https://budgy.example/join/only-a-demo".into(), Box::new(h))), tx);
+        }
+        Ask::Zones => {
+            let some = [("America/Chicago", "Chicago (America)"), ("America/Denver", "Denver (America)"), ("America/Los_Angeles", "Los Angeles (America)"), ("America/New_York", "New York (America)")];
+            s.asking.zones = some.map(|(id, name)| Zone { id: id.into(), name: name.into() }).into();
+            return;
+        }
+        Ask::Look | Ask::Invited { .. } | Ask::Join { .. } => return,
+    }
+    s.heard_house(ask, Ok(Told::House(Box::new(h))), tx);
 }

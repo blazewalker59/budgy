@@ -109,7 +109,7 @@ fn header(s: &State, f: Frame) -> El {
         .center_y()
         .children(words.map(|w| text(w).font(SMALL).color(if s.live.offline { t.muted } else { t.accent })))
         .child(icon(&icons::PERSON, 22.0).color(t.accent))
-        .on_press(|s: &mut State| s.account = true);
+        .on_press(|s: &mut State, tx: &mut Tx| s.open_house(tx));
     let head = col().key("header").w_full().pt(f.top).px(EDGE);
     if f.narrow() {
         return head.child(title).child(restart);

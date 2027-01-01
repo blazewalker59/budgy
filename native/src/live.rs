@@ -13,6 +13,7 @@ use rune::{AppHandle, Haptic, HapticOutcome, Tx};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{self, Client, Error, Read};
+use crate::house::{Ask, Told};
 use crate::connect::{Attempt, Closed, SignInError, Way};
 use crate::accounts::{Day, Held};
 use crate::model::{Accounts, AlwaysWas, Changed, Me, Overview, Plan, Purchases, Rule, Rules, Sort, dollars};
@@ -93,6 +94,8 @@ pub struct Live {
     pub me: Option<Me>,
     /// The person isn't in a Household yet.
     pub homeless: bool,
+    /// An invitation can be taken here.
+    pub joins: bool,
     /// The last try didn't reach Budgy.
     pub offline: bool,
     /// When what's shown was last known to be the newest, in Unix seconds.
@@ -126,12 +129,14 @@ pub enum Job {
     /// All of it, unless it's still at `tag`.
     Budget { tag: String, month: Option<String> },
     Month(String),
+    House(Ask),
 }
 
 pub enum Answer {
     Saved(Save, Result<Box<Changed>, Error>),
     Budget(u64, Result<Option<Box<Budget>>, Error>),
     Month(String, Result<Box<(Overview, String)>, Error>),
+    House(Ask, Result<Told, Error>),
 }
 
 pub struct Budget {
@@ -196,6 +201,10 @@ impl Job {
                 Answer::Saved(s, r.map(Box::new))
             }
             Job::Budget { tag, month } => Answer::Budget(epoch, budget(c, &tag, month.as_deref()).map(|b| b.map(Box::new))),
+            Job::House(ask) => {
+                let r = ask.run(c);
+                Answer::House(ask, r)
+            }
             Job::Month(m) => {
                 let r = match c.overview(Some(&m), None) {
                     Ok(Read::New(o, tag)) => Ok(Box::new((o, tag))),
@@ -214,6 +223,9 @@ fn budget(c: &Client, tag: &str, month: Option<&str>) -> Result<Option<Budget>, 
         return Ok(None);
     }
     let me = c.me()?;
+    if me.household.is_none() {
+        return Err(Error::NoHousehold(me.joins));
+    }
     for _ in 0..4 {
         let Read::New(first, tag) = c.overview(None, None)? else { return Err(Error::Offline) };
         let mut overviews = vec![first];
@@ -273,6 +285,7 @@ impl State {
         self.live = Live { auth: Auth::In, client: Some(client), session, at: v.at, me: v.me, saves: copy.saves.into(), ..Live::default() };
         self.live.tag = if whole { v.tag } else { String::new() };
         (self.months, self.views, self.choices, self.rules, self.plan, self.accounts) = (v.months, v.overviews, v.choices, v.rules, v.plan, v.accounts);
+        self.house = v.house;
         if let Some(o) = self.views.values().next() {
             self.today = o.today.clone();
         }
@@ -334,7 +347,7 @@ impl State {
 
     // ------------------------------------------------------------ Asking
 
-    fn ask(&mut self, job: Job) {
+    pub(crate) fn ask(&mut self, job: Job) {
         #[cfg(test)]
         self.live.asked.push(job);
         #[cfg(not(test))]
@@ -386,6 +399,7 @@ impl State {
             rules: self.rules.clone(),
             plan: self.plan.clone(),
             accounts: self.accounts.clone(),
+            house: self.house.clone(),
         };
         let session = self.live.session;
         std::thread::spawn(move || store::keep_views(session, &v));
@@ -411,6 +425,7 @@ impl State {
             self.live.sending = true;
             return self.ask(Job::Save(save));
         }
+        self.look_at_house(tx);
         if self.live.reading {
             return;
         }
@@ -437,6 +452,7 @@ impl State {
     pub fn hear(&mut self, answer: Answer, tx: &mut Tx) {
         match answer {
             Answer::Saved(save, r) => self.heard_save(&save, r, tx),
+            Answer::House(ask, r) => self.heard_house(&ask, r, tx),
             Answer::Budget(epoch, r) => {
                 self.live.reading = false;
                 match r {
@@ -477,11 +493,20 @@ impl State {
         self.live.next = tx.clock() + CHECK;
     }
 
-    fn failed(&mut self, e: Error, tx: &mut Tx) {
+    /// Ask for the newest right away.
+    pub(crate) fn soon(&mut self, tx: &mut Tx) {
+        (self.live.next, self.live.fails) = (tx.clock(), 0);
+        self.live.tag.clear();
+    }
+
+    pub(crate) fn failed(&mut self, e: Error, tx: &mut Tx) {
         match e {
             Error::SignedOut(why) => self.ended(why),
-            Error::NoHousehold => {
-                self.live.homeless = true;
+            Error::NoHousehold(joins) => {
+                if !self.live.homeless {
+                    self.out_of_house();
+                }
+                (self.live.homeless, self.live.joins) = (true, joins);
                 self.live.next = tx.clock() + CHECK;
             }
             _ => {
@@ -779,6 +804,18 @@ impl State {
                 let _ = c.sign_out();
             }
         });
+    }
+
+    /// Taken out of the Household, or not in one yet: still signed in, but none of a budget stays here.
+    fn out_of_house(&mut self) {
+        let live = std::mem::take(&mut self.live);
+        let rev = self.lines_rev + 1;
+        *self = State { lines_rev: rev, ..State::empty() };
+        self.live = Live { auth: Auth::In, client: live.client, fails: live.fails, epoch: live.epoch + 1, ..Live::default() };
+        if HANDLE.get().is_some() {
+            store::clear();
+        }
+        self.live.session = if HANDLE.get().is_some() { store::begin() } else { live.session };
     }
 
     /// The server no longer takes this sign-in.

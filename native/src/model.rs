@@ -731,6 +731,9 @@ pub struct Me {
     pub name: String,
     pub email: String,
     pub household: Option<Household>,
+    /// The server takes an invitation from a phone.
+    #[serde(default)]
+    pub joins: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

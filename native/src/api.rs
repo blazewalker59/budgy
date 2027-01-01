@@ -8,6 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::connect::encode;
+use crate::house::{House, Zone};
 use crate::accounts::Held;
 use crate::model::{Accounts, AlwaysWas, Changed, Me, Overview, Plan, Purchases, Rule, Rules, Sort};
 use crate::plan::Edit;
@@ -20,7 +21,8 @@ const PAGE: usize = 1000;
 pub enum Error {
     /// The token is spent, or the person is no longer admitted: forget what's on the phone.
     SignedOut(String),
-    NoHousehold,
+    /// And whether an invitation can be taken here.
+    NoHousehold(bool),
     /// Someone else changed it first, to this. Nothing was saved.
     Changed(Option<String>, String),
     /// No answer. A change may or may not be saved; asking again is safe, since it says what it saw.
@@ -70,6 +72,23 @@ impl Client {
 
     pub fn me(&self) -> Result<Me, Error> {
         body(answer(self.request("GET", "me").call())?)
+    }
+
+    pub fn house(&self) -> Result<House, Error> {
+        body(answer(self.request("GET", "household").call())?)
+    }
+
+    pub fn zones(&self) -> Result<Vec<Zone>, Error> {
+        #[derive(serde::Deserialize)]
+        struct All {
+            zones: Vec<Zone>,
+        }
+        body::<All>(answer(self.request("GET", "household/zones").call())?).map(|a| a.zones)
+    }
+
+    /// Something about who's here: one name and its value.
+    pub fn tell<T: DeserializeOwned>(&self, path: &str, name: &str, value: &str) -> Result<T, Error> {
+        body(answer(self.request("POST", path).set("Content-Type", "application/json").send_string(&json!({ name: value }).to_string()))?)
     }
 
     /// Whether anything is new since `tag`: its new one if so.
@@ -128,6 +147,7 @@ impl Client {
             Edit::Bill { to: None, was } => ("bills/delete", json!({ "was": was })),
             Edit::Pay { to: Some(to), was } => ("pay/save", json!({ "pay": to, "was": was })),
             Edit::Pay { to: None, was } => ("pay/delete", json!({ "was": was })),
+            Edit::House { to, was } => ("household/save", json!({ "setup": to, "was": was })),
             Edit::Held(h) => match h {
                 Held::Account { name, to: Some(to), was, balance } => {
                     let mut sent = json!({ "name": name, "account": to, "was": was });
@@ -240,7 +260,7 @@ fn answer(sent: Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, E
     Err(match (status, error["code"].as_str().unwrap_or("")) {
         // Only Budgy's own word for it clears the phone: anything between could answer 401 or 403.
         (401, "signed_out") | (403, "not_allowed") => Error::SignedOut(said),
-        (403, "no_household") => Error::NoHousehold,
+        (403, "no_household") => Error::NoHousehold(false),
         (409, "changed") => Error::Changed(
             // Money comes as cents.
             error["now"].as_str().map(Into::into).or_else(|| error["now"].as_i64().map(|n| n.to_string())),

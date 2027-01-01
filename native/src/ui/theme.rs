@@ -147,6 +147,8 @@ pub enum Thing {
     Rule,
     Account,
     MoneyIn,
+    Person,
+    Phone,
 }
 
 /// A kind's own look.
@@ -171,7 +173,7 @@ impl Theme {
             Thing::Purchase | Thing::Rule | Thing::Pay => Look { row: 64.0, ..plain },
             Thing::Category => Look { title: BODY, end: BODY_BOLD, row: 44.0, ..plain },
             Thing::Bill => Look { mark: self.planned, ..plain },
-            Thing::Account | Thing::MoneyIn => plain,
+            Thing::Account | Thing::MoneyIn | Thing::Person | Thing::Phone => plain,
         }
     }
 }

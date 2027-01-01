@@ -1,9 +1,9 @@
-//! The way in, and the sheet that says whose budget this is.
+//! The way in.
 
-use rune::{Color, El, ScrollSpec, TextStyle, Transition, Tx, col, el, icon, row, text};
+use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 
-use super::theme::{motion, shape, *};
-use super::{Frame, TOUCH, icons};
+use super::theme::{motion, *};
+use super::{Frame, icons};
 use crate::live::{Auth, unix_now};
 use crate::state::State;
 
@@ -22,7 +22,7 @@ pub fn offline(at: u64) -> String {
     format!("Offline, {since} old")
 }
 
-fn wide(key: &'static str, name: &'static str, main: bool, mark: Option<El>, f: Frame) -> El {
+pub fn wide(key: &'static str, name: &'static str, main: bool, mark: Option<El>, f: Frame) -> El {
     let t = f.t;
     row()
         .key(key)
@@ -53,12 +53,14 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
         Auth::Checking => Some(el()),
         Auth::In if s.live.homeless => Some(
             page()
+                .pb(if f.keyboard > f.bottom { f.keyboard + 12.0 } else { f.bottom.max(20.0) + 12.0 })
                 .justify_center()
                 .gap(16.0)
                 .child(text("You're not in a Household yet").role("heading").font(TITLE).color(t.ink).wrap())
-                .child(words("Open your invitation, or set one up at budgy.bid. It shows here by itself.".into()))
-                .child(el().h(8.0))
-                .child(wide("sign-out", "Sign out", false, None, f).on_press(|s: &mut State| s.sign_out())),
+                .child(words(if s.live.joins { "Ask someone in yours to invite you." } else { "Open your invitation, or set one up at budgy.bid. It shows here by itself." }.into()))
+                .children(s.live.joins.then(|| super::house::join(s, f)))
+                // Typing, what's typed has the room.
+                .children((f.keyboard <= f.bottom).then(|| wide("sign-out", "Sign out", false, None, f).mt(8.0).on_press(|s: &mut State| s.sign_out()))),
         ),
         Auth::In if s.months.is_empty() => Some(
             page()
@@ -112,68 +114,4 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
             )
         }
     }
-}
-
-/// Whose budget this is, and the way out.
-pub fn account(s: &State, f: Frame) -> Vec<El> {
-    if !s.account {
-        return vec![];
-    }
-    let t = f.t;
-    let mut inside = col().w_full().px(20.0).pt(26.0).gap(18.0);
-    if s.is_live() {
-        let me = s.live.me.as_ref();
-        let name = me.and_then(|m| m.household.as_ref()).map_or("Your Household".into(), |h| h.name.clone());
-        let mut who = col().w_full().gap(4.0).child(text(name).role("heading").font(HEAD).color(t.ink).wrap());
-        if let Some(m) = me {
-            who = who.child(text(m.email.clone()).font(BODY).color(t.muted).wrap());
-        }
-        inside = inside.child(who);
-        // Signing out leaves these behind.
-        let n = s.live.saves.len();
-        if n > 0 {
-            let words = if n == 1 { "1 change isn't saved yet.".into() } else { format!("{n} changes aren't saved yet.") };
-            inside = inside.child(text(words).font(BODY).color(t.over).wrap());
-        }
-        inside = inside.child(wide("sign-out", "Sign out", false, None, f).on_press(|s: &mut State| s.sign_out()));
-    } else {
-        inside = inside
-            .child(text("Demo").role("heading").font(HEAD).color(t.ink))
-            .child(
-                col()
-                    .w_full()
-                    .gap(12.0)
-                    .child(wide("leave-demo", "Sign in", true, None, f).on_press(|s: &mut State| {
-                        *s = State::empty();
-                        s.live.auth = Auth::Out(None);
-                    }))
-                    .child(wide("restart", "Restart demo", false, None, f).on_press(|s: &mut State, tx: &mut Tx| s.start_over(tx))),
-            );
-    }
-    let slide = motion::SHEET_IN;
-    let panel = col()
-        .key("account-sheet")
-        .pin(Some(0.0), None, Some(0.0), Some(0.0))
-        .raise()
-        .role("dialog")
-        .label("Account")
-        .modal(true, |s: &mut State| s.account = false)
-        .pb(f.bottom + 20.0)
-        .corners([shape::SHEET, shape::SHEET, 0.0, 0.0])
-        .fill(t.surface)
-        .child(inside)
-        .child(row().h(TOUCH / 4.0))
-        .transition(Transition::offset(0.0, 320.0))
-        .transition_motion(slide, motion::SHEET_OUT);
-    let scrim = el()
-        .key("account-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .raise()
-        .a11y_hidden()
-        .fill(Color::BLACK.alpha(if t.dark { 0.55 } else { 0.32 }))
-        .on_press(|s: &mut State| s.account = false)
-        .focusable(false);
-    vec![scrim, panel]
 }

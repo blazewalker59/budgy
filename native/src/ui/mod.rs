@@ -3,6 +3,7 @@
 pub mod account_forms;
 pub mod accounts;
 pub mod door;
+pub mod house;
 pub mod icons;
 pub mod chart;
 pub mod forms;
@@ -80,6 +81,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 (Page::Category, _) => ("category", plan::category(s, f)),
                 (Page::Bill, _) => ("bill", plan::bill(s, f)),
                 (Page::Pay, _) => ("pay", plan::pay(s, f)),
+                (Page::House, _) => ("house", house::view(s, f)),
                 (Page::Account, _) => ("account", accounts::one(s, f)),
                 (Page::Tabs, Tab::Accounts) => ("tabs", accounts::view(s, f)),
                 (Page::Tabs, Tab::Plan) => ("tabs", plan::view(s, f)),
@@ -89,7 +91,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             NavigationPage::new(key, "", page).hide_bar(true).background(f.t.background)
         })
         .build(&Kit::neutral(f.t.dark));
-    col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(asked(s, f).or_else(|| undo(s, f))).children(sheet::view(s, f)).children(rules::sheet(s, f)).children(forms::sheet(s, f)).children(door::account(s, f))
+    col().key("root").w_full().h_full().fill(f.t.background).child(body).child(tabs(s, f)).children(asked(s, f).or_else(|| undo(s, f))).children(sheet::view(s, f)).children(rules::sheet(s, f)).children(forms::sheet(s, f))
 }
 
 /// The Store Rule there is to make of what was just done. Never made by itself, and it says what it does.

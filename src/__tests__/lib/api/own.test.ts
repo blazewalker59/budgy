@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { testDatabase } from '../../helpers/d1'
 import type { DatabaseSync } from 'node:sqlite'
 import type { CloudflareEnv } from '@/lib/db'
+import type { AccountsView } from '@/lib/api/accountsView'
+import type { OverviewView } from '@/lib/api/views'
 import type { AgentsView } from '@/lib/api/agents'
 import type { SetupView } from '@/lib/api/setupView'
 import type { FileView, UpdatesView } from '@/lib/api/updates'
@@ -273,6 +275,61 @@ describe('a file', () => {
         })
       ).status,
     ).toBe(413)
+  })
+})
+
+describe('Accounts of one person, or one kind', () => {
+  it('come to what only theirs do, in the phone’s own Household', async () => {
+    const own = (name: string, owner: string, kind: AccountKind) =>
+      saveAccount(
+        scopes.a,
+        {
+          name,
+          owner,
+          kind,
+          institution: null,
+          closed: false,
+          securedBy: null,
+        },
+        true,
+      )
+    await own('Kim Savings', 'Kim', 'savings')
+    await own('Kim Card', 'Kim', 'credit')
+    const held: Array<[string, number]> = [
+      ['Kim Savings', 90000],
+      ['Kim Card', 20000],
+      ['Checking', 50000],
+    ]
+    for (const [account, amount] of held)
+      for (const date of ['2026-11-01', '2026-12-01'])
+        await ok(sam, 'balances/save', { account, date, amount, was: null })
+    const view = (query: string, who = sam) =>
+      ok<AccountsView>(who, `accounts${query}`)
+    expect((await view('')).worth.net).toBe(120000)
+    const kim = await view('?person=Kim')
+    expect(kim.worth).toMatchObject({ assets: 90000, debts: 20000, net: 70000 })
+    expect(kim.time.net.at(-1)).toBe(70000)
+    expect(kim.accounts.map((a) => a.name).sort()).toEqual([
+      'Kim Card',
+      'Kim Savings',
+    ])
+    expect(kim.owners).toContain('Joint')
+    expect((await view('?kind=Cash')).worth.net).toBe(140000)
+    expect((await view('?person=Kim&kind=Cash')).worth.net).toBe(90000)
+    expect((await view('?kind=Nope')).accounts).toEqual([])
+    expect((await view('?person=Kim', bob)).accounts).toEqual([])
+  })
+
+  it('a month reads as a message', async () => {
+    await ok(sam, 'uploads/save', save('Card', CARD))
+    const said = async (who: string, query = '') =>
+      (await ok<OverviewView>(who, `overview${query}`)).summary
+    expect(await said(sam)).toMatch(
+      /^December 2026\nEveryday: \$33\n[^]*- Book Store: \$20 \(1\)\n- Corner Shop: \$13 \(1\)$/,
+    )
+    const lens = encodeURIComponent(JSON.stringify({ people: ['Joint'] }))
+    expect(await said(sam, `?lens=${lens}`)).toMatch(/^December 2026 \(Joint\)/)
+    expect(await said(bob)).not.toContain('Shop')
   })
 })
 

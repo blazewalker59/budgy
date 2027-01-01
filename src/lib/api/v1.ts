@@ -416,8 +416,13 @@ const READS: Partial<Record<string, Read>> = {
   /** Filters kept under a name, for the whole Household. */
   'GET lenses': async (book) => ({ lenses: (await book()).ix.ledger.lenses }),
 
-  'GET accounts': async (book, _, { owners }, scope) =>
-    accountsView(await book(), await listMoneyIn(scope), owners),
+  /** `person` or `kind`, a group's title: only those Accounts, and what
+   * they come to. */
+  'GET accounts': async (book, query, { owners }, scope) =>
+    accountsView(await book(), await listMoneyIn(scope), owners, {
+      person: query.get('person') ?? undefined,
+      kind: query.get('kind') ?? undefined,
+    }),
 
   /** What the bank calls purchases, and the Category each name means. */
   'GET bank-categories': async (_book, _query, _household, scope) => ({

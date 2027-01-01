@@ -94,6 +94,14 @@ for (const month of monthRange('2026-12', 12))
     }
 buy('2026-09-03', 'Anchor Insurance', 'Insurance', 2, 64200)
 buy('2026-12-06', 'Hearth Goods', 'Household', 0, -3450)
+// Two that came twice, from the bank and from an export.
+for (const [day, store, category, amount] of [
+  ['2026-11-21', 'Birch & Co', 'Shopping', 5425],
+  ['2026-10-30', 'Parkside Vet', 'Pets', 8800],
+] as const) {
+  buy(day, store, category, 1, amount)
+  buy(day, `${store} 0442`, category, 1, amount, { synced: true })
+}
 buy('2026-12-12', 'Toy Attic', 'Kids', 1, 6840, { note: 'Gift for Theo' })
 const NEW: Array<[string, number, number, number]> = [
   ['Pinecone Outfitters', 17, 1, 12840],
@@ -306,6 +314,19 @@ save(
   ['Sam', 'Riley'].map((person) => ({ person, plan: planView(book, person) })),
 )
 save('accounts.json', accountsView(book, moneyIn, owners))
+save('bank-categories.json', {
+  categories: [
+    ['Merchandise', 41, 12, 318240, null],
+    ['Restaurants', 63, 0, 184310, 'Drinks & dining'],
+    ['Travel', 6, 2, 92075, null],
+  ].map(([name, purchases, unsorted, spent, means]) => ({
+    name,
+    purchases,
+    unsorted,
+    spent,
+    means,
+  })),
+})
 const months = monthRange('2026-12', 6)
 save('spending.json', [
   ...PERIODS.filter((p) => p !== 'month').map((period) =>

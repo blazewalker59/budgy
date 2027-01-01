@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ledger, plan, txn } from '@test/factories'
+import type { Txn } from '@/lib/model/types'
 import { indexLedger } from '@/lib/model/ledger'
-import { schedule } from '@/lib/model/plans'
+import { buildBook } from '@/lib/model/book'
 import { budgetAlerts } from '@/lib/model/alerts'
 import { dailyDigest } from '@/lib/model/digest'
 
@@ -12,9 +13,10 @@ const TARGETS = [
 ]
 
 function alertsFor(txns: Parameters<typeof ledger>[0], today: string) {
-  const ix = indexLedger(ledger({ targets: TARGETS, ...txns }))
-  const occ = schedule(ix, '2026-01-01', '2027-12-31')
-  return budgetAlerts(ix, today, occ)
+  // Due dates count from the Ledger's first purchase.
+  const first = txn({ date: '2026-01-05', amount: 100 })
+  const all = { ...txns, txns: [first, ...(txns?.txns ?? [])] }
+  return budgetAlerts(buildBook(ledger({ targets: TARGETS, ...all }), today))
 }
 
 describe('budgetAlerts', () => {
@@ -88,10 +90,30 @@ describe('budgetAlerts', () => {
       amount: 120_000,
     })
     const late = alertsFor(
-      { plans: [plan({ anchor: '2026-10-01' })] },
+      {
+        plans: [plan({ anchor: '2026-10-01' })],
+        txns: [txn({ date: '2026-10-07', store: 'Kroger', amount: 2_000 })],
+      },
       '2026-10-08',
     )
     expect(late.find((a) => a.kind === 'bill-late')?.severity).toBe('high')
+  })
+
+  it('says a bill is overdue only when nothing explains it', () => {
+    const plans = [plan({ anchor: '2026-10-01' })]
+    const late = (today: string, txns: Array<Txn> = []) =>
+      alertsFor({ plans, txns }, today).some((a) => a.kind === 'bill-late')
+    const other = (date: string, over: Partial<Txn> = {}) =>
+      txn({ date, store: 'Kroger', amount: 2_000, ...over })
+    expect(late('2026-10-08', [other('2026-10-07')])).toBe(true)
+    // It may not have posted, or its Account may be behind.
+    expect(late('2026-10-03', [other('2026-10-02')])).toBe(false)
+    expect(late('2026-10-08', [other('2026-09-28')])).toBe(false)
+    // Under another name, for about as much.
+    const like = { store: 'Auto Owners 800', amount: 119_000 }
+    expect(
+      late('2026-10-08', [other('2026-10-02', like), other('2026-10-07')]),
+    ).toBe(false)
   })
 
   it('mentions a large purchase from the last week, but not a planned one', () => {

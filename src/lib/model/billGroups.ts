@@ -3,7 +3,7 @@
  * website and the iPhone, so both say the same. Pure.
  */
 import { matchWindowDays, monthlySetAside } from './plans'
-import { addDays, addMonths, monthRange, shiftMonth } from './dates'
+import { addDays, addMonths, monthRange, needsYear, shiftMonth } from './dates'
 import { CADENCE_MONTHS } from './types'
 import type { Book } from './book'
 import type { Cadence, Plan } from './types'
@@ -121,10 +121,8 @@ function ordinal(n: number): string {
 export function billWhen(p: Plan, today: string): string {
   const all = days(p)
   if (p.cadence === 'once') {
-    const plain =
-      p.anchor.slice(0, 4) === today.slice(0, 4) ||
-      (p.anchor >= today && p.anchor < addMonths(today, 12))
-    return named(p.anchor.slice(5)) + (plain ? '' : ` ’${p.anchor.slice(2, 4)}`)
+    const year = needsYear(p.anchor, today) ? ` ’${p.anchor.slice(2, 4)}` : ''
+    return named(p.anchor.slice(5)) + year
   }
   if (p.cadence === 'monthly')
     return all[0] === '31' ? 'Last day' : ordinal(Number(all[0]))

@@ -1,6 +1,8 @@
 /**
  * The iPhone app's demo Household, entirely made up, answered by the real
- * views: `bun scripts/phone-demo.ts <native/src/demo>` writes its JSON.
+ * views: `bun scripts/phone-demo.ts <native/src/demo>` writes its JSON. With
+ * a day after it, the same Household as if that were today: a new year, a
+ * month's first or last day, a leap day.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -20,9 +22,10 @@ import { accountsView } from '@/lib/api/accountsView'
 import { planView } from '@/lib/api/planView'
 import { buildBook } from '@/lib/model/book'
 import { DEFAULT_CATEGORIES } from '@/lib/model/defaults'
-import { addDays, monthRange } from '@/lib/model/dates'
+import { addDays, daysBetween, monthRange } from '@/lib/model/dates'
 
 const TODAY = '2026-12-18'
+const NOW = process.argv[3] ?? TODAY
 let seed = 20261218
 const rand = () => {
   seed = (Math.imul(seed ^ (seed >>> 15), 1 | seed) + 0x6d2b79f5) | 0
@@ -262,22 +265,39 @@ const ledger: Ledger = {
       '2026-12-10',
     ],
     ['Trail pass', 'Entertainment', null, 8900, 'annual', '2026-08-20'],
-  ].map(([name, category, store, amount, cadence, anchor], i) => ({
-    id: `pe_demo0${i}`,
-    name,
-    category,
-    store,
-    amount,
-    cadence,
-    anchor,
-    active: true,
-  })) as Ledger['plans'],
+    // One-offs gone by: one still to settle, and two over with.
+    ['Chimney sweep', 'Household', null, 15500, 'once', '2026-10-06'],
+    ['Boiler service', 'Household', null, 21000, 'once', '2026-11-12', false],
+    ['Tree trimming', 'Household', null, 32500, 'once', '2026-09-24', false],
+  ].map(
+    ([name, category, store, amount, cadence, anchor, active = true], i) => ({
+      id: `pe_demo0${i}`,
+      name,
+      category,
+      store,
+      amount,
+      cadence,
+      anchor,
+      active,
+    }),
+  ) as Ledger['plans'],
   kept: [],
   dismissed: [],
   baseline: null,
   setup: { skipped: [], done: [], dismissed: true },
 }
-const book = buildBook(ledger, TODAY)
+const later = daysBetween(TODAY, NOW)
+const then = (date: string) => addDays(date, later)
+if (later) {
+  for (const t of [...ledger.txns, ...moneyIn]) {
+    t.date = then(t.date)
+    t.month = t.date.slice(0, 7)
+  }
+  for (const b of ledger.balances) b.date = then(b.date)
+  for (const p of [...ledger.plans, ...ledger.pay]) p.anchor = then(p.anchor)
+}
+const THIS = NOW.slice(0, 7)
+const book = buildBook(ledger, NOW)
 const out = process.argv[2]!
 mkdirSync(out, { recursive: true })
 const owners = ['Joint', 'Sam', 'Riley']
@@ -285,15 +305,13 @@ const save = (name: string, value: unknown) =>
   writeFileSync(join(out, name), `${JSON.stringify(value)}\n`)
 save(
   'overview.json',
-  monthRange('2026-12', 6).map((month) =>
-    overviewView(book, { month, owners }),
-  ),
+  monthRange(THIS, 6).map((month) => overviewView(book, { month, owners })),
 )
 /** Overview with one person's filter on. */
 save(
   'people.json',
   ['Sam', 'Riley'].flatMap((person) =>
-    monthRange('2026-12', 6).map((month) =>
+    monthRange(THIS, 6).map((month) =>
       overviewView(book, { month, owners, lens: { people: [person] } }),
     ),
   ),
@@ -301,7 +319,7 @@ save(
 save(
   'purchases.json',
   purchasesView(book, {
-    lens: { from: addDays(TODAY, -120), to: TODAY },
+    lens: { from: addDays(NOW, -120), to: NOW },
     limit: 1000,
   }),
 )
@@ -327,7 +345,7 @@ save('bank-categories.json', {
     means,
   })),
 })
-const months = monthRange('2026-12', 6)
+const months = monthRange(THIS, 6)
 save('spending.json', [
   ...PERIODS.filter((p) => p !== 'month').map((period) =>
     spendingView(book, { lens: {}, period }),

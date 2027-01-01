@@ -104,6 +104,14 @@ export function dayLabel(date: string): string {
   return `${MONTHS[m - 1]} ${d}`
 }
 
+/**
+ * Whether a date could be taken for another year's: more than 11 months
+ * from today. In January, December is last month.
+ */
+export function needsYear(date: string, today: string): boolean {
+  return date < addMonths(today, -11) || date > addMonths(today, 11)
+}
+
 /** "today", "tomorrow", "in 5 days", "in 3 weeks", "4 days ago". */
 export function relativeDays(from: string, to: string): string {
   const n = daysBetween(from, to)

@@ -1,7 +1,8 @@
 /**
  * Budget Alerts: what a Member would want to hear about without asking.
  * A Category over its Target or on pace to be, the whole everyday Budget
- * on pace over, a Planned Expense coming due (or late), a large purchase,
+ * on pace over, a Planned Expense coming due (or overdue, as Bills says it:
+ * ./unpaid), a large purchase,
  * and an Account whose imports stopped. Pure: from the Ledger and today.
  */
 
@@ -18,8 +19,8 @@ import { categoryOf, ownerOf } from './ledger'
 import { monthView, upcoming } from './month'
 import { dollars } from './money'
 import { setAside } from './plans'
-import type { LedgerIndex } from './ledger'
-import type { Occurrence } from './plans'
+import { dueKey, unpaidNow } from './unpaid'
+import type { Book } from './book'
 
 type AlertKind =
   | 'over-target'
@@ -52,11 +53,8 @@ const PACE_FROM = 0.33
 
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, info: 2 }
 
-export function budgetAlerts(
-  ix: LedgerIndex,
-  today: string,
-  occurrences: Array<Occurrence>,
-): Array<Alert> {
+export function budgetAlerts(book: Book): Array<Alert> {
+  const { ix, today, occurrences } = book
   const month = today.slice(0, 7)
   const view = monthView(ix, month, today, null, occurrences)
   const out: Array<Alert> = []
@@ -104,12 +102,16 @@ export function budgetAlerts(
       })
   }
 
+  const open = unpaidNow(book)
   for (const o of upcoming(
     occurrences,
     today,
     addDays(today, BILL_NOTICE_DAYS),
   )) {
     const late = o.due < today
+    // Gone by, with a reason: still to post, its Account is behind, or a
+    // purchase that looks like it.
+    if (late && open.get(dueKey(o))?.why !== 'late') continue
     out.push({
       kind: late ? 'bill-late' : 'bill-due',
       severity: late
@@ -118,10 +120,10 @@ export function budgetAlerts(
           ? 'medium'
           : 'info',
       title: late
-        ? `${o.plan.name} hasn’t shown up yet`
+        ? `${o.plan.name} is overdue`
         : `${o.plan.name} is due ${relativeDays(today, o.due)}`,
       detail: late
-        ? `${dollars(o.plan.amount)} was due ${dayLabel(o.due)}. No matching payment yet.`
+        ? `${dollars(o.plan.amount)} was due ${dayLabel(o.due)}. No payment found.`
         : `About ${dollars(o.plan.amount)} due ${dayLabel(o.due)} (${o.plan.category}). ${setAside(o.plan) ? 'Planned, so it’s not in the everyday Budget.' : 'It counts toward the target.'}`,
       category: o.plan.category,
       amount: o.plan.amount,

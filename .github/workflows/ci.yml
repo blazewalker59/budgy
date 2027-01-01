@@ -12,10 +12,10 @@ name: CI
 # out-of-band with `wrangler secret put`.
 on:
   pull_request:
-    paths-ignore: ['**/*.md', 'docs/**']
+    paths-ignore: ['**/*.md', 'docs/**', 'native/**', '.github/workflows/native.yml']
   push:
     branches: [main]
-    paths-ignore: ['**/*.md', 'docs/**']
+    paths-ignore: ['**/*.md', 'docs/**', 'native/**', '.github/workflows/native.yml']
   schedule:
     - cron: '41 7 * * *' # nightly deep tear run
   workflow_dispatch:

@@ -101,6 +101,17 @@ const NEW: Array<[string, number, number, number]> = [
 for (const [store, day, account, amount] of NEW)
   buy(`2026-12-${day}`, store, 'Uncategorized', account, amount)
 
+/** Stores the bank gave no Category, which a rule puts somewhere. */
+const RULES: Record<string, string> = {
+  Tunebox: 'Subscriptions',
+  'Paws & Co': 'Pets',
+  'Elm Hardware': 'Household',
+}
+for (const t of txns) if (t.store in RULES) t.sourceCategory = 'Uncategorized'
+// Moved often enough that a rule is suggested.
+for (const t of txns.filter((x) => x.store === 'Oak Street Books').slice(-2))
+  t.category = 'Kids'
+
 const T: Record<string, number> = {
   Groceries: 85000,
   'Drinks & dining': 32000,
@@ -136,7 +147,12 @@ const ledger: Ledger = {
   })),
   balances: [],
   lenses: [],
-  rules: [],
+  rules: Object.entries(RULES).map(([store, category]) => ({
+    sourceCategory: '*',
+    store,
+    category,
+    tag: null,
+  })),
   targets: Object.entries(T).map(([category, amount]) => ({
     category,
     startsMonth: '2026-01',

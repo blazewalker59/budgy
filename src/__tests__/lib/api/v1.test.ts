@@ -605,8 +605,33 @@ describe('changes', () => {
     await post(bob, 'rules/dismiss', { store: 'Corner a', category: 'Kids' })
     expect((await rules()).rules).toEqual(made.rules.rules)
 
+    // Removed, and then exactly back: its Tag, and the Moves it had cleared.
+    const a = householdDatabase(newClient(), 'a')
+    await saveStoreRule(a, {
+      sourceCategory: '*',
+      store: 'Corner a',
+      tag: 'need',
+    })
     await put(null, 'Kids')
     expect((await rules()).rules).toEqual([])
+    await post(sam, 'rules/save', {
+      store: 'Corner a',
+      source: null,
+      category: 'Kids',
+      tag: 'need',
+      was: null,
+    })
+    expect((await rules()).rules).toMatchObject([
+      { category: 'Kids', tag: 'need' },
+    ])
+    await post(sam, 'rules/save', {
+      store: 'Corner a',
+      source: null,
+      category: null,
+      was: 'Kids',
+      restore: { ids: ['t1', 't2'], category: 'Kids' },
+    })
+    expect((await purchase(sam, 't1')).move).toBe('Kids')
   })
 
   it('stop suggesting a rule once it’s dismissed', async () => {

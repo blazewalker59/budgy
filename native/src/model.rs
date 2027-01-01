@@ -1200,7 +1200,11 @@ pub fn month_name(date: &str) -> &'static str {
 /// last month.
 pub fn near(date: &str, today: &str) -> bool {
     let now = today.get(..7).unwrap_or("");
-    let edge = |n: i64| format!("{}{}", next_month(now, n), if date.len() > 7 { today.get(7..).unwrap_or("") } else { "" });
+    let on: u32 = today.get(8..10).and_then(|d| d.parse().ok()).unwrap_or(1);
+    let edge = |n: i64| {
+        let m = next_month(now, n);
+        if date.len() > 7 { format!("{m}-{:02}", on.min(month_shape(&m).1)) } else { m }
+    };
     (edge(-11).as_str()..=edge(11).as_str()).contains(&date)
 }
 
@@ -1270,7 +1274,7 @@ mod tests {
     fn a_year_is_said_only_where_it_could_be_another() {
         let days = |today: &str, all: &[&str]| all.iter().map(|d| day(d, today)).collect::<Vec<_>>().join(", ");
         assert_eq!(days("2027-01-01", &["2026-12-31", "2026-12-30", "2026-02-01", "2026-01-31", "2025-12-30", "2027-12-01", "2027-12-02"]), "Dec 31, Dec 30, Feb 1, Jan 31 ’26, Dec 30 ’25, Dec 1, Dec 2 ’27");
-        assert_eq!(days("2027-01-31", &["2026-12-31", "2026-02-28", "2026-03-01", "2025-12-31"]), "Dec 31, Feb 28 ’26, Mar 1, Dec 31 ’25");
+        assert_eq!(days("2027-01-31", &["2026-12-31", "2026-02-28", "2026-03-01", "2025-12-31"]), "Dec 31, Feb 28, Mar 1, Dec 31 ’25");
         assert_eq!(days("2028-02-29", &["2027-12-31", "2027-03-29", "2027-03-28", "2027-02-28"]), "Dec 31, Mar 29, Mar 28 ’27, Feb 28 ’27");
         assert_eq!(days("2026-12-31", &["2026-12-30", "2026-02-01", "2026-01-31", "2026-01-30", "2027-01-15"]), "Dec 30, Feb 1, Jan 31, Jan 30 ’26, Jan 15");
         assert_eq!(["2026-12", "2026-02", "2026-01", "2025-12", "2027-12"].map(|m| month_title(m, "2027-01-01")), ["December", "February", "January 2026", "December 2025", "December"]);

@@ -40,6 +40,15 @@ describe('unpaid', () => {
     expect(why([], bill({ cadence: 'once', anchor: TODAY }))).toBeNull()
   })
 
+  it('still says why about a one-off long gone', () => {
+    const p = bill({ cadence: 'once', anchor: '2026-11-02' })
+    const old = paid('2026-09-01')
+    const like = paid('2026-11-04', { sourceCategory: 'Entertainment' })
+    expect(why([old, since], p)).toEqual({ why: 'late' })
+    expect(why([old, since, like], p)).toMatchObject({ why: 'maybe' })
+    expect(why([old, since, paid('2026-11-04')], p)).toBeNull()
+  })
+
   it('waits for a charge to post', () => {
     const p = bill({ anchor: '2026-06-15' })
     expect(why([...before, since], p)).toEqual({ why: 'posting' })

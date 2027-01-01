@@ -12,6 +12,7 @@ import { tool } from './mcp'
 import type { McpTool } from './mcp'
 import type { Caller } from './tokens'
 import type { HouseholdDatabase as Database } from '@/lib/households/scope'
+import type { Unpaid } from '@/lib/model/unpaid'
 import type { Book } from '@/lib/model/book'
 import {
   loadLedger,
@@ -34,6 +35,7 @@ import {
 } from '@/lib/model/accounts'
 import { buildBook } from '@/lib/model/book'
 import { budgetAlerts } from '@/lib/model/alerts'
+import { dueKey, unpaidNow } from '@/lib/model/unpaid'
 import { agentTxn, dailyDigest } from '@/lib/model/digest'
 import { breakdown, inSelection } from '@/lib/model/breakdown'
 import { categoryHistory, monthView, upcoming } from '@/lib/model/month'
@@ -70,8 +72,16 @@ function categoryRow(r: ReturnType<typeof monthView>['everyday'][number]) {
   }
 }
 
+/** Why a bill gone by isn't overdue. */
+const WAITING: Record<Unpaid['why'], string | undefined> = {
+  posting: 'a charge that hasn’t posted',
+  behind: 'an account whose purchases aren’t up to date',
+  maybe: 'a purchase that looks like it, for a Member to confirm',
+  late: undefined,
+}
+
 function alertsOf(book: Book) {
-  return budgetAlerts(book.ix, book.today, book.occurrences).map((a) => ({
+  return budgetAlerts(book).map((a) => ({
     ...a,
     amount: a.amount === undefined ? undefined : usd(a.amount),
   }))
@@ -114,7 +124,7 @@ export function budgyTools(
       name: 'get_budget_alerts',
       title: 'Budget alerts',
       description:
-        'What needs attention now: categories over Target or on pace to be, the whole Budget on pace over, planned bills due within two weeks or late, large purchases in the last week, and accounts whose imports look out of date. Most urgent first.',
+        'What needs attention now: categories over Target or on pace to be, the whole Budget on pace over, planned bills due within two weeks or overdue (no payment found, and nothing explains why), large purchases in the last week, and accounts whose imports look out of date. Most urgent first.',
       input: z.object({}),
       call: async () => ({ today, alerts: alertsOf(await book()) }),
     }),
@@ -422,6 +432,7 @@ export function budgyTools(
       }),
       call: async ({ days }) => {
         const b = await book()
+        const open = unpaidNow(b)
         return {
           today,
           dueSoon: upcoming(b.occurrences, today, addDays(today, days)).map(
@@ -430,7 +441,10 @@ export function budgyTools(
               category: o.plan.category,
               due: o.due,
               amount: usd(o.plan.amount),
-              late: o.due < today,
+              /** No payment found, and nothing explains why. */
+              late: open.get(dueKey(o))?.why === 'late',
+              /** Gone by, but it may well be paid: why it isn't known yet. */
+              waitingOn: WAITING[open.get(dueKey(o))?.why ?? 'late'],
             }),
           ),
           planned: b.ix.ledger.plans.map((p) => ({

@@ -19,6 +19,7 @@ import {
 } from '@/lib/model/plans'
 import { CADENCE_LABELS } from '@/lib/model/types'
 import { UNCATEGORIZED } from '@/lib/model/sorting'
+import { billWhen, isPast } from '@/lib/model/billGroups'
 import { paidIds, unpaid } from '@/lib/model/unpaid'
 import { addDays, dayLabel, relativeDays } from '@/lib/model/dates'
 import { dollars } from '@/lib/model/money'
@@ -51,7 +52,9 @@ export function PlanSheet({
   // Back to the first payment known: before it, nothing was ever matched.
   const known = gone.map((o) => o.paidBy !== null || isOpen(o, book.today))
   const past = gone.slice(0, known.lastIndexOf(true) + 1)
-  const why = line.next ? unpaid(book, plan, line.next, paidIds(book)) : null
+  const over = isPast(plan, book.today)
+  const due = line.next ?? (over && !line.lastPaid ? plan.anchor : null)
+  const why = due && plan.active ? unpaid(book, plan, due, paidIds(book)) : null
   const aside = monthlySetAside(plan)
   return (
     <Sheet title={plan.name} onClose={onClose}>
@@ -72,14 +75,18 @@ export function PlanSheet({
               <p className="text-[13px]">
                 {line.status === 'paused' ? (
                   <span className="text-muted">
-                    Paused. It isn’t budgeted or matched to payments.
+                    {over
+                      ? 'Done.'
+                      : 'Paused. It isn’t budgeted or matched to payments.'}
                   </span>
-                ) : line.next ? (
+                ) : due ? (
                   <>
                     <span className="text-muted">
                       {why ? 'Due ' : 'Next due '}
                     </span>
-                    <strong>{dayLabel(line.next)}</strong>{' '}
+                    <strong>
+                      {over ? billWhen(plan, book.today) : dayLabel(due)}
+                    </strong>{' '}
                     <span
                       className={cn(
                         why?.why === 'late'
@@ -87,8 +94,7 @@ export function PlanSheet({
                           : 'text-muted',
                       )}
                     >
-                      ·{' '}
-                      {why ? WHY[why.why] : relativeDays(book.today, line.next)}
+                      · {why ? WHY[why.why] : relativeDays(book.today, due)}
                     </span>
                   </>
                 ) : (
@@ -128,7 +134,7 @@ export function PlanSheet({
 
             {plan.active && <History past={past} today={book.today} />}
 
-            <Manage plan={plan} onDeleted={dismiss} />
+            <Manage plan={plan} today={book.today} onDeleted={dismiss} />
           </>
         )
       }
@@ -272,7 +278,15 @@ function History({ past, today }: { past: Array<Occurrence>; today: string }) {
 }
 
 /** Pause or resume, and, at the bottom, delete (asked first). */
-function Manage({ plan, onDeleted }: { plan: Plan; onDeleted: () => void }) {
+function Manage({
+  plan,
+  today,
+  onDeleted,
+}: {
+  plan: Plan
+  today: string
+  onDeleted: () => void
+}) {
   const save = useSavePlan()
   const remove = useDeletePlan()
   const [confirming, setConfirming] = useState(false)
@@ -296,7 +310,13 @@ function Manage({ plan, onDeleted }: { plan: Plan; onDeleted: () => void }) {
         onClick={() => save.mutate({ ...plan, active: !plan.active })}
         className="min-h-9 rounded-full bg-sunken px-4 text-[13px] font-semibold"
       >
-        {plan.active ? 'Pause' : 'Resume'}
+        {isPast(plan, today)
+          ? plan.active
+            ? 'Mark as done'
+            : 'Not done'
+          : plan.active
+            ? 'Pause'
+            : 'Resume'}
       </button>
       <button
         type="button"

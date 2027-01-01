@@ -12,8 +12,10 @@ import {
   categoryTag,
   isHousing,
   ownerOf,
+  tagOf,
   targetFor,
 } from './ledger'
+import { TAGS, TAG_LABELS } from './types'
 import { matchWindowDays, plannedTxnIds, setAside } from './plans'
 import type { LedgerIndex } from './ledger'
 import type { Occurrence } from './plans'
@@ -32,6 +34,12 @@ export interface CategoryMonth {
   plannedLeft: number
 }
 
+/** What one Category spent under one Tag. */
+export interface TagPart extends CategoryMonth {
+  /** The whole Category, as the Budget has it. */
+  of: CategoryMonth
+}
+
 export interface StoreMonth {
   store: string
   amount: number
@@ -42,10 +50,12 @@ export interface MonthView {
   month: string
   everyday: Array<CategoryMonth>
   housing: Array<CategoryMonth>
+  /** Everyday by Tag: what anything adding up Need, Nice and Fluff reads. */
+  tagged: Array<TagPart>
   totals: {
     target: number
     spent: number
-    /** Spent in Categories that aren't Needs: where choices show. */
+    /** Spent on what isn't a Need: where choices show. */
     flexibleSpent: number
     flexibleTarget: number
     plannedPaid: number
@@ -64,6 +74,34 @@ function monthTxns(
   return ix.ledger.txns
     .filter((t) => t.month === month && (!owner || ownerOf(ix, t) === owner))
     .sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount)
+}
+
+/**
+ * Each Category by its purchases' own Tags (`tagOf`, as the filter has it): a
+ * Store Rule can make some of them another Tag than the Category's. One with
+ * two or more is a part for each, named apart ("Kids · Fluff").
+ */
+export function byTag(
+  ix: LedgerIndex,
+  rows: Array<CategoryMonth>,
+): Array<TagPart> {
+  return rows.flatMap((of) => {
+    const parts = TAGS.map((tag) => ({
+      tag,
+      txns: of.txns.filter((t) => tagOf(ix, t) === tag),
+    })).filter((p) => p.txns.length)
+    return parts.map(({ tag, txns }) => ({
+      ...of,
+      of,
+      name:
+        tag === of.tag || parts.length === 1
+          ? of.name
+          : `${of.name} · ${TAG_LABELS[tag]}`,
+      tag,
+      spent: txns.reduce((n, t) => n + t.amount, 0),
+      txns,
+    }))
+  })
 }
 
 export function monthView(
@@ -133,6 +171,7 @@ export function monthView(
   const sum = (list: Array<CategoryMonth>, f: (r: CategoryMonth) => number) =>
     list.reduce((n, r) => n + f(r), 0)
   const flexible = everyday.filter((r) => r.tag !== 'need')
+  const tagged = byTag(ix, everyday)
 
   const last = lastDayOf(month)
   const first = `${month}-01`
@@ -147,10 +186,14 @@ export function monthView(
     month,
     everyday,
     housing,
+    tagged,
     totals: {
       target: sum(everyday, (r) => r.target ?? 0),
       spent: sum(everyday, (r) => r.spent),
-      flexibleSpent: sum(flexible, (r) => r.spent),
+      flexibleSpent: sum(
+        tagged.filter((r) => r.tag !== 'need'),
+        (r) => r.spent,
+      ),
       flexibleTarget: sum(flexible, (r) => r.target ?? 0),
       plannedPaid: sum(all, (r) => r.plannedPaid),
       plannedLeft: sum(all, (r) => r.plannedLeft),

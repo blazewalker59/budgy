@@ -269,6 +269,8 @@ pub struct State {
     /// The list of months is open.
     pub choosing_month: bool,
     pub pager: Pager,
+    /// The same, for the charts in Overview's card.
+    pub card_slide: crate::slide::Slide,
 }
 
 /// Months settle without a bounce: money shouldn't wobble.
@@ -328,6 +330,7 @@ impl State {
             tab: Tab::Overview,
             at: 0,
             pager: Pager { x: rune::Live::new([0.0; 2]), from: 0, grab: 0.0, held: false, until: None, thrown: (0.0, 0.0, 0.0) },
+            card_slide: crate::slide::Slide::new(crate::card::NAMES),
             months: vec![],
             views: HashMap::new(),
             to_categorize: vec![],
@@ -822,6 +825,8 @@ impl State {
                 tx.wake_at(t);
             }
         }
+        changed |= self.explore.slide.poll(self.explore.chart as usize, now, tx);
+        changed |= self.card_slide.poll(self.card.tab, now, tx);
         if let Some(t) = self.landing {
             if now >= t {
                 changed |= self.landed();

@@ -399,6 +399,7 @@ impl State {
             let (bars, size) = (store::small("spending-chart"), store::small("spending-size"));
             on_ui(move |s, tx| {
                 s.card.tab = chart;
+                s.card_slide.rest(chart.min(3));
                 s.open(Client::new(&base, &token), session, copy, tx);
                 s.by_date = by_date;
                 s.recall(bars, size);

@@ -829,6 +829,8 @@ fn every_bar_lists_what_it_says() {
     settled(&mut phones, &clients, &mut now);
     assert!(phones[0].spend().is_some_and(|x| x.1), "had before it's opened");
     phones[0].tab = crate::state::Tab::Spending;
+    // Once it's quiet, every chart's figures are here: one slides in with its own.
+    assert!(Chart::ALL.iter().all(|c| phones[0].spend_by(c.0).is_some_and(|x| x.1)));
     let mut bars = 0;
     for (chart, _) in Chart::ALL {
         phones[0].use_chart(chart, &mut Tx::at(now));
@@ -851,6 +853,7 @@ fn every_bar_lists_what_it_says() {
             assert!(s.spend().is_some_and(|(y, f)| f && y.trend.len() == x.trend.len() && y.categories.len() == x.categories.len()), "{id}: the others stay");
             let f = s.figures().unwrap();
             assert!(f.fresh, "{id}");
+            assert!(Chart::ALL.iter().all(|c| s.spend_by(c.0).is_some_and(|x| x.1)), "{id}: and so are the ones beside it");
             // Everyday spending leaves out housing and what's planned; a Store's sum leaves out nothing.
             if chart == Chart::Stores {
                 assert_eq!(s.listed.1, amount, "{id}");

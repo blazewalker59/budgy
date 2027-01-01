@@ -20,6 +20,7 @@ pub mod plan;
 pub mod rules;
 mod screens;
 pub mod setup;
+pub mod slide;
 pub mod search;
 #[cfg(target_os = "ios")]
 mod share;

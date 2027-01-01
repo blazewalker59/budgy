@@ -1,12 +1,12 @@
 //! Spending's upper half: what the purchases under it come to, and a chart of them by Category, Account, Store or
 //! month. Every bar is a filter for both halves.
 
-use rune::{Color, El, Phase, ScrollSpec, Tx, col, el, row, text};
+use rune::{Color, El, Phase, ScrollSpec, Transition, Tx, col, el, row, text};
 
 use super::parts::{wide, words};
 use super::theme::space::EDGE;
 use super::theme::{motion, rule, *};
-use super::{Frame, TOUCH, figure, icons};
+use super::{Frame, TOUCH, figure, icons, slide};
 use crate::explore::{Chart, Size};
 use crate::model::{Period, Spend, dollars, month_name, month_title};
 use crate::state::State;
@@ -96,20 +96,45 @@ pub fn view(s: &State, split: Split, f: Frame) -> El {
     let shut = s.explore.size == Size::Shut && s.explore.held.is_none();
     let top = col().w_full().px(EDGE).child(tools(s, f)).child(figures(s, f));
     let c = col().key("charts").role("group").label("Charts").w_full().h(h).clip_rounded(0.0);
+    // Sideways anywhere on it moves along the charts; up and down scrolls the one there is.
+    let (width, still) = (f.width, f.still);
+    let c = if shut { c } else {
+        c.claims_drag_axis(true)
+            .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| match d.phase {
+                Phase::Down => s.charts_down(width, tx),
+                Phase::Move => {
+                    if !still {
+                        s.explore.slide.moved(s.explore.chart as usize, d.dx, width);
+                    }
+                    tx.live_only();
+                }
+                Phase::Up => s.charts_up(d.dx, d.velocity()[0], d.cancelled(), width, still, tx),
+            })
+    };
+    let pages = |room: Option<f32>| {
+        slide::pages(&s.explore.slide, s.explore.chart as usize, width, still, |i| {
+            let by = Chart::ALL[i].0;
+            let inside = chart(s, by, room, f);
+            match (room, by) {
+                (None, _) => col().px(EDGE).child(inside),
+                (Some(room), Chart::Months) => col().h(room).px(EDGE).child(inside),
+                // Its own place for each: going back finds it where it was left.
+                (Some(room), _) => col().h(room).child(col().key(format!("chart-{i}-scroll")).w_full().h_full().child(col().w_full().px(EDGE).pb(TAIL).child(inside)).scroll(ScrollSpec::default()).clip_fade(0.0, 0.0, 0.0, 10.0).on_scroll_offset({
+                    let top = s.explore.tops[i].clone();
+                    move |p: rune::ScrollPos| top.store_quiet(p.offset[1] as f32)
+                })),
+            }
+        })
+    };
     if split.one {
-        let inside = if shut { top } else { top.child(switch(s, f)).child(chart(s, None, f)).pb(TAIL) };
+        let inside = if shut { top } else { col().w_full().child(top.child(switch(s, f))).child(pages(None)).pb(TAIL) };
         return c.child(col().key("charts-scroll").w_full().h_full().child(inside).scroll(ScrollSpec::default()).clip_fade(0.0, 0.0, 0.0, 10.0));
     }
     if shut {
         return c.child(top);
     }
     let room = (h - TOUCH * 2.0 - figures_h(s, f)).max(0.0);
-    let inside = match s.explore.chart {
-        Chart::Months => col().key("chart-months").w_full().h(room).px(EDGE).child(chart(s, Some(room), f)),
-        // Its own place for each: going back finds it where it was left.
-        by => col().key(format!("chart-{}-scroll", by as u8)).w_full().h(room).child(col().w_full().px(EDGE).pb(TAIL).child(chart(s, Some(room), f))).scroll(ScrollSpec::default()).clip_fade(0.0, 0.0, 0.0, 10.0),
-    };
-    c.child(top.child(switch(s, f))).child(inside)
+    c.child(top.child(switch(s, f))).child(pages(Some(room)))
 }
 
 // ------------------------------------------------------------ What it's of
@@ -227,13 +252,25 @@ fn switch(s: &State, f: Frame) -> El {
     let mut r = row().key("by").role("tablist").gap(if f.narrow() { 8.0 } else if f.width < 385.0 { 12.0 } else { 16.0 });
     // All four fit, even with the largest text on the narrowest phone.
     let (bold, plain) = if f.narrow() { (FINE_BOLD, FINE) } else { (SMALL_BOLD, SMALL) };
+    let (line, width, still) = (slide::line(&s.explore.slide, f.width, t.accent), f.width, f.still);
     for (c, name) in Chart::ALL {
         let on = s.explore.chart == c;
-        let words = text(name).a11y_hidden().font(if on { bold } else { plain }).color(if on { t.ink } else { t.muted });
-        let under = el().pin(Some(0.0), None, Some(0.0), Some(7.0)).h(2.0).radius(1.0).fill(if on { t.accent } else { Color::TRANSPARENT }).inert();
-        r = r.child(row().key(format!("of-{name}")).role("tab").label(format!("By {}", if name == "Categories" { "Category".into() } else { name.trim_end_matches('s').to_string() })).a11y_selected(on).focusable(true).h(TOUCH).center_y().press_scale(motion::PRESS_WORDS).child(words).child(under).on_press(move |s: &mut State, tx: &mut Tx| s.use_chart(c, tx)));
+        // As wide bold as not: the names don't move as the line comes to them.
+        let words = el()
+            .a11y_hidden()
+            .child(text(name).font(bold).opacity(0.0))
+            .child(text(name).absolute(0.0, 0.0).font(if on { bold } else { plain }).color(if on { t.ink } else { t.muted }));
+        let under = (on && line.is_none()).then(|| el().pin(Some(0.0), None, Some(0.0), Some(7.0)).h(2.0).radius(1.0).fill(t.accent).inert().transition(Transition::none()));
+        r = r.child(row().key(format!("of-{name}")).role("tab").label(format!("By {}", if name == "Categories" { "Category".into() } else { name.trim_end_matches('s').to_string() })).a11y_selected(on).focusable(true).h(TOUCH).center_y().press_scale(motion::PRESS_WORDS).child(words).children(under).on_press(move |s: &mut State, tx: &mut Tx| s.slide_to(c as usize, width, still, tx)));
     }
-    let r = if f.narrow() { row().key("by-scroll").w_full().h(TOUCH).child(r).scroll_x() } else { r };
+    // Where the names are is read once they're laid out, before one is first tapped.
+    let r = match line {
+        Some(line) => r.child(line),
+        None => r.on_layout_tx(move |s: &mut State, _, tx: &mut Tx| {
+            s.explore.slide.read(width, tx, State::slide);
+            tx.live_only();
+        }),
+    };
     let key = key(s, f).filter(|_| f.width >= 360.0);
     row().w_full().h(TOUCH).center_y().justify_between().gap(8.0).child(r).children(key)
 }
@@ -243,7 +280,8 @@ fn key(s: &State, f: Frame) -> Option<El> {
     let t = f.t;
     let (x, _) = s.spend()?;
     let words = |w: &str| text(w.to_string()).font(FINE).color(t.muted);
-    let r = row().gap(5.0).center_y().a11y_hidden();
+    // The next one's takes its place at once: two at a time are a smudge.
+    let r = row().key(format!("key-{}", s.explore.chart as u8)).gap(5.0).center_y().a11y_hidden().transition(Transition::none());
     Some(match s.explore.chart {
         Chart::Categories if x.categories.iter().any(|c| c.target.is_some_and(|x| x > 0)) => r.child(el().size(15.0, 11.0).radius(3.0).border(1.0, outline(&t))).child(words("Target")),
         Chart::Months if x.totals.target > 0 => r.children((0..2).map(|_| el().size(5.0, 1.5).fill(outline(&t)))).child(words("Targets")),
@@ -259,6 +297,14 @@ fn outline(t: &Theme) -> Color {
 
 // ------------------------------------------------------------ The bars
 
+/// From a bar, aloud: on to the chart on either side, without going back to their names.
+fn beside_it(bar: El, by: Chart, f: Frame) -> El {
+    let (at, width, still) = (by as usize, f.width, f.still);
+    [at.checked_sub(1), Some(at + 1)].into_iter().flatten().filter_map(|i| Chart::ALL.get(i).map(|c| (i, c.1))).fold(bar, |bar, (i, name)| {
+        bar.a11y_action(format!("chart-{i}"), format!("Show {name}"), move |s: &mut State, tx: &mut Tx| s.slide_to(i, width, still, tx))
+    })
+}
+
 struct Bar {
     /// What a tap takes.
     id: String,
@@ -272,16 +318,16 @@ struct Bar {
     aloud: String,
 }
 
-fn chart(s: &State, room: Option<f32>, f: Frame) -> El {
+fn chart(s: &State, by: Chart, room: Option<f32>, f: Frame) -> El {
     let t = f.t;
-    let Some((x, fresh)) = s.spend() else {
+    let Some((x, fresh)) = s.spend_by(by) else {
         return match s.unexplored() {
             Some(code) => missed(code, f),
             None => row().w_full().h(TOUCH * 2.0).center().child(text(if s.live.offline { "No connection for these yet" } else { "Getting these…" }).role("status").font(SMALL).color(t.muted)),
         };
     };
     let late = (!fresh).then(|| s.unexplored().map(|code| missed(code, f))).flatten();
-    let inside = if s.explore.chart == Chart::Months { months(s, x, room.unwrap_or(150.0), f) } else { bars(s, x, f) };
+    let inside = if by == Chart::Months { months(s, x, room.unwrap_or(150.0), f) } else { bars(s, by, x, f) };
     col().w_full().children(late).child(inside.opacity(if fresh { 1.0 } else { 0.45 }))
 }
 
@@ -297,11 +343,11 @@ pub fn missed(code: &str, f: Frame) -> El {
         .child(words("try-again", "Try again", None, None, f.t.accent).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx)))
 }
 
-fn bars(s: &State, x: &Spend, f: Frame) -> El {
+fn bars(s: &State, by: Chart, x: &Spend, f: Frame) -> El {
     let t = f.t;
     let some = x.selecting;
     let per = if x.months.len() > 1 { " a month" } else { "" };
-    let all: Vec<Bar> = match s.explore.chart {
+    let all: Vec<Bar> = match by {
         Chart::Accounts => x
             .sources
             .iter()
@@ -340,7 +386,7 @@ fn bars(s: &State, x: &Spend, f: Frame) -> El {
     let money = all.iter().map(|b| wide(&dollars(b.amount, false), SMALL.size)).fold(0.0, f32::max) * 1.06 + 4.0;
     let names = (all.iter().map(|b| wide(&b.name, SMALL_BOLD.size)).fold(0.0, f32::max) + 6.0).min(across * if f.tight() { 0.36 } else { 0.34 });
     let any = all.iter().any(|b| b.on);
-    col().key("bars").role("group").label("Bars").w_full().children(all.into_iter().map(|b| bar(b, most, [names, money], any, f)))
+    col().key("bars").role("group").label("Bars").w_full().children(all.into_iter().map(|b| beside_it(bar(b, most, [names, money], any, f), by, f)))
 }
 
 fn bar(b: Bar, most: i64, [names, money]: [f32; 2], any: bool, f: Frame) -> El {
@@ -410,7 +456,7 @@ fn months(s: &State, x: &Spend, room: f32, f: Frame) -> El {
         let ground = if x.selecting { Color::TRANSPARENT } else { t.background };
         sums.push(el().w(0.0).grow(1.0).h_full().child(row().pin(Some(-3.0), None, Some(-3.0), Some(under + tall(amount) + 2.0)).justify_center().child(text(if each < 34.0 { super::charts::short(amount).replace('$', "") } else { super::charts::short(amount) }).font(AXIS_BOLD).color(if past && lit { t.over } else { words }).fill(ground).px(2.0))));
         let id = m.month.clone();
-        col()
+        let bar = col()
             .key(format!("by-{}", m.month))
             .role("button")
             .label(format!("{}, {}{of}", month_title(&m.month, &s.today), dollars(amount, false)))
@@ -424,7 +470,8 @@ fn months(s: &State, x: &Spend, room: f32, f: Frame) -> El {
             .press_scale(motion::PRESS_ROW)
             .child(el().w_full().h(plot).children(behind).child(fill).a11y_hidden())
             .child(row().h(under).w_full().center().child(text(if each > 24.0 { &name[..3] } else { &name[..1] }).font(if on { AXIS_BOLD } else { AXIS }).color(words).a11y_hidden()))
-            .on_press(move |s: &mut State, tx: &mut Tx| s.tap_bar(&id, tx))
+            .on_press(move |s: &mut State, tx: &mut Tx| s.tap_bar(&id, tx));
+        beside_it(bar, Chart::Months, f)
     }).collect();
     let sums = says.then(|| row().absolute(0.0, 0.0).w_full().h(room - 6.0).gap(gap).inert().a11y_hidden().children(sums));
     let line = (n.target > 0).then(|| el().key("line").pin(Some(0.0), None, Some(0.0), Some(6.0 + under + tall(n.target))).inert().child(super::chart::dashes(f.width - 2.0 * EDGE, outline(&t))));

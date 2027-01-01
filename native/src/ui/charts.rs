@@ -22,7 +22,7 @@ pub fn view(s: &State, o: &Overview, f: Frame) -> El {
     let at = s.card.tab.min(TABS.len() - 1);
     let (wide, still, front) = (f.width - 2.0 * EDGE, f.still, i_first(s, o));
     // Another month's, beside this one, has only the chart it's on.
-    let line = front.then(|| slide::line(&s.card_slide, wide, t.accent)).flatten();
+    let line = front.then(|| slide::line(&s.card_slide, wide, t.highlight)).flatten();
     let mut tabs = row().key("card-tabs").role("tablist").w_full().h(TOUCH).gap(12.0).justify_between();
     if TABS.iter().map(|x| super::parts::wide(x.1, WORDS.size) * 1.05 + 12.0).sum::<f32>() > w + 12.0 {
         tabs = tabs.h(TOUCH * 2.0).flex_wrap();
@@ -31,7 +31,7 @@ pub fn view(s: &State, o: &Overview, f: Frame) -> El {
         let on = i == at;
         let mut tab = col().key(format!("card-{key}")).role("tab").label(name).checked(on).focusable(true).h(TOUCH).justify_center().press_scale(motion::PRESS_WORDS).child(text(name).font(WORDS).color(if on { t.ink } else { t.muted }));
         if on && line.is_none() {
-            tab = tab.child(el().key("card-line").pin(Some(0.0), None, Some(0.0), Some(4.0)).h(rule::TAB).radius(1.5).fill(t.accent).transition(Transition::none()));
+            tab = tab.child(el().key("card-line").pin(Some(0.0), None, Some(0.0), Some(4.0)).h(rule::TAB).radius(1.5).fill(t.highlight).transition(Transition::none()));
         }
         tabs = tabs.child(tab.on_press(move |s: &mut State, tx: &mut Tx| s.slide_card(i, wide, still, tx)));
     }
@@ -338,7 +338,7 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
                     .gap(6.0)
                     .center_y()
                     .press_scale(motion::PRESS_ROW)
-                    .child(el().size(8.0, 8.0).radius(2.5).fill(stage::hex(&x.color)))
+                    .child(el().size(8.0, 8.0).radius(2.5).fill(t.named_share(&x.color)))
                     .child(text(x.name.clone()).font(FINE).color(t.ink).truncate().w(0.0).grow(1.0).min_w(0.0))
                     .child(text(dollars(x.value, false)).font(FINE_BOLD).color(t.ink))
                     .on_press(move |s: &mut State, tx: &mut Tx| s.open_slice(Some(name.clone()), tx)),
@@ -366,7 +366,7 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
         }
         return c;
     };
-    let ink = stage::hex(&slice.color);
+    let ink = t.named_share(&slice.color);
     let mut all: Vec<El> = vec![];
     let key;
     if let Some(x) = s.card.store(o) {
@@ -434,14 +434,6 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
 }
 
 // ------------------------------------------------------------ Day by day
-
-fn heat(level: u8, t: &Theme) -> Color {
-    let all = if t.dark { [0x1b2c27, 0x1b3b33, 0x1c4c40, 0x1d5f4e, 0x1f755e] } else { [0xd3e9e1, 0xb8dccf, 0x9dccbb, 0x73b39d, 0x4a9a80] };
-    match level {
-        0 => t.sunken,
-        n => Color::srgb(all[(n as usize - 1).min(4)]),
-    }
-}
 
 fn days(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     let (t, p) = (f.t, &o.pace);
@@ -528,7 +520,7 @@ fn cell(o: &Overview, i: usize, picked: bool, [w, h]: [f32; 2], f: Frame) -> El 
     said.extend(due.iter().map(|x| format!("{} {}", x.name, if x.paid.is_some() { "paid" } else { "due" })));
     let mut marks = row().gap(2.0).center_y();
     if pay {
-        marks = marks.child(row().h(11.0).px(3.0).center().radius(5.5).fill(t.accent).child(text("$").font(rune::TextStyle::new(8.5, 700.0)).color(t.on_accent)));
+        marks = marks.child(row().h(11.0).px(3.0).center().radius(5.5).fill(t.payday()).child(text("$").font(rune::TextStyle::new(8.5, 700.0)).color(t.on_accent)));
     }
     for x in due.iter().take(2) {
         let dot = el().size(7.0, 7.0).radius(3.5).border(1.5, t.planned);
@@ -546,7 +538,7 @@ fn cell(o: &Overview, i: usize, picked: bool, [w, h]: [f32; 2], f: Frame) -> El 
         .py(3.0)
         .justify_between()
         .radius(7.0)
-        .fill(if ahead { t.surface } else { heat(p.levels.get(i).copied().unwrap_or(0), &t) })
+        .fill(if ahead { t.surface } else { t.heat(p.levels.get(i).copied().unwrap_or(0)) })
         .border(wide, ring)
         .press_scale(motion::PRESS_ICON)
         .child(row().w_full().justify_between().center_y().child(text((i + 1).to_string()).font(AXIS_BOLD).color(if ahead { t.muted } else { t.ink })).child(marks))

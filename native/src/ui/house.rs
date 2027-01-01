@@ -78,7 +78,7 @@ pub fn view(s: &State, f: Frame) -> El {
         // Signing out leaves these behind.
         let n = s.live.saves.len();
         if n > 0 {
-            let words = if n == 1 { "1 change isn't saved yet.".into() } else { format!("{n} changes aren't saved yet.") };
+            let words = if n == 1 { "1 change not saved".into() } else { format!("{n} changes not saved") };
             out = out.child(text(words).font(BODY).color(t.over).wrap());
         }
         out = out.child(wide("sign-out", "Sign out", false, None, f).on_press(|s: &mut State| s.sign_out()));
@@ -115,7 +115,7 @@ pub fn sure(s: &State, title: String, words: &'static str, verb: &'static str, t
         .w_full()
         .gap(12.0)
         .child(head(title, f))
-        .child(text(words).font(BODY).color(f.t.muted).wrap())
+        .children((!words.is_empty()).then(|| text(words).font(BODY).color(f.t.muted).wrap()))
         .children(why(s, f))
         .child(main_action("sure-yes", if busy { "One moment…" } else { verb }, !busy, takes_away, f).on_press(move |s: &mut State, tx: &mut Tx| s.ask_house(ask.clone(), tx)))
         .child(row().w_full().justify_center().child(action("sure-no", "Cancel", f).on_press(|s: &mut State| s.form = None)))
@@ -129,8 +129,8 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
         Form::Member { id, sure: which } => {
             let m = h.members.iter().find(|m| m.id == *id)?;
             let c = match which {
-                Some(true) => sure(s, format!("Make {} the owner?", m.name), "You stay in the Household, but only they can invite and remove people.", "Make owner", false, Ask::Owner { member: id.clone() }, f),
-                Some(false) => sure(s, format!("Remove {}?", m.name), "They can't see or change the budget any more. What they did stays.", "Remove", true, Ask::Remove { member: id.clone() }, f),
+                Some(true) => sure(s, format!("Make {} the owner?", m.name), "Only they can give it back.", "Make owner", false, Ask::Owner { member: id.clone() }, f),
+                Some(false) => sure(s, format!("Remove {}?", m.name), "", "Remove", true, Ask::Remove { member: id.clone() }, f),
                 None => {
                     let ask = |which: bool| {
                         move |s: &mut State| {
@@ -152,11 +152,11 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
         }
         Form::Invited { id } => {
             let i = h.invites.iter().find(|i| i.id == *id)?;
-            ("Invitation", sure(s, format!("Take back {}'s invitation?", i.email), "Its link stops working.", "Take it back", true, Ask::Uninvite { id: id.clone() }, f))
+            ("Invitation", sure(s, format!("Take back {}'s invitation?", i.email), "", "Take it back", true, Ask::Uninvite { id: id.clone() }, f))
         }
         Form::Phone { id } => {
             let p = h.phones.iter().find(|p| p.id == *id)?;
-            ("iPhone", sure(s, format!("Sign out {}?", p.name), "It needs Google to sign in again.", "Sign out", true, Ask::SignOut { phone: id.clone() }, f))
+            ("iPhone", sure(s, format!("Sign out {}?", p.name), "", "Sign out", true, Ask::SignOut { phone: id.clone() }, f))
         }
         Form::Invite { email, link } => ("Invite", invite(s, email, link.as_deref(), f)),
         _ => return None,
@@ -173,7 +173,7 @@ fn invite(s: &State, email: &TextEdit, link: Option<&str>, f: Frame) -> El {
             .w_full()
             .gap(12.0)
             .child(head("Send them this link".into(), f))
-            .child(text(format!("It works once, for {}, until a week from now. It won't be shown again.", email.text.trim())).font(BODY).color(t.muted).wrap())
+            .child(text(format!("Works once, for {}, for a week. Not shown again.", email.text.trim())).font(BODY).color(t.muted).wrap())
             .child(el().w_full().px(16.0).py(14.0).radius(shape::FIELD).fill(t.sunken).child(text(link.clone()).key("link").font(SMALL).color(t.ink).wrap()))
             .child(main_action("share-link", if cfg!(target_os = "ios") { "Share" } else if copied { "Copied" } else { "Copy" }, true, false, f).on_press(move |s: &mut State, tx: &mut Tx| {
                 #[cfg(target_os = "ios")]
@@ -199,7 +199,6 @@ fn invite(s: &State, email: &TextEdit, link: Option<&str>, f: Frame) -> El {
         .w_full()
         .gap(14.0)
         .child(head("Invite someone".into(), f))
-        .child(text("Everyone here sees and changes the whole budget.").font(BODY).color(t.muted).wrap())
         .child(
             field("invite-email", "Their Google email", email, "Their Google email", |x| if let Form::Invite { email, .. } = x { Some(email) } else { None }, f)
                 .max_len(254)
@@ -233,7 +232,7 @@ fn setup(s: &State, x: &HouseForm, f: Frame) -> El {
                 h.picking = false;
             }
         };
-        let waiting = s.asking.zones.is_empty().then(|| text("Can't get the time zones yet.").font(BODY).color(t.muted).wrap());
+        let waiting = s.asking.zones.is_empty().then(|| text("Time zones didn't load").font(BODY).color(t.muted).wrap());
         return col().key("zones").w_full().gap(14.0).child(head("Time zone".into(), f)).child(field("find-zone", "Find a city", &x.find, "Find a city", |x| house_of(x).map(|h| &mut h.find), f)).children(waiting).child(rows(list, f).role("radiogroup")).child(action("zone-back", "Back", f).on_press(close));
     }
     let zone = s.asking.zones.iter().find(|z| z.id == x.zone).map(|z| z.name.clone()).or_else(|| s.house.as_ref().filter(|h| h.basics.time_zone == x.zone).map(|h| h.zone.clone())).unwrap_or_else(|| x.zone.clone());
@@ -243,7 +242,7 @@ fn setup(s: &State, x: &HouseForm, f: Frame) -> El {
             (h.picking, h.find) = (true, TextEdit::new(""));
         }
     };
-    let mut people = col().w_full().gap(8.0).child(text("Whose an Account can be, besides Joint").font(SMALL).color(t.muted).wrap());
+    let mut people = col().w_full().gap(8.0).child(text("People").font(SMALL_BOLD).color(t.muted));
     for (i, p) in x.people.iter().enumerate() {
         let take = round(format!("drop-person-{i}"), format!("Remove {}", if p.text.trim().is_empty() { "this one" } else { p.text.trim() }), &icons::CROSS, 18.0, t.muted).on_press(move |s: &mut State, tx: &mut Tx| {
             tx.blur();
@@ -282,7 +281,6 @@ pub fn join(s: &State, f: Frame) -> El {
         let token = token.clone();
         return c
             .child(text(format!("You're invited to {name}")).role("status").font(HEAD).color(t.ink).wrap())
-            .child(text("Everyone there sees and changes the whole budget.").font(BODY).color(t.muted).wrap())
             .children(why(s, f))
             .child(wide("join-it", if busy { "One moment…" } else { "Join" }, true, None, f).disabled(busy).on_press(move |s: &mut State, tx: &mut Tx| s.ask_house(Ask::Join { token: token.clone() }, tx)));
     }
@@ -293,7 +291,7 @@ pub fn join(s: &State, f: Frame) -> El {
         .max_len(300)
         .input_mode(rune::InputMode::Url)
         .enter_key_hint(EnterKeyHint::Go)
-        .placeholder("Invitation link", t.muted)
+        .caret_color(t.accent).placeholder("Invitation link", t.muted)
         .color(t.ink)
         .w_full()
         .h(50.0)

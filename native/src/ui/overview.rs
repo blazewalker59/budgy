@@ -176,7 +176,7 @@ fn month(s: &State, o: &Overview, fresh: bool, f: Frame) -> El {
         c = c.children(super::setup::card(s, f));
     }
     if s.loaded && s.purchases.items.is_empty() {
-        return c.child(text("Your charts and Categories show here once the first purchases are in.").font(BODY).color(f.t.muted).wrap()).children(bills(s, o, f)).children(coming(s, o, f));
+        return c.child(text("No purchases yet").font(BODY).color(f.t.muted).wrap()).children(bills(s, o, f)).children(coming(s, o, f));
     }
     c = c.child(super::charts::view(s, o, f)).children(categories(s, o, f));
     c = c.children(bills(s, o, f)).children(stores(s, o, f)).children(coming(s, o, f));

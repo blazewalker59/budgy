@@ -58,7 +58,7 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
                 .justify_center()
                 .gap(16.0)
                 .child(text(if s.may_start().is_some() { "Start your budget" } else { "You're not in a Household yet" }).role("heading").font(TITLE).color(t.ink).wrap())
-                .child(words(if s.may_start().is_some() { "Your Household is who shares it. You can invite someone once it's started." } else if s.live.joins { "Ask someone in yours to invite you." } else { "Open your invitation, or set one up at budgy.bid. It shows here by itself." }.into()))
+                .children(s.may_start().is_none().then(|| words(if s.live.joins { "Ask someone in yours to invite you." } else { "Open your invitation, or start one at budgy.bid." }.into())))
                 .children(s.may_start().map(|_| super::setup::start(s, f)))
                 .children((s.live.joins && s.may_start().is_none()).then(|| super::house::join(s, f)))
                 .children((s.live.starts && s.may_start().is_none() && s.asking.busy.is_none() && f.keyboard <= f.bottom).then(|| {
@@ -74,11 +74,11 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
         ),
         Auth::In if s.months.is_empty() => Some({
             let (title, why) = match (&s.live.trouble, s.live.offline) {
-                (Some(code), _) => ("Budgy had a problem", Some(format!("It isn't your connection. It keeps trying. If it goes on, send this code: {code}"))),
-                (None, true) => ("No connection", Some("Budgy opens once this iPhone is online.".to_string())),
+                (Some(code), _) => ("Budgy had a problem", Some(format!("Code {code}"))),
+                (None, true) => ("No connection", None),
                 _ => ("Getting your budget…", None),
             };
-            let stuck = why.is_some();
+            let stuck = s.live.trouble.is_some() || s.live.offline;
             page()
                 .center()
                 .gap(16.0)
@@ -110,7 +110,7 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
                     .child(wide("sign-in-cancel", "Cancel", false, None, f).on_press(|s: &mut State| s.cancel_sign_in()));
             } else {
                 if s.invitation.is_some() {
-                    foot = foot.child(words("Sign in with the Google account your invitation was sent to.".into()).key("invited").role("status"));
+                    foot = foot.child(words("Use the Google account that was invited.".into()).key("invited").role("status"));
                 }
                 if let Auth::Out(Some(why)) = &s.live.auth {
                     foot = foot.child(text(why.clone()).key("why").role("alert").font(BODY).color(t.over).wrap());

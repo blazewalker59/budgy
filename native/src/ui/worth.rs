@@ -11,23 +11,6 @@ use crate::looks::BankName;
 use crate::model::{Accounts, Copy, Group, Twin, day, dollars};
 use crate::state::{Page, State};
 
-/// The web's own colour for each kind (src/lib/format.ts).
-fn ink_of(title: &str) -> Color {
-    Color::srgb(match title {
-        "Cash" => 0x1f9a78,
-        "Credit cards" => 0xe0663f,
-        "Investments" => 0x2f7fc1,
-        "Retirement" => 0x7d5cf0,
-        "Education" => 0xd39a2a,
-        "Home & property" => 0x3db3c9,
-        "Loans" => 0xd1497f,
-        _ => 0x8a8f98,
-    })
-}
-
-/// One kind's Accounts, told apart.
-const MIX: [u32; 8] = [0x1f9a78, 0x7d5cf0, 0xe0663f, 0x2f7fc1, 0xd39a2a, 0xd1497f, 0x3db3c9, 0x8a8f98];
-
 fn percent(part: i64, all: i64) -> Option<String> {
     (all > 0 && part >= 0).then(|| match part as f64 / all as f64 * 100.0 {
         x if x > 0.0 && x < 1.0 => "under 1%".into(),
@@ -49,7 +32,7 @@ struct Strand {
 }
 
 /// What's on screen: every kind on this side, or one kind's Accounts.
-fn strands(a: &Accounts, s: &State) -> Vec<Strand> {
+fn strands(a: &Accounts, s: &State, t: &Theme) -> Vec<Strand> {
     let line = |title: &str| a.time.groups.iter().find(|g| g.title == title);
     let side = |g: &&Group| s.side == 0 || g.debt == (s.side == 2);
     if let Some(g) = s.kind.as_ref().and_then(|k| a.groups.iter().find(|g| g.title == *k)) {
@@ -61,7 +44,7 @@ fn strands(a: &Accounts, s: &State) -> Vec<Strand> {
             .enumerate()
             .filter_map(|(i, x)| {
                 let values = own.and_then(|l| l.accounts.iter().find(|v| v.name == x.name)).map_or(vec![], |v| v.values.clone());
-                Some(Strand { key: x.name.clone(), name: x.shown().into(), ink: Color::srgb(MIX[i % MIX.len()]), now: x.balance?, debt: g.debt, values, opens: true })
+                Some(Strand { key: x.name.clone(), name: x.shown().into(), ink: t.account(i), now: x.balance?, debt: g.debt, values, opens: true })
             })
             .collect();
     }
@@ -69,7 +52,7 @@ fn strands(a: &Accounts, s: &State) -> Vec<Strand> {
         .groups
         .iter()
         .filter(side)
-        .map(|g| Strand { key: g.title.clone(), name: g.title.clone(), ink: ink_of(&g.title), now: g.total, debt: g.debt, values: line(&g.title).map_or(vec![], |l| l.values.clone()), opens: false })
+        .map(|g| Strand { key: g.title.clone(), name: g.title.clone(), ink: t.kind(&g.title), now: g.total, debt: g.debt, values: line(&g.title).map_or(vec![], |l| l.values.clone()), opens: false })
         .collect();
     all.sort_by_key(|x| -x.now);
     all
@@ -78,7 +61,7 @@ fn strands(a: &Accounts, s: &State) -> Vec<Strand> {
 pub fn view(s: &State, f: Frame) -> El {
     let t = f.t;
     let Some(a) = s.holding().or(s.accounts.as_ref()) else { return page("worth-page", "Net worth".into(), None, row(), col(), f) };
-    let all = strands(a, s);
+    let all = strands(a, s, &f.t);
     let kind = s.kind.as_ref().and_then(|k| a.groups.iter().find(|g| g.title == *k));
     let whole = all.iter().map(|x| x.now).sum::<i64>();
     let n = a.time.dates.len();
@@ -103,7 +86,7 @@ pub fn view(s: &State, f: Frame) -> El {
             .flex_wrap()
             .items_baseline()
             .child(total("made-of", dollars(shown, false), if shown < 0 { t.over } else { t.ink }, f))
-            .children(since.as_ref().map(|d| text(match on { Some(i) => day(&a.time.dates[i], &a.today), None => format!("and how it moved since {d}") }).font(SMALL).color(t.muted).wrap())),
+            .children(since.as_ref().map(|d| text(match on { Some(i) => day(&a.time.dates[i], &a.today), None => format!("since {d}") }).font(SMALL).color(t.muted).wrap())),
     );
     let strand: Vec<(&[i64], Color)> = all.iter().filter(|x| x.values.len() == n && n > 1).map(|x| (x.values.as_slice(), x.ink)).collect();
     if !strand.is_empty() && sum.len() == n {
@@ -189,7 +172,7 @@ pub fn twins(s: &State, f: Frame) -> El {
     let t = f.t;
     let all = s.accounts.iter().flat_map(|a| a.duplicates.iter().flatten());
     let list: Vec<El> = all.map(|x| twin(x, s, f)).collect();
-    let c = if list.is_empty() { col().child(text("Nothing is here twice.").font(BODY).color(t.muted)) } else { col().child(rows(list, f)) };
+    let c = if list.is_empty() { col().child(text("No duplicates").font(BODY).color(t.muted)) } else { col().child(rows(list, f)) };
     page("twins-page", "Here twice?".into(), None, row(), c, f)
 }
 
@@ -251,7 +234,7 @@ pub fn names(s: &State, f: Frame) -> El {
         return page("names-page", title, None, row(), col().child(c), f);
     };
     let c = if all.is_empty() {
-        col().child(text("When your bank names a Category you don't have, you say here where it goes.").font(BODY).color(t.muted).wrap())
+        col().child(text("None yet").font(BODY).color(t.muted).wrap())
     } else {
         col().child(rows(all.iter().map(|x| name_row(x, f)), f))
     };
@@ -274,7 +257,6 @@ fn name_row(x: &BankName, f: Frame) -> El {
 
 /// The sheet that says where one goes.
 pub fn name_sheet(s: &State, x: &BankName, every: bool, f: Frame) -> El {
-    let t = f.t;
     let all = tiles::all(s, &[]);
     let few = all.len() > 9 && !every;
     let mut names = if few { all[..8].to_vec() } else { all };
@@ -289,8 +271,8 @@ pub fn name_sheet(s: &State, x: &BankName, every: bool, f: Frame) -> El {
         .child(
             col()
                 .gap(3.0)
-                .child(super::forms::head(format!("Put {} in", x.name), f))
-                .child(text("What's in no Category yet goes there, and so does what comes next").font(SMALL).color(t.muted).wrap()),
+                .child(super::forms::head(format!("Always put {} in", x.name), f))
+
         )
         .child(grid)
         .child(row().w_full().my(-8.0).child(tiles::more("name-more", every, f).on_press(|s: &mut State| {
@@ -299,7 +281,7 @@ pub fn name_sheet(s: &State, x: &BankName, every: bool, f: Frame) -> El {
             }
         })));
     if x.means.is_some() {
-        c = c.child(danger("name-none", "Let it go nowhere", f).on_press(|s: &mut State, tx: &mut Tx| s.name_goes(None, tx)));
+        c = c.child(danger("name-none", "Remove", f).on_press(|s: &mut State, tx: &mut Tx| s.name_goes(None, tx)));
     }
     c
 }

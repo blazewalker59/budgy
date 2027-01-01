@@ -47,10 +47,6 @@ impl Spring {
     }
 }
 
-pub fn hex(c: &str) -> Color {
-    Color::srgb(u32::from_str_radix(c.trim_start_matches('#'), 16).unwrap_or(0x8a_8f93))
-}
-
 // ------------------------------------------------------------ The tab bar's light
 
 #[derive(Default)]
@@ -187,7 +183,7 @@ impl Ring {
             moved |= !old.is_empty();
             *old = out;
         };
-        lay(&mut self.slices, rings.slices.iter().map(|s| (s.name.clone(), s.tag, s.value, hex(&s.color))).collect());
+        lay(&mut self.slices, rings.slices.iter().map(|s| (s.name.clone(), s.tag, s.value, t.named_share(&s.color))).collect());
         lay(&mut self.tags, rings.tags.iter().map(|s| (s.tag.word().into(), s.tag, s.value, t.tag(s.tag))).collect());
         moved
     }

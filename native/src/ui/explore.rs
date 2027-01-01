@@ -234,7 +234,7 @@ fn figures(s: &State, f: Frame) -> El {
     let Some(x) = s.figures() else { return r };
     // Another filter's figures, with no way to this one's.
     if !x.fresh && s.live.offline {
-        return r.child(text("No connection for these figures").role("status").font(SMALL).color(t.muted).wrap());
+        return r.child(text("No connection").role("status").font(SMALL).color(t.muted).wrap());
     }
     let over = x.target > 0 && x.spent > x.target && (x.one || x.of.is_none());
     let unit = if s.asked_months().is_none_or(|(a, b)| a != b) { "a month" } else if s.asked_months().is_some_and(|(a, _)| s.today.starts_with(&a)) { "so far" } else { "spent" };
@@ -252,7 +252,7 @@ fn switch(s: &State, f: Frame) -> El {
     let mut r = row().key("by").role("tablist").gap(if f.narrow() { 8.0 } else if f.width < 385.0 { 12.0 } else { 16.0 });
     // All four fit, even with the largest text on the narrowest phone.
     let (bold, plain) = if f.narrow() { (FINE_BOLD, FINE) } else { (SMALL_BOLD, SMALL) };
-    let (line, width, still) = (slide::line(&s.explore.slide, f.width, t.accent), f.width, f.still);
+    let (line, width, still) = (slide::line(&s.explore.slide, f.width, t.highlight), f.width, f.still);
     for (c, name) in Chart::ALL {
         let on = s.explore.chart == c;
         // As wide bold as not: the names don't move as the line comes to them.
@@ -260,7 +260,7 @@ fn switch(s: &State, f: Frame) -> El {
             .a11y_hidden()
             .child(text(name).font(bold).opacity(0.0))
             .child(text(name).absolute(0.0, 0.0).font(if on { bold } else { plain }).color(if on { t.ink } else { t.muted }));
-        let under = (on && line.is_none()).then(|| el().pin(Some(0.0), None, Some(0.0), Some(7.0)).h(2.0).radius(1.0).fill(t.accent).inert().transition(Transition::none()));
+        let under = (on && line.is_none()).then(|| el().pin(Some(0.0), None, Some(0.0), Some(7.0)).h(2.0).radius(1.0).fill(t.highlight).inert().transition(Transition::none()));
         r = r.child(row().key(format!("of-{name}")).role("tab").label(format!("By {}", if name == "Categories" { "Category".into() } else { name.trim_end_matches('s').to_string() })).a11y_selected(on).focusable(true).h(TOUCH).center_y().press_scale(motion::PRESS_WORDS).child(words).children(under).on_press(move |s: &mut State, tx: &mut Tx| s.slide_to(c as usize, width, still, tx)));
     }
     // Where the names are is read once they're laid out, before one is first tapped.
@@ -323,7 +323,7 @@ fn chart(s: &State, by: Chart, room: Option<f32>, f: Frame) -> El {
     let Some((x, fresh)) = s.spend_by(by) else {
         return match s.unexplored() {
             Some(code) => missed(code, f),
-            None => row().w_full().h(TOUCH * 2.0).center().child(text(if s.live.offline { "No connection for these yet" } else { "Getting these…" }).role("status").font(SMALL).color(t.muted)),
+            None => row().w_full().h(TOUCH * 2.0).center().child(text(if s.live.offline { "No connection" } else { "Getting these…" }).role("status").font(SMALL).color(t.muted)),
         };
     };
     let late = (!fresh).then(|| s.unexplored().map(|code| missed(code, f))).flatten();
@@ -339,7 +339,7 @@ pub fn missed(code: &str, f: Frame) -> El {
         .min_h(TOUCH)
         .gap(12.0)
         .center_y()
-        .child(text(format!("The newest didn't load. Code {code}")).role("status").font(SMALL).color(f.t.nice).wrap().w(0.0).grow(1.0).min_w(0.0))
+        .child(text(format!("Didn't load. Code {code}")).role("status").font(SMALL).color(f.t.nice).wrap().w(0.0).grow(1.0).min_w(0.0))
         .child(words("try-again", "Try again", None, None, f.t.accent).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx)))
 }
 
@@ -576,9 +576,9 @@ pub fn head(s: &State, h: crate::state::Head, f: Frame) -> El {
     use crate::state::Head;
     let t = f.t;
     let (name, end) = match h {
-        Head::Now(sum) => (format!("{} so far", month_name(&s.today)), Some(format!("{}{}", dollars(sum, false), if f.narrow() { "" } else { ", not in the charts" }))),
+        Head::Now(sum) => (format!("{} so far", month_name(&s.today)), Some(dollars(sum, false))),
         Head::Asked => (s.asked_words(), listed_sum(s)),
-        Head::Others if s.listed.0 == 0 && s.lines[0].head == Some(h) => (format!("None in {}. Other months", s.asked_words()), None),
+        Head::Others if s.listed.0 == 0 && s.lines[0].head == Some(h) => (format!("None in {}", s.asked_words()), None),
         Head::Others => ("Other months".into(), None),
     };
     row()

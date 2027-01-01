@@ -183,7 +183,7 @@ pub fn menu<F: Fn(&mut State, &mut Tx) + 'static>(key: &'static str, name: &'sta
         .radius(shape::MENU)
         .fill(t.surface)
         .border(1.0, t.border)
-        .shadow(8.0, 28.0, rune::Color::BLACK.alpha(if t.dark { 0.5 } else { 0.14 }))
+        .shadow(8.0, 28.0, t.shadow(if t.dark { 0.5 } else { 0.14 }))
         .child(list)
         .scroll(ScrollSpec::default())
         .anchored(under, rune::Side::Bottom, side, 4.0)

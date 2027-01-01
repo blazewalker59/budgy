@@ -66,7 +66,7 @@ fn tile(s: &State, name: &str, now: bool, f: Frame) -> El {
     let t = f.t;
     let taking = s.taking().filter(|d| d.category == name);
     let lit = taking.is_some() || now;
-    let ink = if lit { t.on_accent } else { t.accent };
+    let ink = if lit { t.on_accent } else { t.highlight };
     // A small phone: the icon goes over the name, which then has the whole width.
     let over = f.width < 340.0 && !f.narrow() && taking.is_none();
     let font = if over {

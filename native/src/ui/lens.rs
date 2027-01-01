@@ -74,7 +74,7 @@ fn amount(key: &'static str, hint: &'static str, now: &TextEdit, edit: fn(&mut L
         .single_line()
         .max_len(12)
         .input_mode(InputMode::Decimal)
-        .placeholder(hint, t.muted)
+        .caret_color(t.accent).placeholder(hint, t.muted)
         .color(t.ink)
         .w(0.0)
         .grow(1.0)

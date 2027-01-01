@@ -2,7 +2,7 @@
 
 use rune::{El, TextEdit, Tx, col, el, icon, row, text};
 
-use super::accounts::{chip, paint};
+use super::accounts::chip;
 use super::forms::{calendar, fact, field, head, money, save};
 use super::parts::{action, choice, choose, danger, main_action, rows};
 use super::theme::{motion, *};
@@ -67,7 +67,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
                 .w_full()
                 .gap(12.0)
                 .child(head(format!("Remove {n} purchase{} from {account}?", if *n == 1 { "" } else { "s" }), f))
-                .child(text("They came with the first import. Their Categories and notes go too, and this can't be undone.").font(BODY).color(t.muted).wrap())
+                .child(text("Their Categories and notes go too. This can't be undone.").font(BODY).color(t.muted).wrap())
                 .child(main_action("sure-remove", "Remove", true, true, f).on_press(|s: &mut State, tx: &mut Tx| s.delete_account(tx)))
                 .child(row().w_full().justify_center().child(action("keep-starting", "Keep them", f).on_press(|s: &mut State| s.form = None))),
         ),
@@ -78,7 +78,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
                 .w_full()
                 .gap(12.0)
                 .child(head(format!("Delete {account}?"), f))
-                .child(text("Its balances go with it, and this can't be undone.").font(BODY).color(t.muted).wrap())
+                .child(text("Its balances go too. This can't be undone.").font(BODY).color(t.muted).wrap())
                 .child(
                     main_action("sure-delete", "Delete", true, true, f)
                         .on_press(|s: &mut State, tx: &mut Tx| s.delete_account(tx)),
@@ -117,7 +117,7 @@ fn balance(s: &State, b: &BalanceForm, f: Frame) -> El {
 fn colors(now: &str, pick: impl Fn(&mut State, String) + Copy + 'static, f: Frame) -> El {
     let mut r = row().key("colors").role("radiogroup").w_full().flex_wrap().gap(4.0);
     for c in COLORS {
-        let (ground, ink) = paint(c, &f.t);
+        let (ground, ink) = f.t.label(c);
         let on = c == now;
         r = r.child(
             el().key(format!("color-{c}")).role("radio").label(c).checked(on).focusable(true).size(TOUCH, TOUCH).center().press_scale(motion::PRESS_ICON).child(

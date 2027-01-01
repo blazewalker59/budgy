@@ -105,8 +105,6 @@ pub struct Sheet {
     pub id: String,
     /// Where the purchase was when this opened: its tiles keep their places while one takes it in.
     pub from: String,
-    /// It had a Category of its own when this opened, whatever its Store's is.
-    pub alone: bool,
     pub every: bool,
     pub note: TextEdit,
     /// The note is being typed: the tiles step aside for the keyboard.
@@ -667,8 +665,7 @@ impl State {
     pub fn open_sheet(&mut self, id: &str, tx: &mut Tx) {
         let Some(p) = self.purchase(id) else { return };
         let (from, note) = (p.category.clone(), TextEdit::new(p.note.clone().unwrap_or_default()));
-        let alone = p.moved.is_some() && from != demo::UNSORTED;
-        self.sheet = Some(Sheet { id: id.into(), from, alone, every: false, note, writing: false, y: rune::Live::new([0.0; 2]), closing: None });
+        self.sheet = Some(Sheet { id: id.into(), from, every: false, note, writing: false, y: rune::Live::new([0.0; 2]), closing: None });
         tx.blur();
     }
 

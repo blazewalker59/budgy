@@ -28,7 +28,7 @@ pub fn field(key: impl Into<String>, label: impl Into<String>, now: &TextEdit, h
         .label(label.into())
         .single_line()
         .max_len(60)
-        .placeholder(hint, t.muted)
+        .caret_color(t.accent).placeholder(hint, t.muted)
         .color(t.ink)
         .w_full()
         .h(46.0)
@@ -50,7 +50,7 @@ pub fn money(now: &TextEdit, label: &'static str, edit: fn(&mut Form) -> Option<
         .single_line()
         .max_len(12)
         .input_mode(InputMode::Decimal)
-        .placeholder("0", t.muted.alpha(0.5))
+        .caret_color(t.accent).placeholder("0", t.muted.alpha(0.5))
         .color(t.ink)
         .w(0.0)
         .grow(1.0)
@@ -303,8 +303,8 @@ fn pay(s: &State, p: &PayForm, f: Frame) -> El {
         .gap(14.0)
         .child(head(if p.is_new() { "Add pay".into() } else { format!("{}'s pay", p.now.name) }, f))
         .child(field("pay-name", "Whose pay", &p.name, "Whose pay", |x| pay_of(x).map(|p| &mut p.name), f))
-        .child(money(&p.amount, "What lands in the bank each time", |x| pay_of(x).map(|p| &mut p.amount), f))
-        .child(text("What lands in the bank each time").font(SMALL).color(t.muted).wrap())
+        .child(text("Take-home, each payday").font(SMALL_BOLD).color(t.muted))
+        .child(money(&p.amount, "Take-home, each payday", |x| pay_of(x).map(|p| &mut p.amount), f))
         .child(choose("paid", &often, p.now.cadence, set, f))
         .child(fact("pay-day", "A payday", day(&p.now.anchor, &s.today), f).on_press(|s: &mut State, tx: &mut Tx| pick(s, Pick::Day, tx)));
     if p.now.cadence == PayCadence::Semimonthly {

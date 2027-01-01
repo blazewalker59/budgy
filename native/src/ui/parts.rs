@@ -254,7 +254,7 @@ pub fn main_action(key: &'static str, name: impl Into<String>, on: bool, takes_a
     let (ground, ink) = match (on, takes_away) {
         (false, _) => (t.sunken, t.muted),
         (_, false) => (t.accent, t.on_accent),
-        (_, true) => (t.over, if t.dark { t.background } else { Color::WHITE }),
+        (_, true) => (t.over, t.on_accent),
     };
     row()
         .key(key)
@@ -291,7 +291,7 @@ pub fn answer(key: String, name: &str, on: Option<Color>, px: f32, f: Frame) -> 
     let face = row().h(34.0).px(px).center().radius(17.0).max_w_full();
     let words = text(name.to_string()).font(WORDS).truncate();
     let face = match on {
-        Some(ground) => face.fill(ground).child(words.color(if t.dark { t.background } else { Color::WHITE })),
+        Some(ground) => face.fill(ground).child(words.color(t.on_accent)),
         None => face.border(1.0, t.rim).child(words.color(t.ink)),
     };
     row().key(key).role("button").label(name.to_string()).focusable(true).h(TOUCH).center_y().press_scale(motion::PRESS_PILL).child(face)
@@ -386,7 +386,7 @@ pub fn subtab(key: &'static str, name: &'static str, on: bool, badge: u32, f: Fr
     if badge > 0 {
         r = r.child(row().min_w(21.0).h(21.0).px(6.0).center().radius(7.0).fill(t.accent_soft).child(text(badge.to_string()).font(FINE_BOLD).color(t.accent)));
     }
-    if on { r.border_sides([0.0, 0.0, rule::TAB, 0.0], t.accent) } else { r }
+    if on { r.border_sides([0.0, 0.0, rule::TAB, 0.0], t.highlight) } else { r }
 }
 
 // ------------------------------------------------------------ A row for one of a kind of thing
@@ -519,10 +519,10 @@ pub fn on_its_way(s: &State, part: Part, name: &str, f: Frame) -> El {
     let again = || tool("try-again", "Try again", None, f).mt(8.0).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx));
     let words = |w: String| text(w).font(SMALL).color(t.muted).align(rune::Align::Center).wrap();
     if let Some(code) = s.missed(part).or(s.live.trouble.as_deref()) {
-        return c.child(text(format!("{name} didn't load")).role("status").font(HEAD).color(t.ink)).child(words(format!("Budgy had a problem. Code {code}"))).child(again());
+        return c.child(text(format!("{name} didn't load")).role("status").font(HEAD).color(t.ink)).child(words(format!("Code {code}"))).child(again());
     }
     if s.live.offline {
-        return c.child(text("No connection").role("status").font(HEAD).color(t.ink)).child(words(format!("{name} shows once this iPhone is online."))).child(again());
+        return c.child(text("No connection").role("status").font(HEAD).color(t.ink)).child(again());
     }
     c.child(text(format!("Getting {name}…")).role("status").font(BODY).color(t.muted))
 }
@@ -530,7 +530,7 @@ pub fn on_its_way(s: &State, part: Part, name: &str, f: Frame) -> El {
 /// Over a part that's older than the rest: it couldn't be had this time.
 pub fn older(s: &State, part: Part, f: Frame) -> Option<El> {
     let code = s.missed(part)?;
-    let said = text(format!("Not the newest. Code {code}")).role("status").font(SMALL).color(f.t.nice).wrap().w(0.0).grow(1.0).min_w(0.0);
+    let said = text(format!("Didn't update. Code {code}")).role("status").font(SMALL).color(f.t.nice).wrap().w(0.0).grow(1.0).min_w(0.0);
     Some(row().key("older").w_full().min_h(TOUCH).gap(12.0).center_y().child(said).child(words("try-again", "Try again", None, None, f.t.accent).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx))))
 }
 

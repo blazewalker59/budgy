@@ -1,7 +1,7 @@
 //! Accounts: what each holds or owes and net worth over time; and Money in, where each one is said to be income, a
 //! transfer, or paying back a Category.
 
-use rune::{Color, El, Haptic, Tx, col, el, row, text};
+use rune::{El, Haptic, Tx, col, el, row, text};
 
 use super::chart::line;
 use super::parts::{above, act, choose, danger, fact, feed, now as here, page, part, rows, subtab, subtabs, thing, tool, total, words};
@@ -13,26 +13,9 @@ use crate::live::Part;
 use crate::looks::Only;
 use crate::state::{Page, State};
 
-/// A label's words and their ground, as the web has them (src/lib/model/labels.ts).
-pub fn paint(color: &str, t: &Theme) -> (Color, Color) {
-    let [light, on_light, dark, on_dark] = match color {
-        "red" => [0xfee2e2, 0x991b1b, 0x45201f, 0xfca5a5],
-        "orange" => [0xffedd5, 0x9a3412, 0x432914, 0xfdba74],
-        "amber" => [0xfef3c7, 0x92400e, 0x3f3212, 0xfcd34d],
-        "green" => [0xdcfce7, 0x166534, 0x173723, 0x86efac],
-        "teal" => [0xccfbf1, 0x115e59, 0x123a37, 0x5eead4],
-        "sky" => [0xe0f2fe, 0x075985, 0x112f43, 0x7dd3fc],
-        "blue" => [0xdbeafe, 0x1e40af, 0x1b2a4d, 0x93c5fd],
-        "violet" => [0xede9fe, 0x5b21b6, 0x2c2150, 0xc4b5fd],
-        "pink" => [0xfce7f3, 0x9d174d, 0x441b30, 0xf9a8d4],
-        _ => [0xe2e8f0, 0x334155, 0x2a3441, 0xcbd5e1],
-    };
-    if t.dark { (Color::srgb(dark), Color::srgb(on_dark)) } else { (Color::srgb(light), Color::srgb(on_light)) }
-}
-
 pub fn chip(s: &State, name: &str, f: Frame) -> El {
     let color = s.accounts.iter().flat_map(|a| &a.labels).find(|l| l.name == name).map_or("slate", |l| l.color.as_str());
-    let (ground, ink) = paint(color, &f.t);
+    let (ground, ink) = f.t.label(color);
     row().h(24.0).px(9.0).center().radius(12.0).fill(ground).child(text(name.to_string()).font(SMALL).color(ink).truncate())
 }
 
@@ -112,13 +95,13 @@ fn on_only(s: &State, f: Frame) -> Option<El> {
 fn held(a: &Accounts, only: Option<El>, s: &State, f: Frame) -> El {
     let t = f.t;
     if a.accounts.is_empty() && only.is_some() {
-        return col().key("held-accounts").children(only).child(text("No Accounts like that.").font(BODY).color(t.muted));
+        return col().key("held-accounts").children(only).child(text("No Accounts match").font(BODY).color(t.muted));
     }
     if a.accounts.is_empty() {
         return col()
             .key("no-accounts")
             .gap(8.0)
-            .child(text("Add an Account and your net worth starts here.").font(BODY).color(t.muted).wrap())
+            .child(text("No Accounts yet").font(BODY).color(t.muted).wrap())
             .children(connect(s, f));
     }
     let mut c = col().key("held-accounts").children(only.map(|o| o.mb(-16.0))).child(worth(a, s, f)).children(super::banks::note(s, f)).children(super::worth::twins_note(a, f));
@@ -328,7 +311,7 @@ fn money_in(a: &Accounts, f: Frame) -> El {
     let t = f.t;
     let m = &a.money_in;
     let Some(now) = m.months.first() else {
-        return col().key("no-money").child(text("Money coming into checking and savings shows here after their next update.").font(BODY).color(t.muted).wrap());
+        return col().key("no-money").child(text("No Money in yet").font(BODY).color(t.muted).wrap());
     };
     let mut c = col().key("the-money").child(
         super::plan::headed("income", dollars(now.income, false), &format!("income in {}", month_title(&now.month, &a.today)), t.ink, None, f),

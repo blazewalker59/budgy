@@ -91,19 +91,19 @@ impl Own {
     }
 }
 
-/// A step's name and what it's for.
-pub fn words(step: &str) -> (&'static str, &'static str) {
+/// A step's name.
+pub fn words(step: &str) -> &'static str {
     match step {
-        "household" => ("Your Household", "Its name, and who's in it"),
-        "partner" => ("Invite your partner", "You both see and change one budget"),
-        "categories" => ("Choose your Categories", "Hide the ones you don't need"),
-        "connect" => ("Connect your money", "Your cards and bank accounts"),
-        "history" => ("Bring in history", "A few months back, so there's a typical month"),
-        "sort" => ("Categorize your spending", "What came in with no Category"),
-        "pay" => ("Add your pay", "So you see what's left of it"),
-        "targets" => ("Set your Targets", "What each Category should cost a month"),
-        "bills" => ("Add your bills", "Insurance, renewals and the like"),
-        _ => ("Another step", ""),
+        "household" => "Your Household",
+        "partner" => "Invite your partner",
+        "categories" => "Choose your Categories",
+        "connect" => "Connect your money",
+        "history" => "Bring in history",
+        "sort" => "Categorize your spending",
+        "pay" => "Add your pay",
+        "targets" => "Set your Targets",
+        "bills" => "Add your bills",
+        _ => "Another step",
     }
 }
 
@@ -400,7 +400,7 @@ mod tests {
             s.open_setup(tx);
             s.take_step(&step.id, tx);
             let went = *s.nav.top() != Page::Setup || s.form.is_some();
-            assert!(went && words(&step.id).0 != "Another step", "{}", step.id);
+            assert!(went && words(&step.id) != "Another step", "{}", step.id);
         }
     }
 

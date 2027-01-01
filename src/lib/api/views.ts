@@ -5,7 +5,7 @@
  */
 import type { Book } from '@/lib/model/book'
 import type { Selection } from '@/lib/model/breakdown'
-import type { CategoryMonth, MonthView } from '@/lib/model/month'
+import type { CategoryMonth } from '@/lib/model/month'
 import type { Lens } from '@/lib/model/lens'
 import type { LedgerIndex } from '@/lib/model/ledger'
 import type { Occurrence } from '@/lib/model/plans'
@@ -25,7 +25,6 @@ import {
   tagOf,
 } from '@/lib/model/ledger'
 import {
-  describe,
   filterLabel,
   filtersOf,
   isEmpty,
@@ -34,7 +33,6 @@ import {
   vocabulary,
   withFilter,
 } from '@/lib/model/lens'
-import { dollars } from '@/lib/model/money'
 import { monthFlow } from '@/lib/model/flow'
 import { monthView, upcoming } from '@/lib/model/month'
 import { monthPace, spendLevels } from '@/lib/model/pace'
@@ -50,7 +48,6 @@ import {
   addDays,
   horizon,
   lastDayOf,
-  monthLabel,
   monthRange,
   shiftMonth,
 } from '@/lib/model/dates'
@@ -103,28 +100,6 @@ function storesOf(txns: Array<Txn>) {
     .sort((a, b) => b.amount - a.amount || a.store.localeCompare(b.store))
 }
 
-/** A month in plain text for a message, as the web's "Copy summary" has it. */
-function summaryOf(view: MonthView, of: string | null): string {
-  const t = view.totals
-  return [
-    `${monthLabel(view.month, true)}${of ? ` (${of})` : ''}`,
-    `Everyday: ${dollars(t.spent)}${t.target ? ` of ${dollars(t.target)} target` : ''}`,
-    `Planned bills: ${dollars(t.plannedPaid)} paid${t.plannedLeft ? `, ${dollars(t.plannedLeft)} to come` : ''}`,
-    '',
-    'Over target:',
-    ...view.everyday.flatMap((r) =>
-      r.target !== null && r.spent > r.target
-        ? [`- ${r.name}: ${dollars(r.spent)} vs ${dollars(r.target)}`]
-        : [],
-    ),
-    '',
-    'Biggest stores:',
-    ...view.stores
-      .slice(0, 5)
-      .map((s) => `- ${s.store}: ${dollars(s.amount)} (${s.txns.length})`),
-  ].join('\n')
-}
-
 /** Overview: one month, for everyone or through a Lens. */
 export function overviewView(
   book: Book,
@@ -150,8 +125,6 @@ export function overviewView(
     month,
     today,
     person: input.lens?.people?.length === 1 ? input.lens.people[0]! : null,
-    /** To send someone. */
-    summary: summaryOf(view, filtered ? describe(input.lens!) : null),
     people: ownerNames(book.ix.ledger.accounts, input.owners),
     /** Months that can be shown, oldest first. */
     months: [...new Set([...book.months, thisMonth, month])].sort(),

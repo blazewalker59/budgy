@@ -10,7 +10,6 @@ import { testDatabase } from '../../helpers/d1'
 import type { DatabaseSync } from 'node:sqlite'
 import type { CloudflareEnv } from '@/lib/db'
 import type { AccountsView } from '@/lib/api/accountsView'
-import type { OverviewView } from '@/lib/api/views'
 import type { AgentsView } from '@/lib/api/agents'
 import type { SetupView } from '@/lib/api/setupView'
 import type { FileView, UpdatesView } from '@/lib/api/updates'
@@ -318,18 +317,6 @@ describe('Accounts of one person, or one kind', () => {
     expect((await view('?person=Kim&kind=Cash')).worth.net).toBe(90000)
     expect((await view('?kind=Nope')).accounts).toEqual([])
     expect((await view('?person=Kim', bob)).accounts).toEqual([])
-  })
-
-  it('a month reads as a message', async () => {
-    await ok(sam, 'uploads/save', save('Card', CARD))
-    const said = async (who: string, query = '') =>
-      (await ok<OverviewView>(who, `overview${query}`)).summary
-    expect(await said(sam)).toMatch(
-      /^December 2026\nEveryday: \$33\n[^]*- Book Store: \$20 \(1\)\n- Corner Shop: \$13 \(1\)$/,
-    )
-    const lens = encodeURIComponent(JSON.stringify({ people: ['Joint'] }))
-    expect(await said(sam, `?lens=${lens}`)).toMatch(/^December 2026 \(Joint\)/)
-    expect(await said(bob)).not.toContain('Shop')
   })
 })
 

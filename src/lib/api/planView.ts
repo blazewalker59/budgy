@@ -5,6 +5,7 @@
  * Money is cents. Pure.
  */
 import type { Book } from '@/lib/model/book'
+import { billGroups, billMonths, billWhen } from '@/lib/model/billGroups'
 import { categoryUseCount } from '@/lib/model/categories'
 import { coverageGaps } from '@/lib/model/coverage'
 import { addDays, monthRange, shiftMonth } from '@/lib/model/dates'
@@ -20,6 +21,7 @@ import {
   planLines,
   setAside,
 } from '@/lib/model/plans'
+import { paidIds, unpaid } from '@/lib/model/unpaid'
 
 /** What a typical month averages over; the phone switches between them. */
 const SPANS = [3, 6, 12]
@@ -67,6 +69,8 @@ export function planView(book: Book, person: string | null = null) {
   const spent = new Map<string, number>()
   for (const t of ledger.txns)
     spent.set(t.month, (spent.get(t.month) ?? 0) + t.amount)
+
+  const claimed = paidIds(book)
 
   return {
     today,
@@ -137,6 +141,10 @@ export function planView(book: Book, person: string | null = null) {
       status: l.status,
       next: l.next,
       more: l.more,
+      /** "21st", "Feb 5 · Aug 5". */
+      when: billWhen(l.plan, today),
+      /** Past due with no payment: why, as far as can be told. */
+      unpaid: l.next ? unpaid(book, l.plan, l.next, claimed) : null,
       /** Each month's share, when it's kept out of Targets. */
       monthly: monthlySetAside(l.plan),
       inTarget: !setAside(l.plan),
@@ -153,6 +161,10 @@ export function planView(book: Book, person: string | null = null) {
             !o.paidBy && o.due >= addDays(today, -matchWindowDays(o.plan)),
         })),
     })),
+    /** Bills by how often they're paid, as the web groups them. */
+    byCadence: billGroups(ledger.plans),
+    /** Every due date of the next 12 months, paid ones too. */
+    byMonth: billMonths(book),
     forecast: forecast(ix, thisMonth, 12, book.occurrences).map((m) => ({
       month: m.month,
       everyday: m.everyday,

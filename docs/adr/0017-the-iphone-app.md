@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Implemented on the `api-v1` branch; not yet deployed.
+Accepted and live.
 
 ## Context
 

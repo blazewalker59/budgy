@@ -36,7 +36,7 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
         .single_line()
         .max_len(80)
         .enter_key_hint(EnterKeyHint::Search)
-        .placeholder("Store, Category, over 50…", t.muted)
+        .caret_color(t.accent).placeholder("Store, Category, over 50…", t.muted)
         .color(t.ink)
         .w(0.0)
         .grow(1.0)

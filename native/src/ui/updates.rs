@@ -55,7 +55,7 @@ pub fn view(s: &State, f: Frame) -> El {
         c = c.child(super::parts::part(if needs.is_empty() { "All up to date" } else { "Up to date" }, None, fine.iter().map(line), f));
     }
     if u.accounts.is_empty() {
-        c = c.child(text("Add an Account first.").font(BODY).color(t.muted));
+        c = c.child(text("No Accounts yet").font(BODY).color(t.muted));
     }
     page("updates-page", "Updates".into(), None, el(), c, f)
 }
@@ -115,7 +115,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
     Some(match form {
         Form::File(x) => ("Add a file", file(s, x, f)),
         Form::Shortcut(x) => ("Shortcut", shortcut(s, x, f)),
-        Form::Unshortcut { id } => ("Shortcut", sure(s, "Stop this Shortcut?".into(), "It can't send Budgy anything more. What it sent stays.", "Stop it", true, Ask::Updates(UpdateAsk::Revoke { id: id.clone() }), f)),
+        Form::Unshortcut { id } => ("Shortcut", sure(s, "Stop this Shortcut?".into(), "", "Stop it", true, Ask::Updates(UpdateAsk::Revoke { id: id.clone() }), f)),
         _ => return None,
     })
 }
@@ -150,7 +150,7 @@ fn file(s: &State, x: &FileForm, f: Frame) -> El {
             let now = x.seen.as_ref().and_then(|v| v.format.clone()).or_else(|| x.sent.format.clone());
             let list = all.into_iter().map(|id| {
                 let (name, under) = format_words(&id);
-                choice(format!("format-{id}"), name.into(), Some(under.into()), now.as_ref() == Some(&id), f).on_press(move |s: &mut State, tx: &mut Tx| {
+                choice(format!("format-{id}"), name.into(), (!under.is_empty()).then(|| under.into()), now.as_ref() == Some(&id), f).on_press(move |s: &mut State, tx: &mut Tx| {
                     if let Some(x) = s.upload() {
                         x.sent.format = Some(id.clone());
                     }
@@ -167,7 +167,6 @@ fn file(s: &State, x: &FileForm, f: Frame) -> El {
                 .w_full()
                 .gap(14.0)
                 .child(head("A balance you know".into(), f))
-                .child(text("Budgy works out the older ones from it and the file.").font(BODY).color(t.muted).wrap())
                 .child(money(&x.known, "Balance", |form| if let Form::File(x) = form { Some(&mut x.known) } else { None }, f).key("known-money"))
                 .child(opens("known-on", "As of", if x.date == s.today { "Today".into() } else { day(&x.date, &s.today) }, f).on_press(pick(FilePick::Day)))
                 .child(main_action("know-it", "Work them out", on, false, f).on_press(|s: &mut State, tx: &mut Tx| s.know_balance(tx)))
@@ -324,7 +323,7 @@ fn step(n: usize, words: &str, more: Option<El>, f: Frame) -> El {
         .w_full()
         .gap(10.0)
         .items_baseline()
-        .child(text(format!("{n}")).font(BODY_BOLD).color(t.accent))
+        .child(text(format!("{n}")).font(BODY_BOLD).color(t.muted))
         .child(col().w(0.0).grow(1.0).min_w(0.0).gap(8.0).child(text(words.to_string()).font(BODY).color(t.ink).wrap()).children(more))
 }
 
@@ -338,10 +337,10 @@ fn shortcut(s: &State, x: &ShortcutForm, f: Frame) -> El {
         let url = s.updates.as_ref().map(|u| u.url.clone()).unwrap_or_default();
         let send = if x.format.as_deref() == Some("apple-card") { "In Wallet: Apple Card, Card Balance, Export Transactions, CSV. Share it to this Shortcut." } else { "Export a CSV from your bank, and share it to this Shortcut." };
         let steps = [
-            step(1, &format!("In Shortcuts, make one named Send to Budgy ({shown}). In its details, turn on Show in Share Sheet, for Files."), None, f),
+            step(1, &format!("New shortcut: Send to Budgy ({shown}). In its details, Show in Share Sheet, for Files."), None, f),
             step(2, "Add Get Contents of URL, with this address:", Some(copies("url", "the address", url, x.copied, f)), f),
-            step(3, "Set Method to POST. Add a header named Authorization, with this value:", Some(copies("token", "the value", format!("Bearer {token}"), x.copied, f)), f),
-            step(4, "Set Request Body to File, and choose Shortcut Input.", None, f),
+            step(3, "Method: POST. Header: Authorization, with this value:", Some(copies("token", "the value", format!("Bearer {token}"), x.copied, f)), f),
+            step(4, "Request Body: File, Shortcut Input.", None, f),
             step(5, "Add Show Notification, with Contents of URL.", None, f),
         ];
         return col()
@@ -351,7 +350,7 @@ fn shortcut(s: &State, x: &ShortcutForm, f: Frame) -> El {
             .child(head("Build the Shortcut".into(), f))
             .child(text("The value in step 3 won't be shown again.").font(BODY).color(t.nice).wrap())
             .children(steps)
-            .child(text(format!("Then, whenever you like: {send} Dates can overlap.")).font(BODY).color(t.muted).wrap())
+            .child(text(format!("Then: {send}")).font(BODY).color(t.muted).wrap())
             .child(main_action("open-shortcuts", "Open Shortcuts", true, false, f).role("link").on_press(|_: &mut State, tx: &mut Tx| {
                 let _ = tx.open_url("shortcuts://create-shortcut");
             }))
@@ -360,7 +359,7 @@ fn shortcut(s: &State, x: &ShortcutForm, f: Frame) -> El {
     if x.picking {
         let list = FORMATS.into_iter().filter(|id| credit || *id != "apple-card").map(|id| {
             let (name, under) = format_words(id);
-            choice(format!("format-{id}"), name.into(), Some(under.into()), x.format.as_deref() == Some(id), f).on_press(move |s: &mut State| {
+            choice(format!("format-{id}"), name.into(), (!under.is_empty()).then(|| under.into()), x.format.as_deref() == Some(id), f).on_press(move |s: &mut State| {
                 if let Some(Form::Shortcut(x)) = &mut s.form {
                     (x.format, x.picking) = (Some(id.into()), false);
                 }
@@ -374,7 +373,6 @@ fn shortcut(s: &State, x: &ShortcutForm, f: Frame) -> El {
         .w_full()
         .gap(14.0)
         .child(head(format!("A Shortcut for {shown}"), f))
-        .child(text("Share an export from Wallet or your bank, and its purchases land here. It can add purchases to this Account, and nothing else.").font(BODY).color(t.muted).wrap())
         .child(opens("shortcut-reads", "Amounts", x.format.as_ref().map_or("Choose", |id| format_words(id).0).into(), f).on_press(|s: &mut State| {
             if let Some(Form::Shortcut(x)) = &mut s.form {
                 x.picking = true;

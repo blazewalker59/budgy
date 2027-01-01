@@ -182,7 +182,7 @@ impl State {
             let Some(now) = self.purchase(&old.id).map(|p| p.category.clone()) else { continue };
             self.put(&old.id, &now, &old.category, old.moved.clone());
             if let Some(p) = self.purchases.items.iter_mut().find(|p| p.id == old.id) {
-                p.rule = old.rule.clone();
+                (p.rule, p.tag) = (old.rule.clone(), old.tag);
             }
         }
         self.rules = r.list;
@@ -291,5 +291,37 @@ mod tests {
         assert_eq!(rule(&s, &store).as_deref(), Some("Shopping"));
         s.undo(&mut Tx::at(3.0));
         assert_eq!(s.rules, list);
+    }
+
+    /// The icon's colour, the word and the filter read one thing, and it's right at once through a change and its Undo.
+    #[test]
+    fn a_rules_own_tag_is_its_purchases_until_one_is_moved_by_itself() {
+        use crate::model::Tag;
+        for live in [false, true] {
+            let mut s = if live { crate::live::tests::ready().0 } else { State::demo() };
+            let tx = &mut Tx::at(1.0);
+            let was = s.purchases.items.clone();
+            let its = |s: &State| s.purchases.items.iter().filter(|p| p.store == "Paws & Co").map(|p| p.tag).collect::<Vec<_>>();
+            assert!(its(&s).len() > 1 && its(&s).iter().all(|t| *t == Tag::Need));
+            s.open_rule(s.rule_for("Paws & Co").unwrap());
+            s.tag_store(Some(Tag::Fluff), tx);
+            assert!(its(&s).iter().all(|t| *t == Tag::Fluff));
+            let fluff = crate::lens::Lens { tags: vec![Tag::Fluff], stores: vec!["Paws & Co".into()], ..Default::default() };
+            let found = |s: &State| s.purchases.items.iter().filter(|p| fluff.finds(p, &Default::default())).count();
+            assert_eq!(found(&s), its(&s).len());
+            // One moved by itself is its Category's again; Undo, and it's the rule's.
+            let id = s.purchases.items.iter().find(|p| p.store == "Paws & Co").unwrap().id.clone();
+            s.move_one(&id, "Kids", tx);
+            assert_eq!(s.purchase(&id).unwrap().tag, Tag::Nice);
+            s.undo(tx);
+            assert_eq!(s.purchase(&id).unwrap().tag, Tag::Fluff);
+            s.open_rule(s.rule_for("Paws & Co").unwrap());
+            s.tag_store(None, tx);
+            s.undo_rule(tx);
+            assert!(its(&s).iter().all(|t| *t == Tag::Fluff));
+            s.open_rule(s.rule_for("Paws & Co").unwrap());
+            s.tag_store(None, tx);
+            assert!(s.purchases.items.iter().zip(&was).all(|(a, b)| a.tag == b.tag));
+        }
     }
 }

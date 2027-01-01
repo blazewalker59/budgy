@@ -66,7 +66,7 @@ fn tile(s: &State, name: &str, now: bool, f: Frame) -> El {
     let t = f.t;
     let taking = s.taking().filter(|d| d.category == name);
     let lit = taking.is_some() || now;
-    let ink = if lit { t.on_accent } else { t.accent };
+    let ink = if lit { t.on_accent } else { t.ink };
     // A small phone: the icon goes over the name, which then has the whole width.
     let over = f.width < 340.0 && !f.narrow() && taking.is_none();
     let font = if over {
@@ -77,7 +77,7 @@ fn tile(s: &State, name: &str, now: bool, f: Frame) -> El {
     // While it takes the money in there's a line for the name; otherwise a long one may have two.
     let words = if taking.is_some() { words.truncate() } else { words.max_lines(2).align(if over { rune::Align::Center } else { rune::Align::Start }) };
     let title = if over { col().items_center().gap(3.0) } else { row().gap(7.0).center_y() };
-    let title = title.key("name").max_w_full().min_w(0.0).child(glyph.color(ink)).child(words.shrink().min_w(0.0));
+    let title = title.key("name").max_w_full().min_w(0.0).child(glyph.color(if lit { ink } else { t.accent })).child(words.shrink().min_w(0.0));
     let mut c = col()
         .key(format!("to-{name}"))
         .role("button")

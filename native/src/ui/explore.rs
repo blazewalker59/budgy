@@ -234,7 +234,7 @@ fn figures(s: &State, f: Frame) -> El {
     let Some(x) = s.figures() else { return r };
     // Another filter's figures, with no way to this one's.
     if !x.fresh && s.live.offline {
-        return r.child(text("No connection for these figures").role("status").font(SMALL).color(t.muted).wrap());
+        return r.child(text("No connection").role("status").font(SMALL).color(t.muted).wrap());
     }
     let over = x.target > 0 && x.spent > x.target && (x.one || x.of.is_none());
     let unit = if s.asked_months().is_none_or(|(a, b)| a != b) { "a month" } else if s.asked_months().is_some_and(|(a, _)| s.today.starts_with(&a)) { "so far" } else { "spent" };
@@ -323,7 +323,7 @@ fn chart(s: &State, by: Chart, room: Option<f32>, f: Frame) -> El {
     let Some((x, fresh)) = s.spend_by(by) else {
         return match s.unexplored() {
             Some(code) => missed(code, f),
-            None => row().w_full().h(TOUCH * 2.0).center().child(text(if s.live.offline { "No connection for these yet" } else { "Getting these…" }).role("status").font(SMALL).color(t.muted)),
+            None => row().w_full().h(TOUCH * 2.0).center().child(text(if s.live.offline { "No connection" } else { "Getting these…" }).role("status").font(SMALL).color(t.muted)),
         };
     };
     let late = (!fresh).then(|| s.unexplored().map(|code| missed(code, f))).flatten();
@@ -339,7 +339,7 @@ pub fn missed(code: &str, f: Frame) -> El {
         .min_h(TOUCH)
         .gap(12.0)
         .center_y()
-        .child(text(format!("The newest didn't load. Code {code}")).role("status").font(SMALL).color(f.t.nice).wrap().w(0.0).grow(1.0).min_w(0.0))
+        .child(text(format!("Didn't load. Code {code}")).role("status").font(SMALL).color(f.t.nice).wrap().w(0.0).grow(1.0).min_w(0.0))
         .child(words("try-again", "Try again", None, None, f.t.accent).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx)))
 }
 
@@ -393,7 +393,11 @@ fn bar(b: Bar, most: i64, [names, money]: [f32; 2], any: bool, f: Frame) -> El {
     let t = f.t;
     let dim = any && !b.on;
     let share = |x: i64| (x as f32 / most as f32).clamp(0.0, 1.0);
-    let seen = |ink: Color| if dim { ink.alpha(0.3) } else { ink };
+    // Ordinary ones are grey: the blue is for the one that's chosen.
+    let seen = |ink: Color| {
+        let ink = if ink == t.accent && !b.on { t.bar } else { ink };
+        if dim { ink.alpha(0.3) } else { ink }
+    };
     let part = |key: &'static str, x: i64, ink: Color| el().key(key).absolute(0.0, 4.0).h(13.0).min_w(if x > 0 { 2.0 } else { 0.0 }).w_frac(share(x)).radius(3.0).fill(ink);
     let track = el()
         .h(21.0)
@@ -403,7 +407,7 @@ fn bar(b: Bar, most: i64, [names, money]: [f32; 2], any: bool, f: Frame) -> El {
         .children(b.target.map(|x| el().key("target").absolute(0.0, 0.0).h(21.0).w_frac(share(x)).radius(4.0).border(1.0, outline(&t).alpha(if dim { 0.22 } else { 0.6 }))));
     let ink = if b.on { t.accent } else if dim { t.muted } else { t.ink };
     let name = text(b.name.clone()).font(if b.on { SMALL_BOLD } else { SMALL }).color(ink).truncate().a11y_hidden();
-    let sum = text(dollars(b.amount, false)).font(if b.on { SMALL_BOLD } else { SMALL }).color(if b.ink == t.over && !dim { t.over } else if b.amount < 0 { t.accent } else { ink }).a11y_hidden();
+    let sum = text(dollars(b.amount, false)).font(if b.on { SMALL_BOLD } else { SMALL }).color(if b.ink == t.over && !dim { t.over } else { ink }).a11y_hidden();
     let r = if f.narrow() {
         col().gap(1.0).justify_center().child(row().w_full().gap(8.0).child(name.w(0.0).grow(1.0).min_w(0.0)).child(sum)).child(track.w_full())
     } else {
@@ -446,7 +450,7 @@ fn months(s: &State, x: &Spend, room: f32, f: Frame) -> El {
         let seen = |ink: Color| if lit { ink } else { ink.alpha(0.3) };
         let amount = if x.selecting { m.selected } else { m.total };
         let past = !x.selecting && n.target > 0 && m.total > n.target;
-        let ink = if past { t.over } else { t.accent };
+        let ink = if past { t.over } else if on { t.accent } else { t.bar };
         let words = if on { t.accent } else if lit { t.ink } else { t.muted };
         let name = month_name(&format!("{}-01", m.month));
         let of = if x.selecting { format!(" of {}", dollars(m.total, false)) } else if n.target > 0 { format!(", Targets {}", dollars(n.target, false)) } else { String::new() };
@@ -576,9 +580,9 @@ pub fn head(s: &State, h: crate::state::Head, f: Frame) -> El {
     use crate::state::Head;
     let t = f.t;
     let (name, end) = match h {
-        Head::Now(sum) => (format!("{} so far", month_name(&s.today)), Some(format!("{}{}", dollars(sum, false), if f.narrow() { "" } else { ", not in the charts" }))),
+        Head::Now(sum) => (format!("{} so far", month_name(&s.today)), Some(dollars(sum, false))),
         Head::Asked => (s.asked_words(), listed_sum(s)),
-        Head::Others if s.listed.0 == 0 && s.lines[0].head == Some(h) => (format!("None in {}. Other months", s.asked_words()), None),
+        Head::Others if s.listed.0 == 0 && s.lines[0].head == Some(h) => (format!("None in {}", s.asked_words()), None),
         Head::Others => ("Other months".into(), None),
     };
     row()

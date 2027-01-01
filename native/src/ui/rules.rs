@@ -21,7 +21,7 @@ pub fn view(s: &State, f: Frame) -> El {
             body = body.child(rows(list.suggestions.iter().map(|x| suggested(x, f)), f).key("suggested"));
         }
         if list.rules.is_empty() {
-            body = body.child(text("A rule puts everything from a Store in one Category.").font(BODY).color(t.muted).wrap());
+            body = body.child(text("No rules yet").font(BODY).color(t.muted).wrap());
         } else {
             body = body.child(above(rows(list.rules.iter().map(|r| line(r, f)), f).key("rules"), f));
         }
@@ -52,7 +52,7 @@ fn line(r: &Rule, f: Frame) -> El {
     let t = f.t;
     let place = r.category.clone().unwrap_or_else(|| "No Category".into());
     let covers = match &r.source {
-        Some(from) => format!("{} your bank calls {from}", count(r.purchases)),
+        Some(from) => format!("{} in {from} at your bank", count(r.purchases)),
         None => count(r.purchases),
     };
     let rule = r.clone();
@@ -74,7 +74,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
             let mut head = col().key("rule-head").focusable(true).autofocus().w_full().gap(3.0);
             head = head.child(text(format!("Always put {store} in")).role("heading").font(HEAD).color(t.ink).wrap());
             if let Some(from) = e.rule.as_ref().and_then(|r| r.source.as_ref()) {
-                head = head.child(text(format!("Only what your bank calls {from}")).font(SMALL).color(t.muted).wrap());
+                head = head.child(text(format!("Only {from} at your bank")).font(SMALL).color(t.muted).wrap());
             }
             let first = s.suggested_for(store);
             let names = if e.every { tiles::all(s, &first) } else { first };
@@ -114,7 +114,7 @@ fn choose_store(s: &State, find: &TextEdit, f: Frame) -> El {
         .key("rule-find")
         .label("Find a Store")
         .single_line()
-        .placeholder("Find a Store", t.muted)
+        .caret_color(t.accent).placeholder("Find a Store", t.muted)
         .color(t.ink)
         .w_full()
         .h(TOUCH)

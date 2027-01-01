@@ -36,13 +36,31 @@ Totals come from the server. The app never adds them up, and shows a change's to
 - `src/ui/parts.rs` draws them: `total`, `heading`, `thing` (a row), `card`, `action`, `danger`, `main_action`, `answer`, `choose`, `fact`, `page`.
   A screen says what's there; it doesn't say how it looks.
 
+### Black, with blue on it
+
+Approved and standing. `src/ui/palette.rs` holds every colour; its tests hold most of this.
+
+- Dark is a black ground with near-black greys on it, grey lines, white words and figures. Light is white and light greys with near-black words. No navy surface, and no purple anywhere but a label someone named violet.
+- Blue is the contrast: the main button, what's chosen, what presses, focus, progress, and a chart's leading line or chosen bar. Ice, the pale one, is its only helper. Never a tint behind a row or a card, never a figure that doesn't press.
+- It stays a small share of a screen, under about 5% of it. Ordinary bars are grey (`bar`), a figure that's fine is plain (`good`).
+- Over is a warm red. Need, Nice to have, Fluff and bills keep their own colours, quieter than the blue.
+- The icon is the same: a black ground, a white ring, a blue part (`ios/icon.svg`), with a tinted one in greys. The launch screen and sign-in have the ring.
+
+### No explaining text
+
+If a screen needs a sentence to make sense, its design is wrong: fix the label, the order or the control, not the wording.
+
+- Labels, values and buttons only. No hint under a heading, no line on what a control does, no "tap to…", no note on how something is counted, no reassurance.
+- Words stay only where someone would lose something or be stuck without them, in one short line: what deleting something takes with it, what an error needs done, that a code won't be shown again, an empty screen ("No bills yet" and its button), and steps done outside the app (a bank connection, a Shortcut).
+- What the eye gets from the design, a VoiceOver label still says.
+
 ### Dense by default
 
 - Count what a screen shows before and after changing it: purchases, Categories, bills, Accounts at 402x874. Fewer needs a reason.
 - Say each fact once. What a filter, a heading or the row above already says isn't said again; the room goes to something that isn't on screen yet, like a note.
 - One line is the default (44 pt, the least a finger needs). A second line only when the two facts don't fit on one, or at large text (`Frame::tight`, `Frame::narrow`).
 - A day's total only when the day has two purchases or more. A heading holds its own columns, and a Category's bar is its separator.
-- No arrow on a row that's plainly tappable, no line of instructions, no big button where a small one beside its figure will do.
+- No arrow on a row that's plainly tappable, no big button where a small one beside its figure will do.
 - The room comes from removing things. Type stays the sizes in `theme.rs`, and parts stay `space::PARTS` apart with a ruled heading, so groups never run together.
 
 `BUDGY_ONE=1` is a real list's shape (one Store, one purchase a day), made up; `BUDGY_SAFE=1` leaves an iPhone's own room at the top and bottom.

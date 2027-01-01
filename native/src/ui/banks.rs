@@ -56,13 +56,13 @@ pub fn view(s: &State, f: Frame) -> El {
         c = c.child(connection(x, busy, f));
     }
     if b.connections.is_empty() {
-        c = c.child(text("SimpleFIN Bridge reads your banks, and Budgy gets their purchases and balances from it. Your bank logins stay there.").font(BODY).color(t.muted).wrap());
+        c = c.child(text("No banks yet").font(BODY).color(t.muted));
     }
     if b.connects {
         let words = if b.connections.is_empty() { "Connect SimpleFIN" } else { "Add another connection" };
         c = c.child(action("connect", words, f).on_press(|s: &mut State| open(s, Form::Connect { id: None, name: TextEdit::new("SimpleFIN"), token: TextEdit::new("") })));
     } else if b.connections.is_empty() {
-        c = c.child(text("This Budgy server isn't set up for banks yet.").font(BODY).color(t.muted).wrap());
+        c = c.child(text("This server can't connect banks").font(BODY).color(t.muted).wrap());
     }
     page("banks-page", "Banks".into(), None, tool, c, f)
 }
@@ -116,9 +116,9 @@ fn connection(x: &Connection, busy: Option<&BankAsk>, f: Frame) -> El {
     }
     for b in &x.banks {
         let what = match b.trouble.as_str() {
-            "sign-in" => "Sign in to this bank again in SimpleFIN Bridge.",
-            "failed" => "SimpleFIN couldn't read it this time. Budgy will try again.",
-            _ => "SimpleFIN reported a problem.",
+            "sign-in" => "Needs a sign-in",
+            "failed" => "Couldn't be read this time",
+            _ => "SimpleFIN had a problem",
         };
         let mut card = col().key(format!("trouble-{}", b.institution)).w_full().gap(4.0).child(text(b.institution.clone()).font(BODY_BOLD).color(t.nice).wrap()).child(text(what).font(BODY).color(t.ink).wrap());
         if !b.affects.is_empty() {
@@ -133,7 +133,7 @@ fn connection(x: &Connection, busy: Option<&BankAsk>, f: Frame) -> El {
         c = c.child(bridge("open-bridge", "Open SimpleFIN Bridge", BRIDGE, f));
     }
     if x.accounts.is_empty() {
-        c = c.child(text("No accounts yet. Connect your banks in SimpleFIN Bridge, then look again.").font(BODY).color(t.muted).wrap());
+        c = c.child(text("No accounts yet. Add your banks in SimpleFIN Bridge.").font(BODY).color(t.muted).wrap());
     }
     let mut list = vec![];
     for a in &x.accounts {
@@ -195,7 +195,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
         Form::Connect { id, name, token } => ("Connect", connect(s, id.as_deref(), name, token, f)),
         Form::Disconnect { id } => {
             let c = b.connections.iter().find(|c| c.id == *id)?;
-            ("Disconnect", sure(s, format!("Disconnect {}?", c.name), "What's in Budgy stays, but nothing new comes in. Take its access back in SimpleFIN Bridge too.", "Disconnect", true, Ask::Banks(BankAsk::Disconnect { id: id.clone() }), f))
+            ("Disconnect", sure(s, format!("Disconnect {}?", c.name), "Syncing stops. Its access ends in SimpleFIN Bridge, not here.", "Disconnect", true, Ask::Banks(BankAsk::Disconnect { id: id.clone() }), f))
         }
         Form::Feed { account } => ("Synced from", feed(s, b, account, f)),
         Form::Add(a) => ("Add accounts", add(s, a, f)),
@@ -223,10 +223,9 @@ fn connect(s: &State, id: Option<&str>, name: &TextEdit, token: &TextEdit, f: Fr
     };
     let mut c = col().key("connect-form").w_full().gap(14.0).child(head(if again { "Reconnect" } else { "Connect SimpleFIN" }.into(), f));
     c = if again {
-        c.child(text("Make a new setup token in SimpleFIN Bridge. What's linked stays linked.").font(BODY).color(t.muted).wrap()).child(bridge("get-token", "Open SimpleFIN Bridge", BRIDGE, f))
+        c.child(text("Make a new setup token in SimpleFIN Bridge.").font(BODY).color(t.ink).wrap()).child(bridge("get-token", "Open SimpleFIN Bridge", BRIDGE, f))
     } else {
-        c.child(text("SimpleFIN Bridge is a separate service, about $1.50 a month or $15 a year, for up to 25 banks. It can't reach every card: Apple Card, for one.").font(BODY).color(t.muted).wrap())
-            .child(text("Connect your banks there, make a setup token, and paste it here.").font(BODY).color(t.ink).wrap())
+        c.child(text("Add your banks in SimpleFIN Bridge, about $15 a year, then make a setup token.").font(BODY).color(t.ink).wrap())
             .child(row().w_full().gap(24.0).flex_wrap().child(bridge("sign-up", "Sign up", SIGN_UP, f)).child(bridge("get-token", "I have an account", BRIDGE, f)))
             .child(field("connect-name", "Name", name, "Name", name_of, f))
     };
@@ -254,15 +253,8 @@ fn feed(s: &State, b: &Banks, account: &str, f: Frame) -> El {
         let key = from(c, a);
         list.push(choice(format!("feed-{}", a.id), a.name.clone(), Some(a.bank.clone()), now.as_ref() == Some(&key), f).disabled(busy).on_press(press(Some(key))));
     }
-    let spends = s.account(account).is_some_and(|a| matches!(a.is.kind, Kind::Credit | Kind::Checking | Kind::Savings));
-    let what = if busy {
-        "One moment…"
-    } else if spends {
-        "Its purchases and balance come in with each sync, and up to 6 months from before."
-    } else {
-        "Its balance comes in with each sync."
-    };
-    col().key("feed-form").w_full().gap(12.0).child(head("Synced from".into(), f)).child(text(what).role("status").font(BODY).color(f.t.muted).wrap()).children(why(s, f)).child(rows(list, f).role("radiogroup"))
+    let wait = busy.then(|| text("One moment…").role("status").font(BODY).color(f.t.muted));
+    col().key("feed-form").w_full().gap(12.0).child(head("Synced from".into(), f)).children(wait).children(why(s, f)).child(rows(list, f).role("radiogroup"))
 }
 
 fn set(s: &mut State, tx: &mut Tx, to: impl FnOnce(&mut AddRow)) {

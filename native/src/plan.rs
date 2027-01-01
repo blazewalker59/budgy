@@ -394,6 +394,11 @@ impl State {
         if let Some(p) = &mut self.plan {
             edit.apply(p);
         }
+        if let Edit::Kind { name, tag, .. } = edit {
+            self.choices.iter_mut().filter(|c| c.name == *name).for_each(|c| c.tag = *tag);
+            self.retag(|p| p.category == *name);
+            return self.relist();
+        }
         let Edit::Rename { from, to } = edit else { return };
         let swap = |n: &mut String| {
             if n == from {

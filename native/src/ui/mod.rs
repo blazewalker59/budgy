@@ -13,6 +13,7 @@ pub mod explore;
 pub mod forms;
 pub mod glyphs;
 pub mod overview;
+pub mod palette;
 pub mod parts;
 pub mod plan;
 pub mod rules;
@@ -253,7 +254,7 @@ pub fn panel(key: &'static str, name: &str, inside: El, foot: Option<El>, f: Fra
         .h_full()
         .raise()
         .a11y_hidden()
-        .fill(Color::BLACK.alpha(if t.dark { 0.55 } else { 0.32 }))
+        .fill(t.scrim())
         .on_press(close)
         .focusable(false);
     vec![scrim, sheet]
@@ -295,12 +296,11 @@ fn undo(s: &State, f: Frame) -> Option<El> {
 /// Blurs what's under it, and tints it enough that words on it read over anything.
 pub fn glass(x: El, r: f32, f: Frame) -> El {
     let t = f.t;
-    let (tint, rim) = if t.dark { (Color::srgb(0x1e2422), Color::WHITE.alpha(0.16)) } else { (Color::WHITE, Color::WHITE.alpha(0.95)) };
+    let [tint, rim] = t.glass();
     let x = x.radius(r).border(1.0, if f.solid { t.border } else { rim });
-    let x = if f.solid { x.fill(t.surface) } else { x.fill(tint.alpha(if t.dark { 0.74 } else { 0.7 })).backdrop_blur(BackdropBlur::new(18.0).saturate(1.7)) };
-    let ink = if t.dark { Color::BLACK } else { Color::srgb(0x141d18) };
+    let x = if f.solid { x.fill(t.surface) } else { x.fill(tint).backdrop_blur(BackdropBlur::new(18.0).saturate(1.7)) };
     let [near, far] = if t.dark { [0.4, 0.42] } else { [0.1, 0.16] };
-    x.shadow(1.0, 3.0, ink.alpha(near)).shadow(8.0, 24.0, ink.alpha(far))
+    x.shadow(1.0, 3.0, t.shadow(near)).shadow(8.0, 24.0, t.shadow(far))
 }
 
 const TABS: [(Tab, &str, &rune::Icon); 4] = [(Tab::Overview, "Overview", &icons::OVERVIEW), (Tab::Spending, "Spending", &icons::SPENDING), (Tab::Plan, "Plan", &icons::PLAN), (Tab::Accounts, "Accounts", &icons::ACCOUNTS)];
@@ -344,11 +344,11 @@ fn tabs(s: &State, f: Frame) -> El {
     let wide = (f.width - 2.0 * BAR_IN - BAR_H - 8.0).min(440.0);
     let cell = (wide - 10.0) / n as f32;
     let at = TABS.iter().position(|x| x.0 == s.tab).unwrap_or(0);
-    let light = if t.dark { [t.accent.alpha(0.18), Color::WHITE.alpha(0.1)] } else { [Color::srgb(0x1f6f5c).alpha(0.13), Color::WHITE.alpha(0.7)] };
+    let light = t.light();
     let mut keys = row().absolute(5.0, 0.0).size(wide - 10.0, BAR_H).child(stage::pill(cell, n, BAR_H, at, light));
     for (i, (tab, name, glyph)) in TABS.into_iter().enumerate() {
         let on = s.tab == tab;
-        let ink = if on { t.accent } else { t.ink.alpha(0.78) };
+        let ink = if on { t.highlight } else { t.ink.alpha(0.78) };
         keys = keys.child(
             col()
                 .key(format!("tab-{name}"))
@@ -361,7 +361,7 @@ fn tabs(s: &State, f: Frame) -> El {
                 .center()
                 .gap(2.0)
                 .press_scale(motion::PRESS_ICON)
-                .child(icon(glyph, 23.0).color(ink))
+                .child(icon(glyph, 23.0).color(if on { t.accent } else { ink }))
                 // Very large text on a small phone: the icons alone, each name still said aloud.
                 .children((cell > 44.0).then(|| text(name).font(if cell < 62.0 { TAB_SMALL } else { TAB }).color(ink)))
                 .on_press(move |s: &mut State, tx: &mut Tx| go(s, i, tx)),

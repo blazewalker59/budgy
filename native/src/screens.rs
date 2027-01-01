@@ -265,6 +265,66 @@ pub const ALL: &[(&str, Show)] = &[
         s.open_house(tx);
         s.form = Some(Form::Invite { email: TextEdit::new(""), link: None })
     }),
+    ("invite-link", |s, tx| {
+        s.open_house(tx);
+        s.form = Some(Form::Invite { email: TextEdit::new("riley@example.com"), link: Some("https://budgy.example/join/a1b2c3".into()) })
+    }),
+    ("remove-member", |s, tx| {
+        s.open_house(tx);
+        let id = s.house.as_ref().unwrap().members[1].id.clone();
+        s.form = Some(Form::Member { id, sure: Some(false) })
+    }),
+    ("make-owner", |s, tx| {
+        s.open_house(tx);
+        let id = s.house.as_ref().unwrap().members[1].id.clone();
+        s.form = Some(Form::Member { id, sure: Some(true) })
+    }),
+    ("delete-account", |s, _| {
+        let account = s.accounts.as_ref().unwrap().accounts[0].name.clone();
+        s.form = Some(Form::Sure { account })
+    }),
+    ("bank-connect", |s, tx| {
+        s.open_banks(tx);
+        s.form = Some(Form::Connect { id: None, name: TextEdit::new("SimpleFIN"), token: TextEdit::new("") })
+    }),
+    ("bank-disconnect", |s, tx| {
+        s.open_banks(tx);
+        let id = s.banks.as_ref().unwrap().connections[0].id.clone();
+        s.form = Some(Form::Disconnect { id })
+    }),
+    ("synced-from", |s, _| {
+        let account = s.updates.as_ref().unwrap().accounts[0].name.clone();
+        s.form = Some(Form::Feed { account })
+    }),
+    ("no-banks", |s, tx| {
+        s.open_banks(tx);
+        s.banks.as_mut().unwrap().connections.clear()
+    }),
+    ("no-rules", |s, tx| {
+        let list = s.rules.as_mut().unwrap();
+        list.rules.clear();
+        list.suggestions.clear();
+        s.open_rules(tx)
+    }),
+    ("no-accounts", |s, _| {
+        s.tab = Tab::Accounts;
+        s.accounts.as_mut().unwrap().accounts.clear()
+    }),
+    ("no-bills", |s, _| {
+        (s.tab, s.on_bills) = (Tab::Plan, true);
+        let p = s.plan.as_mut().unwrap();
+        p.bills.clear();
+        p.suggestions.clear()
+    }),
+    ("no-pay", |s, _| {
+        s.tab = Tab::Plan;
+        s.plan.as_mut().unwrap().pay.monthly = 0
+    }),
+    ("no-purchases", |s, _| {
+        s.purchases.items.clear();
+        s.to_categorize.clear();
+        s.relist()
+    }),
 ];
 
 /// Once, the screen asked for.

@@ -105,7 +105,7 @@ fn spark(all: &[i64], strong: usize, target: Option<i64>, t: &super::theme::Them
     }
     let most = all.iter().copied().chain(target).max().unwrap_or(0).max(1) as f32;
     let bars = all.iter().enumerate().map(|(i, v)| {
-        let ink = if target.is_some_and(|x| *v > x) { t.over } else { t.accent };
+        let ink = if target.is_some_and(|x| *v > x) { t.over } else { t.bar };
         el().size(2.5, (*v as f32 / most * 18.0).clamp(1.0, 18.0)).radius(1.0).fill(if i + strong >= all.len() { ink } else { t.muted.alpha(0.45) })
     });
     row().h(18.0).gap(1.5).items_end().a11y_hidden().children(bars)
@@ -254,7 +254,7 @@ pub fn main_action(key: &'static str, name: impl Into<String>, on: bool, takes_a
     let (ground, ink) = match (on, takes_away) {
         (false, _) => (t.sunken, t.muted),
         (_, false) => (t.accent, t.on_accent),
-        (_, true) => (t.over, if t.dark { t.background } else { Color::WHITE }),
+        (_, true) => (t.over, t.on_accent),
     };
     row()
         .key(key)
@@ -291,7 +291,7 @@ pub fn answer(key: String, name: &str, on: Option<Color>, px: f32, f: Frame) -> 
     let face = row().h(34.0).px(px).center().radius(17.0).max_w_full();
     let words = text(name.to_string()).font(WORDS).truncate();
     let face = match on {
-        Some(ground) => face.fill(ground).child(words.color(if t.dark { t.background } else { Color::WHITE })),
+        Some(ground) => face.fill(ground).child(words.color(t.on_accent)),
         None => face.border(1.0, t.rim).child(words.color(t.ink)),
     };
     row().key(key).role("button").label(name.to_string()).focusable(true).h(TOUCH).center_y().press_scale(motion::PRESS_PILL).child(face)
@@ -354,7 +354,7 @@ pub fn tick(key: String, name: &str, on: bool, f: Frame) -> El {
         .center_y()
         .press_scale(motion::PRESS_ROW)
         .child(b)
-        .child(text(name.to_string()).font(if on { WORDS } else { WORDS_LIGHT }).color(if on { t.accent } else { t.ink }).wrap().w(0.0).grow(1.0).min_w(0.0))
+        .child(text(name.to_string()).font(if on { WORDS } else { WORDS_LIGHT }).color(t.ink).wrap().w(0.0).grow(1.0).min_w(0.0))
 }
 
 /// Side by side, or under each other when two would be too narrow.
@@ -519,10 +519,10 @@ pub fn on_its_way(s: &State, part: Part, name: &str, f: Frame) -> El {
     let again = || tool("try-again", "Try again", None, f).mt(8.0).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx));
     let words = |w: String| text(w).font(SMALL).color(t.muted).align(rune::Align::Center).wrap();
     if let Some(code) = s.missed(part).or(s.live.trouble.as_deref()) {
-        return c.child(text(format!("{name} didn't load")).role("status").font(HEAD).color(t.ink)).child(words(format!("Budgy had a problem. Code {code}"))).child(again());
+        return c.child(text(format!("{name} didn't load")).role("status").font(HEAD).color(t.ink)).child(words(format!("Code {code}"))).child(again());
     }
     if s.live.offline {
-        return c.child(text("No connection").role("status").font(HEAD).color(t.ink)).child(words(format!("{name} shows once this iPhone is online."))).child(again());
+        return c.child(text("No connection").role("status").font(HEAD).color(t.ink)).child(again());
     }
     c.child(text(format!("Getting {name}…")).role("status").font(BODY).color(t.muted))
 }
@@ -530,7 +530,7 @@ pub fn on_its_way(s: &State, part: Part, name: &str, f: Frame) -> El {
 /// Over a part that's older than the rest: it couldn't be had this time.
 pub fn older(s: &State, part: Part, f: Frame) -> Option<El> {
     let code = s.missed(part)?;
-    let said = text(format!("Not the newest. Code {code}")).role("status").font(SMALL).color(f.t.nice).wrap().w(0.0).grow(1.0).min_w(0.0);
+    let said = text(format!("Didn't update. Code {code}")).role("status").font(SMALL).color(f.t.nice).wrap().w(0.0).grow(1.0).min_w(0.0);
     Some(row().key("older").w_full().min_h(TOUCH).gap(12.0).center_y().child(said).child(words("try-again", "Try again", None, None, f.t.accent).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx))))
 }
 

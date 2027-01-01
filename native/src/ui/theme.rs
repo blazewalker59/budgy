@@ -1,7 +1,8 @@
-//! Budgy's own colours and type (the web's src/styles.css), light and dark. Each colour has one job.
+//! Budgy's type, its room, and its colours as they're used. Each colour has one job; which it is, is in `palette`.
 
 use rune::{Color, El, TextStyle};
 
+use super::palette::{LABELS, NOW, Shades, Veil, WEB_MIX};
 use crate::model::Tag;
 
 pub const FONTS: &[&[u8]] = &[include_bytes!("../../fonts/Figtree.ttf")];
@@ -16,8 +17,14 @@ pub struct Theme {
     pub ink: Color,
     pub muted: Color,
     pub accent: Color,
+    /// A figure that's fine, and doesn't press.
+    pub good: Color,
+    /// A chart's ordinary bars, when one among them can be chosen.
+    pub bar: Color,
     pub accent_soft: Color,
-    /// Words on a fill of `accent`.
+    /// What's chosen, and words on something raised.
+    pub highlight: Color,
+    /// Words on any strong fill: `accent`, `over`, a Tag's.
     pub on_accent: Color,
     pub over: Color,
     pub over_soft: Color,
@@ -32,59 +39,103 @@ pub struct Theme {
     /// A raised button: the top of its face, and its edge.
     pub key_top: Color,
     pub key_edge: Color,
+    shades: &'static Shades,
 }
 
 fn rgb(hex: u32) -> Color {
     Color::srgb(hex)
 }
 
+fn veil((hex, much): Veil) -> Color {
+    rgb(hex).alpha(much)
+}
+
 pub fn theme(dark: bool) -> Theme {
-    if dark {
-        Theme {
-            dark,
-            background: rgb(0x101312),
-            surface: rgb(0x171b1a),
-            sunken: rgb(0x0c0f0e),
-            border: rgb(0x262c2a),
-            ink: rgb(0xedf0ee),
-            muted: rgb(0x95a09b),
-            accent: rgb(0x5cc4a8),
-            accent_soft: rgb(0x15302a),
-            on_accent: rgb(0x101312),
-            over: rgb(0xff8a73),
-            over_soft: rgb(0x3a1d17),
-            planned: rgb(0xa995ff),
-            need: rgb(0x7fb2f0),
-            nice: rgb(0xe9b35a),
-            fluff: rgb(0xf08bb7),
-            rim: rgb(0x3f4643),
-            outline: rgb(0x36675a),
-            key_top: rgb(0x162925),
-            key_edge: rgb(0x255146),
-        }
-    } else {
-        Theme {
-            dark,
-            background: rgb(0xf6f5f1),
-            surface: rgb(0xffffff),
-            sunken: rgb(0xefeee9),
-            border: rgb(0xe4e2db),
-            ink: rgb(0x17191a),
-            muted: rgb(0x62676b),
-            accent: rgb(0x1f6f5c),
-            accent_soft: rgb(0xe3f0ec),
-            on_accent: rgb(0xffffff),
-            over: rgb(0xc2412d),
-            over_soft: rgb(0xfbe9e5),
-            planned: rgb(0x6a4fd1),
-            need: rgb(0x2f6db5),
-            nice: rgb(0xb7791f),
-            fluff: rgb(0xc2417a),
-            rim: rgb(0xcdced0),
-            outline: rgb(0x9abeb6),
-            key_top: rgb(0xedf5f2),
-            key_edge: rgb(0xb8d4cc),
-        }
+    let s = if dark { &NOW.dark } else { &NOW.light };
+    Theme {
+        dark,
+        background: rgb(s.background),
+        surface: rgb(s.surface),
+        sunken: rgb(s.sunken),
+        border: rgb(s.border),
+        ink: rgb(s.ink),
+        muted: rgb(s.muted),
+        accent: rgb(s.accent),
+        good: rgb(s.good),
+        bar: rgb(s.bar),
+        highlight: rgb(s.highlight),
+        accent_soft: rgb(s.accent_soft),
+        on_accent: rgb(s.on_accent),
+        over: rgb(s.over),
+        over_soft: rgb(s.over_soft),
+        planned: rgb(s.planned),
+        need: rgb(s.need),
+        nice: rgb(s.nice),
+        fluff: rgb(s.fluff),
+        rim: rgb(s.rim),
+        outline: rgb(s.outline),
+        key_top: rgb(s.key_top),
+        key_edge: rgb(s.key_edge),
+        shades: s,
+    }
+}
+
+/// The colours that come in sets, and the see-through ones.
+impl Theme {
+    pub fn glass(&self) -> [Color; 2] {
+        [veil(self.shades.glass), veil(self.shades.glass_rim)]
+    }
+
+    pub fn light(&self) -> [Color; 2] {
+        self.shades.light.map(veil)
+    }
+
+    pub fn scrim(&self) -> Color {
+        veil(self.shades.scrim)
+    }
+
+    pub fn shadow(&self, much: f32) -> Color {
+        rgb(self.shades.shadow).alpha(much)
+    }
+
+    /// A day's spending, 1 to 5; 0 is none.
+    pub fn heat(&self, level: u8) -> Color {
+        if level == 0 { self.sunken } else { rgb(self.shades.heat[(level as usize - 1).min(4)]) }
+    }
+
+    pub fn payday(&self) -> Color {
+        rgb(self.shades.payday)
+    }
+
+    /// The `i`th biggest share of a whole.
+    pub fn share(&self, i: usize) -> Color {
+        rgb(self.shades.mix[i % self.shades.mix.len()])
+    }
+
+    pub fn rest(&self) -> Color {
+        rgb(self.shades.rest)
+    }
+
+    /// The same, by what the server calls it.
+    pub fn named_share(&self, web: &str) -> Color {
+        WEB_MIX.iter().position(|x| x.eq_ignore_ascii_case(web)).map_or(self.rest(), |i| self.share(i))
+    }
+
+    /// A kind of Account's.
+    pub fn kind(&self, title: &str) -> Color {
+        let all = ["Cash", "Credit cards", "Investments", "Retirement", "Education", "Home & property", "Loans"];
+        rgb(self.shades.kinds[all.iter().position(|x| *x == title).unwrap_or(7)])
+    }
+
+    /// One Account's, among its kind.
+    pub fn account(&self, i: usize) -> Color {
+        rgb(self.shades.lines[i % self.shades.lines.len()])
+    }
+
+    /// A label's ground and its words.
+    pub fn label(&self, color: &str) -> (Color, Color) {
+        let [ground, words] = self.shades.labels[LABELS.iter().position(|x| *x == color).unwrap_or(9)];
+        (rgb(ground), rgb(words))
     }
 }
 
@@ -209,12 +260,12 @@ impl Theme {
     /// Under something raised: a card, and a button on one.
     pub fn lift(&self, x: El) -> El {
         let [near, far] = if self.dark { [0.28, 0.14] } else { [0.06, 0.05] };
-        let ink = if self.dark { Color::BLACK } else { Color::srgb(0x141d18) };
-        x.shadow(1.0, 2.0, ink.alpha(near)).shadow(6.0, 18.0, ink.alpha(far))
+        let ink = |a| self.shadow(a);
+        x.shadow(1.0, 2.0, ink(near)).shadow(6.0, 18.0, ink(far))
     }
 
     pub fn key(&self, x: El) -> El {
-        let ink = if self.dark { Color::BLACK.alpha(0.28) } else { Color::srgb(0x152e23).alpha(0.1) };
+        let ink = veil(self.shades.under_key);
         x.shadow(2.0, 2.0, ink)
     }
 }

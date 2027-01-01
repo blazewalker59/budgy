@@ -189,7 +189,7 @@ impl Attempt {
             Ok(r) | Err(ureq::Error::Status(_, r)) => (r.status(), r.into_string().unwrap_or_default()),
             Err(ureq::Error::Transport(e)) => {
                 eprintln!("no answer to the sign-in code: {:?}", e.kind());
-                return Err("Couldn't reach Budgy to finish signing in. Check your connection and start again.".into());
+                return Err("No connection. Start again.".into());
             }
         };
         let answer: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
@@ -351,7 +351,7 @@ mod tests {
         );
         assert_eq!(got, Err("This sign-in has expired. Start again.".into()));
         let (got, ..) = redeem("");
-        assert!(got.unwrap_err().contains("start again"));
+        assert!(got.unwrap_err().contains("Start again"));
         for reply in [
             "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
             "HTTP/1.1 500 Oops\r\nConnection: close\r\n\r\n<html>",

@@ -212,10 +212,10 @@ impl UpdateAsk {
 /// How a file's amounts read, in words.
 pub fn format_words(id: &str) -> (&'static str, &'static str) {
     match id {
-        "apple-card" => ("Apple Card", "As Wallet exports it"),
+        "apple-card" => ("Apple Card", ""),
         "spending-positive" => ("Purchases are positive", "Most card exports"),
         "money-out-negative" => ("Money out is negative", "Most bank exports"),
-        "debit-credit" => ("Debit and credit columns", "One column for each"),
+        "debit-credit" => ("Debit and credit columns", ""),
         _ => ("Another way", ""),
     }
 }

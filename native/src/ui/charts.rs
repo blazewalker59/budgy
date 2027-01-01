@@ -95,7 +95,7 @@ fn names(all: &[&Purchase]) -> String {
 
 /// Over or under, in words and the colour for it.
 fn against(by: i64, what: &str, t: &Theme) -> (String, Color) {
-    if by > 0 { (format!("{} over {what}", dollars(by, false)), t.over) } else { (format!("{} under {what}", dollars(-by, false)), t.accent) }
+    if by > 0 { (format!("{} over {what}", dollars(by, false)), t.over) } else { (format!("{} under {what}", dollars(-by, false)), t.good) }
 }
 
 fn pace(s: &State, o: &Overview, w: f32, f: Frame) -> El {
@@ -148,7 +148,7 @@ fn pace(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     let second = col().w_full().children(apart).child(second);
     let h = 132.0;
     let most = stage::pace_most(p);
-    let ink = PaceInk { line: if p.over_pace > 0 && p.target > 0 { t.over } else { t.accent }, even: t.accent, muted: t.muted, ink: t.ink, grid: t.border, bill: t.planned, ground: t.surface };
+    let ink = PaceInk { line: if p.over_pace > 0 && p.target > 0 { t.over } else { t.accent }, even: t.payday(), muted: t.muted, ink: t.ink, grid: t.border, bill: t.planned, ground: t.surface };
     let mut plot = el()
         .key("pace-chart")
         .role("img")
@@ -208,8 +208,8 @@ fn key(usual: bool, even: bool, bills: bool, pays: bool, f: Frame) -> El {
     let one = |mark: El, name: &'static str| row().gap(5.0).center_y().child(mark).child(text(name).font(FINE).color(t.muted));
     let all = [
         usual.then(|| one(dashes(3.0, 2.0, 4, t.muted), "Usual")),
-        even.then(|| one(dashes(6.0, 3.0, 2, t.accent), "Even pace")),
-        pays.then(|| one(el().size(1.5, 12.0).fill(t.accent.alpha(0.5)), "Payday")),
+        even.then(|| one(dashes(6.0, 3.0, 2, t.payday()), "Even pace")),
+        pays.then(|| one(el().size(1.5, 12.0).fill(t.payday().alpha(0.5)), "Payday")),
         bills.then(|| one(el().size(8.0, 8.0).radius(4.0).border(2.0, t.planned), "Bill")),
     ];
     row().w_full().min_h(20.0).gap(13.0).center_y().flex_wrap().a11y_hidden().children(all.into_iter().flatten())
@@ -231,11 +231,13 @@ fn went(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     }
     let stacked = f.tight();
     let size = if stacked { w.min(220.0) } else { (w * 0.55).clamp(150.0, 200.0) };
-    let (slice, category, store) = (s.card.slice(o), s.card.category(o), s.card.store(o));
+    let slice = s.card.slice(o);
+    let (category, store) = s.card_in(o);
+    let (category, store) = (category.as_ref(), store.as_ref());
     // In the middle: all of it, or what's in front.
     let (name, value) = match (store, category, slice) {
         (Some(x), ..) => (x.store.clone(), x.amount),
-        (_, Some(c), _) => (c.name.clone(), c.spent),
+        (_, Some(c), _) => (if s.card.inner.is_none() { slice.map_or(&c.name, |x| &x.name) } else { &c.name }.clone(), c.spent),
         (_, _, Some(x)) => (x.name.clone(), x.value),
         // The screen's own figure. A ring can't show less than nothing, so it leaves out a Category that got back more
         // than it spent; the list has those as Refunds, and comes to this.
@@ -292,7 +294,7 @@ fn went(s: &State, o: &Overview, w: f32, f: Frame) -> El {
         let n = match (store, category) {
             (Some(x), _) => x.ids.len() as u32,
             (_, Some(c)) => c.purchases,
-            _ => x.holds.iter().filter_map(|h| o.categories.iter().find(|c| c.name == *h)).map(|c| c.purchases).sum(),
+            _ => x.holds.iter().filter_map(|h| s.card_part(o, h)).map(|c| c.purchases).sum(),
         };
         let all = words("card-show", format!("{n} purchase{}", if n == 1 { "" } else { "s" }), None, Some(&icons::RIGHT), t.accent).description("Shows them in Spending").on_press(move |s: &mut State, tx: &mut Tx| s.find_only(lens.clone(), tx));
         let back = words("card-back", up, Some(&icons::LEFT), None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.card_back(tx));
@@ -338,7 +340,7 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
                     .gap(6.0)
                     .center_y()
                     .press_scale(motion::PRESS_ROW)
-                    .child(el().size(8.0, 8.0).radius(2.5).fill(stage::hex(&x.color)))
+                    .child(el().size(8.0, 8.0).radius(2.5).fill(t.named_share(&x.color)))
                     .child(text(x.name.clone()).font(FINE).color(t.ink).truncate().w(0.0).grow(1.0).min_w(0.0))
                     .child(text(dollars(x.value, false)).font(FINE_BOLD).color(t.ink))
                     .on_press(move |s: &mut State, tx: &mut Tx| s.open_slice(Some(name.clone()), tx)),
@@ -366,10 +368,11 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
         }
         return c;
     };
-    let ink = stage::hex(&slice.color);
+    let ink = t.named_share(&slice.color);
     let mut all: Vec<El> = vec![];
     let key;
-    if let Some(x) = s.card.store(o) {
+    let (category, store) = s.card_in(o);
+    if let Some(x) = &store {
         key = format!("at-{}", x.store);
         for p in x.ids.iter().filter_map(|id| s.purchase(id)) {
             let id = p.id.clone();
@@ -392,12 +395,12 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
         }
     } else {
         // A Category's Stores, or the Categories of several together.
-        let lines: Vec<(String, i64)> = match s.card.category(o) {
+        let lines: Vec<(String, i64)> = match &category {
             Some(c) => c.stores.iter().map(|x| (x.store.clone(), x.amount)).collect(),
-            None => slice.holds.iter().filter_map(|h| o.categories.iter().find(|c| c.name == *h)).map(|c| (c.name.clone(), c.spent)).collect(),
+            None => slice.holds.iter().filter_map(|h| s.card_part(o, h)).map(|c| (c.name, c.spent)).collect(),
         };
-        let into = s.card.category(o).is_none();
-        key = format!("in-{}", s.card.category(o).map_or(&slice.name, |c| &c.name));
+        let into = category.is_none();
+        key = format!("in-{}", category.as_ref().map_or(&slice.name, |c| &c.name));
         let most = lines.iter().map(|x| x.1).max().unwrap_or(1);
         for (i, (name, amount)) in lines.into_iter().enumerate() {
             let to = name.clone();
@@ -434,14 +437,6 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
 }
 
 // ------------------------------------------------------------ Day by day
-
-fn heat(level: u8, t: &Theme) -> Color {
-    let all = if t.dark { [0x1b2c27, 0x1b3b33, 0x1c4c40, 0x1d5f4e, 0x1f755e] } else { [0xd3e9e1, 0xb8dccf, 0x9dccbb, 0x73b39d, 0x4a9a80] };
-    match level {
-        0 => t.sunken,
-        n => Color::srgb(all[(n as usize - 1).min(4)]),
-    }
-}
 
 fn days(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     let (t, p) = (f.t, &o.pace);
@@ -496,7 +491,7 @@ fn days(s: &State, o: &Overview, w: f32, f: Frame) -> El {
                     .gap(8.0)
                     .center_y()
                     .press_scale(motion::PRESS_ROW)
-                    .child(super::parts::mark(super::glyphs::mark(s, &p.category, &t), 18.0))
+                    .child(super::parts::mark(super::glyphs::bought(p, &t), 18.0))
                     .child(text(p.store.clone()).font(WORDS).color(t.ink).truncate().shrink().min_w(0.0))
                     .child(text(p.category.clone()).font(SMALL).color(t.muted).truncate().w(0.0).grow(1.0).min_w(0.0))
                     .child(text(dollars(p.amount, true)).font(WORDS).color(t.ink))
@@ -528,7 +523,7 @@ fn cell(o: &Overview, i: usize, picked: bool, [w, h]: [f32; 2], f: Frame) -> El 
     said.extend(due.iter().map(|x| format!("{} {}", x.name, if x.paid.is_some() { "paid" } else { "due" })));
     let mut marks = row().gap(2.0).center_y();
     if pay {
-        marks = marks.child(row().h(11.0).px(3.0).center().radius(5.5).fill(t.accent).child(text("$").font(rune::TextStyle::new(8.5, 700.0)).color(t.on_accent)));
+        marks = marks.child(row().h(11.0).px(3.0).center().radius(5.5).fill(t.payday()).child(text("$").font(rune::TextStyle::new(8.5, 700.0)).color(t.on_accent)));
     }
     for x in due.iter().take(2) {
         let dot = el().size(7.0, 7.0).radius(3.5).border(1.5, t.planned);
@@ -546,7 +541,7 @@ fn cell(o: &Overview, i: usize, picked: bool, [w, h]: [f32; 2], f: Frame) -> El 
         .py(3.0)
         .justify_between()
         .radius(7.0)
-        .fill(if ahead { t.surface } else { heat(p.levels.get(i).copied().unwrap_or(0), &t) })
+        .fill(if ahead { t.surface } else { t.heat(p.levels.get(i).copied().unwrap_or(0)) })
         .border(wide, ring)
         .press_scale(motion::PRESS_ICON)
         .child(row().w_full().justify_between().center_y().child(text((i + 1).to_string()).font(AXIS_BOLD).color(if ahead { t.muted } else { t.ink })).child(marks))
@@ -564,11 +559,12 @@ fn flow(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     if fl.nodes.is_empty() {
         return col().child(text("Nothing spent yet").font(BODY).color(t.muted).py(40.0));
     }
-    let inks: Vec<Color> = fl
+    let inks: Vec<[Color; 2]> = fl
         .nodes
         .iter()
         .map(|n| match n.kind.as_str() {
-            "pay" | "left" => t.accent,
+            "pay" => t.bar,
+            "left" => t.accent,
             "beyond" => t.over,
             "housing" => t.need,
             "planned" => t.planned,
@@ -578,6 +574,8 @@ fn flow(s: &State, o: &Overview, w: f32, f: Frame) -> El {
             "fluff" => t.tag(Tag::Fluff),
             _ => t.muted,
         })
+        // What's left is most of it: its bar is blue, and what runs there stays grey.
+        .map(|ink| [ink, if ink == t.accent { t.bar } else { ink }])
         .collect();
     let h = if f.tight() { 300.0 } else { 236.0 };
     let laid = stage::lay(fl, [w, h], 32.0);
@@ -594,7 +592,7 @@ fn flow(s: &State, o: &Overview, w: f32, f: Frame) -> El {
             read(dollars(n.value, false), t.ink, format!("{}{}", n.label, all.map_or(String::new(), |a| format!(", {} of {}", percent(n.value, a), if n.column == 1 { "take-home" } else { "everyday" }))), f)
         }
         _ => match (worth("left"), worth("beyond")) {
-            (Some(x), _) => read(format!("{} not spent", dollars(x, false)), t.accent, "so far".into(), f),
+            (Some(x), _) => read(format!("{} not spent", dollars(x, false)), t.good, "so far".into(), f),
             (_, Some(x)) => read(format!("{} beyond take-home", dollars(x, false)), t.over, String::new(), f),
             _ => read(dollars(o.everyday.spent, false), t.ink, "where it went".into(), f),
         },

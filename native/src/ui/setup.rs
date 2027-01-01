@@ -22,7 +22,7 @@ pub fn card(s: &State, f: Frame) -> Option<El> {
     let next = x.next()?;
     let (settled, all) = (x.settled(), x.steps.len());
     let id = next.id.clone();
-    let (name, _) = words(&next.id);
+    let name = words(&next.id);
     Some(
         col()
             .key("finish-setup")
@@ -56,7 +56,7 @@ pub fn view(s: &State, f: Frame) -> El {
     let t = f.t;
     let mut c = col().key("setup").w_full().gap(space::PAGE_PARTS);
     let Some(x) = &s.setup else {
-        return page("setup-page", "Set up".into(), None, el(), c.child(text(if s.live.offline { "Shows once this iPhone is online." } else { "Getting it…" }).role("status").font(BODY).color(t.muted)), f);
+        return page("setup-page", "Set up".into(), None, el(), c.child(text(if s.live.offline { "No connection" } else { "Getting it…" }).role("status").font(BODY).color(t.muted)), f);
     };
     let count = text(format!("{} of {}", x.settled(), x.steps.len())).font(BODY_BOLD).color(t.muted);
     if s.form.is_none() {
@@ -71,11 +71,11 @@ pub fn view(s: &State, f: Frame) -> El {
 
 fn step(s: &State, i: usize, p: &Step, f: Frame) -> El {
     let t = f.t;
-    let (name, what) = words(&p.id);
+    let name = words(&p.id);
     let mark = el().size(26.0, 26.0).radius(13.0).center();
     let mark = if p.done { mark.fill(t.accent).child(icon(&icons::CHECK, 16.0).color(t.on_accent)) } else { mark.border(1.5, t.outline).child(text((i + 1).to_string()).font(FINE_BOLD).color(t.accent)) };
-    let under = if p.done { None } else if p.skipped { Some("Skipped") } else { Some(what) };
-    let said = format!("{name}. {}", if p.done { "Done" } else { under.unwrap_or_default() });
+    let under = (!p.done && p.skipped).then_some("Skipped");
+    let said = format!("{name}. {}", if p.done { "Done" } else { under.unwrap_or("To do") });
     let (id, skip) = (p.id.clone(), p.id.clone());
     let open = row()
         .key(format!("step-{}", p.id))
@@ -102,8 +102,7 @@ fn step(s: &State, i: usize, p: &Step, f: Frame) -> El {
 // ------------------------------------------------------------ Which Categories there are
 
 pub fn tidy(s: &State, f: Frame) -> El {
-    let t = f.t;
-    let mut c = col().key("tidy").w_full().gap(space::PAGE_PARTS).child(text("Turn off what you don't need. Change or add one any time, on Plan.").font(BODY).color(t.muted).wrap());
+    let mut c = col().key("tidy").w_full().gap(space::PAGE_PARTS);
     let all = s.plan.iter().flat_map(|p| &p.categories).filter(|c| c.name != UNSORTED);
     let (housing, everyday): (Vec<_>, Vec<_>) = all.partition(|c| c.housing);
     for (title, list) in [("Everyday", everyday), ("Housing", housing)] {
@@ -127,8 +126,6 @@ pub fn tidy(s: &State, f: Frame) -> El {
 
 pub fn firsts(s: &State, f: Frame) -> El {
     let t = f.t;
-    let known = s.firsts.iter().any(|x| x.typical > 0);
-    let why = if known { "Each starts at a typical month, rounded up. Change any, then save." } else { "Type the ones you know. Once a few months are in, Budgy can suggest the rest." };
     let list = s.firsts.iter().enumerate().map(|(i, x)| {
         let ok = x.amount.text.trim().is_empty() || crate::model::parse_dollars(&x.amount.text).is_some();
         let input = text_input(&x.amount, TYPED)
@@ -137,7 +134,7 @@ pub fn firsts(s: &State, f: Frame) -> El {
             .single_line()
             .max_len(9)
             .input_mode(InputMode::Decimal)
-            .placeholder("None", t.muted)
+            .caret_color(t.accent).placeholder("None", t.muted)
             .color(if ok { t.ink } else { t.over })
             .w(0.0)
             .grow(1.0)
@@ -154,7 +151,7 @@ pub fn firsts(s: &State, f: Frame) -> El {
     let n = s.firsts_to_save().map_or(0, |a| a.len());
     // In reach however long the list is.
     let save = if n > 0 { tool("save-firsts", if n == 1 { "Save 1".into() } else { format!("Save {n}") }, None, f).label(if n == 1 { "Save 1 Target".into() } else { format!("Save {n} Targets") }).on_press(|s: &mut State, tx: &mut Tx| s.save_firsts(tx)) } else { el() };
-    let c = col().key("firsts").w_full().gap(14.0).child(text(why).font(BODY).color(t.muted).wrap()).child(rows(list, f));
+    let c = col().key("firsts").w_full().gap(14.0).child(rows(list, f));
     // Typing, the last of them still clears the keyboard.
     let c = if f.keyboard > f.bottom { c.pb(f.keyboard - f.bottom) } else { c };
     page("firsts-page", "Targets".into(), None, save, c, f)
@@ -177,9 +174,9 @@ fn copies(s: &State, key: &'static str, name: &'static str, said: String, f: Fra
 
 pub fn agents(s: &State, f: Frame) -> El {
     let t = f.t;
-    let mut c = col().key("agents").w_full().gap(space::PAGE_PARTS).child(text("Let an AI agent, like Claude, answer questions about your budget and send you a daily digest.").font(BODY).color(t.muted).wrap());
+    let mut c = col().key("agents").w_full().gap(space::PAGE_PARTS);
     let Some(a) = &s.agents else {
-        return page("agents-page", "Agents".into(), None, el(), c.child(text(if s.live.offline { "Shows once this iPhone is online." } else { "Getting them…" }).role("status").font(BODY).color(t.muted)), f);
+        return page("agents-page", "Agents".into(), None, el(), c.child(text(if s.live.offline { "No connection" } else { "Getting them…" }).role("status").font(BODY).color(t.muted)), f);
     };
     let new = tool("new-agent", "New", None, f).label("New token").on_press(|s: &mut State| s.agent_form());
     if !a.tokens.is_empty() {
@@ -195,8 +192,8 @@ pub fn agents(s: &State, f: Frame) -> El {
         c = c.child(part("Your tokens", None, list, f));
     }
     c = c
-        .child(col().w_full().gap(10.0).child(heading("Connect one", None, f)).child(text("Add an MCP server at this address, with a token.").font(BODY).color(t.ink).wrap()).child(copies(s, "address", "Address", a.url.clone(), f)))
-        .child(col().w_full().gap(10.0).child(heading("Each morning", None, f)).child(text("Ask it to do this on a schedule.").font(BODY).color(t.ink).wrap()).child(copies(s, "daily", "Instructions", a.daily.clone(), f)));
+        .child(col().w_full().gap(10.0).child(heading("Connect one", None, f)).child(text("MCP server, with a token").font(BODY).color(t.ink).wrap()).child(copies(s, "address", "Address", a.url.clone(), f)))
+        .child(col().w_full().gap(10.0).child(heading("Daily digest instructions", None, f)).child(copies(s, "daily", "Instructions", a.daily.clone(), f)));
     page("agents-page", "Agents".into(), None, new, c, f)
 }
 
@@ -212,11 +209,10 @@ fn agent(s: &State, x: &AgentForm, f: Frame) -> El {
             .w_full()
             .gap(12.0)
             .child(head("Copy its token now".into(), f))
-            .child(text(format!("It won't be shown again. Anyone with it can {} your budget.", if x.edits { "read and change" } else { "read" })).font(BODY).color(t.nice).wrap())
-            .child(copies(s, "token", "Token", token.clone(), f))
-            .child(text("Or all of it, as a header or for Claude Code").font(SMALL).color(t.muted).wrap())
-            .child(copies(s, "header", "Header", header, f))
-            .child(copies(s, "command", "Command", command, f))
+            .child(text("It won't be shown again.").font(BODY).color(t.nice).wrap())
+            .children([("token", "Token", token.clone()), ("header", "Header", header), ("command", "Claude Code", command)].map(|(key, name, said)| {
+                col().key(format!("as-{key}")).w_full().gap(4.0).child(text(name).font(SMALL_BOLD).color(t.muted)).child(copies(s, key, name, said, f))
+            }))
             .child(main_action("agent-done", "Done", true, false, f).on_press(|s: &mut State| s.form = None));
     }
     let on = !busy && !x.name.text.trim().is_empty();
@@ -233,8 +229,8 @@ fn agent(s: &State, x: &AgentForm, f: Frame) -> El {
         .w_full()
         .gap(14.0)
         .child(head("New token".into(), f))
-        .child(field("agent-name", "Name", &x.name, "Name, like Daily digest", |form| if let Form::Agent(x) = form { Some(&mut x.name) } else { None }, f).on_submit(send))
-        .child(row().w_full().child(tick("agent-edits".into(), "Can import and edit too", x.edits, f).on_press(|s: &mut State, tx: &mut Tx| {
+        .child(field("agent-name", "Name", &x.name, "Name", |form| if let Form::Agent(x) = form { Some(&mut x.name) } else { None }, f).on_submit(send))
+        .child(row().w_full().child(tick("agent-edits".into(), "Can edit", x.edits, f).on_press(|s: &mut State, tx: &mut Tx| {
             tx.haptic(rune::Haptic::Selection);
             if let Some(Form::Agent(x)) = &mut s.form {
                 x.edits = !x.edits;
@@ -249,7 +245,7 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
         Form::Agent(x) => ("Token", agent(s, x, f)),
         Form::Unagent { id } => {
             let name = s.agents.as_ref()?.tokens.iter().find(|k| k.id == *id)?.name.clone();
-            ("Token", sure(s, format!("Stop {name}?"), "Its agent can't read or change anything more.", "Stop it", true, Ask::Own(Own::Stop { id: id.clone() }), f))
+            ("Token", sure(s, format!("Stop {name}?"), "", "Stop it", true, Ask::Own(Own::Stop { id: id.clone() }), f))
         }
         _ => return None,
     })
@@ -263,7 +259,7 @@ pub fn start(s: &State, f: Frame) -> El {
     let busy = s.asking.busy.is_some();
     let Some(x) = s.may_start() else { return el() };
     let input = |key: &'static str, name: &'static str, now: &rune::TextEdit, max: usize, edit: fn(&mut StartForm) -> &mut rune::TextEdit| {
-        let input = text_input(now, TYPED).key(key).label(name).single_line().max_len(max).placeholder(name, t.muted).color(t.ink).w_full().h(50.0).px(16.0).py(14.0).on_edit(move |s: &mut State| match &mut s.starting {
+        let input = text_input(now, TYPED).key(key).label(name).single_line().max_len(max).caret_color(t.accent).placeholder(name, t.muted).color(t.ink).w_full().h(50.0).px(16.0).py(14.0).on_edit(move |s: &mut State| match &mut s.starting {
             Some(x) => edit(x),
             None => &mut s.query,
         }).on_submit(|_: &mut State, tx: &mut Tx| tx.blur());

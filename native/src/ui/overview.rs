@@ -176,7 +176,7 @@ fn month(s: &State, o: &Overview, fresh: bool, f: Frame) -> El {
         c = c.children(super::setup::card(s, f));
     }
     if s.loaded && s.purchases.items.is_empty() {
-        return c.child(text("Your charts and Categories show here once the first purchases are in.").font(BODY).color(f.t.muted).wrap()).children(bills(s, o, f)).children(coming(s, o, f));
+        return c.child(text("No purchases yet").font(BODY).color(f.t.muted).wrap()).children(bills(s, o, f)).children(coming(s, o, f));
     }
     c = c.child(super::charts::view(s, o, f)).children(categories(s, o, f));
     c = c.children(bills(s, o, f)).children(stores(s, o, f)).children(coming(s, o, f));
@@ -201,7 +201,7 @@ fn headline(o: &Overview, f: Frame) -> El {
     if e.target <= 0 {
         return spent;
     }
-    let words = text(if over { format!("{} over", dollars(-left, false)) } else { format!("{} left", dollars(left, false)) }).font(BODY_BOLD).color(ink);
+    let words = text(if over { format!("{} over", dollars(-left, false)) } else { format!("{} left", dollars(left, false)) }).font(BODY_BOLD).color(if over { t.over } else { t.good });
     let of = text(format!("of {}", dollars(e.target, false))).font(SMALL).color(t.muted);
     let mut bar = el().w_full().h(8.0).radius(3.0).fill(t.border);
     bar = bar.child(el().key("fill").absolute(0.0, 0.0).h_full().w_frac(share).radius(3.0).fill(ink));
@@ -224,7 +224,7 @@ fn categorize(s: &State, f: Frame) -> El {
             .gap(6.0)
             .center_y()
             .child(row().min_w(27.0).h(27.0).px(7.0).center().radius(9.0).fill(t.accent_soft).child(figure("left-to-do", left.to_string(), BODY_BOLD, t.accent, f)).a11y_hidden())
-            .child(text("to categorize").font(BODY_BOLD).color(t.accent).a11y_hidden())
+            .child(text("to categorize").font(BODY_BOLD).color(t.good).a11y_hidden())
     } else {
         row()
             .key("all-done")
@@ -233,7 +233,7 @@ fn categorize(s: &State, f: Frame) -> El {
             .shrink()
             .min_w(0.0)
             .child(icon(&icons::CHECK, 20.0).color(t.accent))
-            .child(text("All categorized").role("heading").font(BODY_BOLD).color(t.accent).truncate().shrink().min_w(0.0))
+            .child(text("All categorized").role("heading").font(BODY_BOLD).color(t.good).truncate().shrink().min_w(0.0))
     });
     if let Some(d) = s.categorized_here() {
         // Room for it beside the title, however large the text.
@@ -333,7 +333,7 @@ fn bills(s: &State, o: &Overview, f: Frame) -> Option<El> {
         lines.push(tiles::more("more-bills", s.glance.all_bills, f).on_press(|s: &mut State| s.glance.all_bills = !s.glance.all_bills));
     }
     if let Some(p) = pay {
-        let (name, ink) = if p.left < 0 { ("Short of", t.over) } else { ("Left of", t.accent) };
+        let (name, ink) = if p.left < 0 { ("Short of", t.over) } else { ("Left of", t.good) };
         let name = format!("{name} {}'s pay", month_name(&o.month));
         let current = o.month == o.today[..7];
         let next = p.next.as_ref().filter(|_| current).map_or(String::new(), |d| format!(", next {}", day(d, &o.today)));

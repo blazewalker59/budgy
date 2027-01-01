@@ -371,7 +371,7 @@ impl State {
         } else if !self.months.is_empty() {
             self.invitation = None;
             let name = self.live.me.as_ref().and_then(|m| m.household.as_ref()).map_or("a Household".into(), |h| h.name.clone());
-            self.live.notice = Some(format!("You're already in {name}. An invitation is for someone in no Household yet."));
+            self.live.notice = Some(format!("You're already in {name}."));
         }
     }
 

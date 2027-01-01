@@ -56,6 +56,37 @@ impl Card {
 }
 
 impl State {
+    /// Whether the slice in front is only part of its Categories: a Store's rule gave some of them another Tag.
+    fn card_split(&self, o: &Overview) -> Option<crate::model::Tag> {
+        let x = self.card.slice(o)?;
+        let whole: i64 = o.categories.iter().filter(|c| x.holds.contains(&c.name)).map(|c| c.spent).sum();
+        (whole != x.value).then_some(x.tag)
+    }
+
+    /// A Category of the slice in front, as much of it as the slice holds.
+    pub fn card_part(&self, o: &Overview, name: &str) -> Option<CategoryRow> {
+        let mut c = o.categories.iter().find(|c| c.name == name)?.clone();
+        let Some(tag) = self.card_split(o) else { return Some(c) };
+        for x in &mut c.stores {
+            let its: Vec<&crate::model::Purchase> = x.ids.iter().filter_map(|id| self.purchase(id)).collect();
+            if its.len() == x.ids.len() {
+                x.amount = its.iter().filter(|p| p.tag == tag).map(|p| p.amount).sum();
+                x.ids = its.into_iter().filter(|p| p.tag == tag).map(|p| p.id.clone()).collect();
+            }
+        }
+        c.stores.retain(|x| !x.ids.is_empty());
+        c.stores.sort_by_key(|x| std::cmp::Reverse(x.amount));
+        (c.spent, c.purchases) = (c.stores.iter().map(|x| x.amount).sum(), c.stores.iter().map(|x| x.ids.len() as u32).sum());
+        Some(c)
+    }
+
+    /// The Category looked into, and the Store in it, as much of them as the slice holds.
+    pub fn card_in(&self, o: &Overview) -> (Option<CategoryRow>, Option<CategoryStore>) {
+        let c = self.card.category(o).and_then(|c| self.card_part(o, &c.name));
+        let x = c.as_ref().and_then(|c| c.stores.iter().find(|x| Some(&x.store) == self.card.store.as_ref())).cloned();
+        (c, x)
+    }
+
     /// It opens on the chart last shown.
     fn keep_card(&self) {
         let tab = self.card.tab;
@@ -145,7 +176,11 @@ impl State {
         if let Some(x) = self.card.store(o) {
             lens.stores = vec![x.store.clone()];
         }
-        self.in_month(o, lens)
+        let mut lens = self.in_month(o, lens);
+        if let Some(tag) = self.card_split(o) {
+            lens.tags = vec![tag];
+        }
+        lens
     }
 
     /// The everyday purchases of a day, as the server counts them, largest first.
@@ -218,6 +253,31 @@ mod tests {
                 let date = format!("{}-{:02}", o.month, i + 1);
                 assert_eq!(s.on_day(o, &date).iter().map(|p| p.amount).sum::<i64>(), *sum, "{date}");
             }
+        }
+    }
+
+    /// A Store's rule made some of a Category another Tag: each slice holds its own part of it, to the cent.
+    #[test]
+    fn a_category_in_two_slices_shows_each_its_own() {
+        use crate::model::Tag;
+        let mut s = State::demo();
+        for p in s.purchases.items.iter_mut().filter(|p| p.store == "Little Sprouts") {
+            p.tag = Tag::Need;
+        }
+        let mut o = listed(&s).into_iter().find(|o| o.month == "2026-12").unwrap();
+        let at = o.rings.slices.iter().position(|x| x.name == "Kids").unwrap();
+        let kids = o.categories.iter().find(|c| c.name == "Kids").unwrap();
+        let need = kids.stores.iter().find(|x| x.store == "Little Sprouts").unwrap().amount;
+        let (mut part, all) = (o.rings.slices[at].clone(), kids.spent);
+        (part.name, part.tag, part.value) = ("Kids · Need".into(), Tag::Need, need);
+        o.rings.slices[at].value = all - need;
+        o.rings.slices.push(part);
+        for (name, tag, value) in [("Kids", Tag::Nice, all - need), ("Kids · Need", Tag::Need, need)] {
+            s.card = Card { open: Some(name.into()), ..Card::default() };
+            let c = s.card_in(&o).0.unwrap();
+            assert_eq!((c.spent, c.stores.iter().map(|x| x.amount).sum::<i64>()), (value, value));
+            let l = s.card_lens(&o);
+            assert_eq!((l.categories, l.tags), (vec!["Kids".to_string()], vec![tag]));
         }
     }
 }

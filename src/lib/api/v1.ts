@@ -12,6 +12,7 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { accountsView } from './accountsView'
+import { householdView, zonesView } from './householdView'
 import { planView } from './planView'
 import { deviceBearer, findDevice, revokeDevice } from './devices'
 import {
@@ -29,6 +30,7 @@ import type { Book } from '@/lib/model/book'
 import { dbFromD1 } from '@/lib/db'
 import { householdRevs } from '@/lib/db/schema'
 import { ChangedError, errorCode, isUserError } from '@/lib/errors'
+import { MAX_PEOPLE, MAX_PERSON } from '@/lib/households/basics'
 import { canSignIn, canUseHousehold } from '@/lib/households/admission'
 import {
   findMemberHousehold,
@@ -54,6 +56,7 @@ import {
   saveBalanceSeen,
   saveBaselineSeen,
   saveCategoryKind,
+  saveHouseholdSeen,
   saveLabelSeen,
   savePaySchedule,
 } from '@/lib/ledger/checked'
@@ -182,6 +185,19 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
     throw new Refusal(403, 'no_household', 'You’re not in a Household yet.')
   const scope = await requireHousehold(db, device.memberId, household.id)
 
+  // Who's in it isn't the Ledger's, so the change number says nothing of it.
+  if (route === 'GET household')
+    return json(200, await householdView(db, scope, device))
+  if (route === 'GET household/zones') return json(200, zonesView())
+  if (route === 'POST phones/sign-out') {
+    const { id } = check(
+      z.object({ id: z.string().min(1).max(64) }),
+      await body(request),
+    )
+    await revokeDevice(db, device.memberId, id)
+    return json(200, await householdView(db, scope, device))
+  }
+
   const read = READS[route]
   if (read) {
     const day = today(household.timeZone)
@@ -203,19 +219,17 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
     await body(request),
     device.memberEmail,
   )
-  const day = today(household.timeZone)
+  // The change may have been to the Household's own day or people.
+  const now = (await findMemberHousehold(db, device.memberId)) ?? household
+  const day = today(now.timeZone)
   const etag = await currentTag(scope, day)
   const book = buildBook(await loadLedger(scope), day)
   return json(
     200,
     {
-      ...after(book, household, about),
+      ...after(book, now, about),
       ...('accounts' in about && {
-        accounts: accountsView(
-          book,
-          await listMoneyIn(scope),
-          household.owners,
-        ),
+        accounts: accountsView(book, await listMoneyIn(scope), now.owners),
       }),
       ...extra,
       tag: etag,
@@ -387,6 +401,12 @@ const filingInput = z.object({
   category: NAME.nullable(),
   offset: CENTS.min(1).nullable(),
   note: z.string().trim().max(200).nullable(),
+})
+
+const setupInput = z.object({
+  name: NAME,
+  timeZone: z.string().min(1).max(64),
+  people: z.array(z.string().max(MAX_PERSON)).max(MAX_PEOPLE),
 })
 
 const CHANGES: Partial<Record<string, Change>> = {
@@ -567,6 +587,15 @@ const CHANGES: Partial<Record<string, Change>> = {
     const { baseline } = await loadLedger(scope)
     await saveBaselineSeen(scope, date, baseline, was)
     return { about: { accounts: 'some' } }
+  },
+  /** Its name, its day, and whom Accounts can be filed to. */
+  'POST household/save': async (scope, sent) => {
+    const { setup, was } = check(
+      z.object({ setup: setupInput, was: setupInput }),
+      sent,
+    )
+    await saveHouseholdSeen(scope, setup, was)
+    return { about: { accounts: 'all' } }
   },
   /** An offset is a purchase of its own, so those may differ now. */
   'POST money-in/save': async (scope, sent, by) => {

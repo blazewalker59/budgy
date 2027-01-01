@@ -586,6 +586,7 @@ pub struct Fields {
 }
 
 impl Fields {
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Fields {
         Fields { owner: "Joint".into(), kind: Kind::Checking, institution: None, closed: false, secured_by: None, label: None, display_name: None }
     }

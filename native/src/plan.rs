@@ -17,6 +17,7 @@ use crate::state::{Page, State, UNDO_FOR};
 
 /// One change to the Plan, and what was there.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)]
 pub enum Edit {
     /// What a Category's Target is from `month` on; None takes that month's away.
     Target { category: String, month: String, to: Option<i64>, was: Option<i64> },
@@ -239,6 +240,7 @@ impl PayForm {
 }
 
 /// The sheet over Plan, to change something.
+#[allow(clippy::large_enum_variant)]
 pub enum Form {
     Target { category: String, amount: TextEdit, from: String },
     /// A new Category, or an old one's new name.

@@ -4,32 +4,53 @@
  * the phone does no budget maths of its own. Money is cents. Pure.
  */
 import type { Book } from '@/lib/model/book'
+import type { Selection } from '@/lib/model/breakdown'
 import type { CategoryMonth } from '@/lib/model/month'
 import type { Lens } from '@/lib/model/lens'
 import type { LedgerIndex } from '@/lib/model/ledger'
 import type { Occurrence } from '@/lib/model/plans'
 import type { Suggester } from '@/lib/model/suggest'
 import type { Txn } from '@/lib/model/types'
+import { MIX_COLORS, MIX_REST } from '@/lib/format'
+import { breakdown } from '@/lib/model/breakdown'
 import {
   ANY_SOURCE,
   categoryOf,
   everyTxn,
   indexLedger,
   ownerOf,
+  ruleFor,
   ruleKey,
   storeCategory,
   tagOf,
 } from '@/lib/model/ledger'
-import { filterLabel, filtersOf, isEmpty, matchLens } from '@/lib/model/lens'
+import {
+  filterLabel,
+  filtersOf,
+  isEmpty,
+  matchLens,
+  parseQuery,
+  vocabulary,
+  withFilter,
+} from '@/lib/model/lens'
+import { monthFlow } from '@/lib/model/flow'
 import { monthView, upcoming } from '@/lib/model/month'
-import { monthPace } from '@/lib/model/pace'
+import { monthPace, spendLevels } from '@/lib/model/pace'
+import { paydays } from '@/lib/model/pay'
+import { everydayRings } from '@/lib/model/rings'
 import { monthBills, monthPay } from '@/lib/model/bills'
 import { coverageGaps } from '@/lib/model/coverage'
 import { pickableCategoryNames } from '@/lib/model/categories'
 import { ruleUses, suggestRules } from '@/lib/model/rules'
 import { suggester } from '@/lib/model/suggest'
 import { UNCATEGORIZED, unsortedStores } from '@/lib/model/sorting'
-import { addDays, horizon } from '@/lib/model/dates'
+import {
+  addDays,
+  horizon,
+  lastDayOf,
+  monthRange,
+  shiftMonth,
+} from '@/lib/model/dates'
 import { ownerNames } from '@/lib/model/accounts'
 
 /** The Ledger through a Lens, as Overview reads it: its dates left out. */
@@ -62,20 +83,32 @@ const categoryRow = (r: CategoryMonth) => ({
   purchases: r.txns.length,
   plannedPaid: r.plannedPaid,
   plannedLeft: r.plannedLeft,
+  /** What it's made of, biggest first, each with its purchases' ids. */
+  stores: storesOf(r.txns),
 })
 
-/** Overview: one month, for everyone or one person. */
+function storesOf(txns: Array<Txn>) {
+  const by = new Map<string, { amount: number; ids: Array<string> }>()
+  for (const t of txns) {
+    const s = by.get(t.store) ?? { amount: 0, ids: [] }
+    s.amount += t.amount
+    s.ids.push(t.id)
+    by.set(t.store, s)
+  }
+  return [...by]
+    .map(([store, s]) => ({ store, ...s }))
+    .sort((a, b) => b.amount - a.amount || a.store.localeCompare(b.store))
+}
+
+/** Overview: one month, for everyone or through a Lens. */
 export function overviewView(
   book: Book,
-  input: { month?: string; person?: string; owners: Array<string> },
+  input: { month?: string; lens?: Lens; owners: Array<string> },
 ) {
   const { today } = book
   const thisMonth = today.slice(0, 7)
   const month = input.month ?? thisMonth
-  const { ix, occurrences, filtered } = lensScope(
-    book,
-    input.person ? { people: [input.person] } : {},
-  )
+  const { ix, occurrences, filtered } = lensScope(book, input.lens ?? {})
   const view = monthView(ix, month, today, null, occurrences)
   const pace = monthPace(ix, view, today, occurrences)
   const bills = monthBills(ix, view, today, book.plannedIds, !filtered)
@@ -87,10 +120,11 @@ export function overviewView(
   const isCurrent = month === thisMonth
   const coming = isCurrent ? bills.expected - bills.paid : 0
   const unsorted = unsortedStores(book.ix)
+  const rings = everydayRings(view, MIX_COLORS.length)
   return {
     month,
     today,
-    person: input.person ?? null,
+    person: input.lens?.people?.length === 1 ? input.lens.people[0]! : null,
     people: ownerNames(book.ix.ledger.accounts, input.owners),
     /** Months that can be shown, oldest first. */
     months: [...new Set([...book.months, thisMonth, month])].sort(),
@@ -107,7 +141,44 @@ export function overviewView(
       today: pace.today,
       usual: pace.usual?.map((u) => u.median) ?? null,
       vsUsual: pace.vsUsual,
+      /** What most of the months before had spent by each day. */
+      low: pace.usual?.map((u) => u.low) ?? null,
+      high: pace.usual?.map((u) => u.high) ?? null,
+      /** How many months that's from. */
+      months: pace.months,
+      target: pace.target,
+      overPace: pace.overPace,
+      /** Each day's step of shade, 0 to 5. */
+      levels: spendLevels(pace.daily),
     },
+    /** Where it went: Tags outside, their Categories inside. */
+    rings: {
+      total: rings.total,
+      tags: rings.tags,
+      slices: rings.slices.map((r) => ({
+        name: r.name,
+        tag: r.tag,
+        value: r.value,
+        color: r.rank === null ? MIX_REST : MIX_COLORS[r.rank]!,
+        /** The Categories in it: itself, or the small ones together. */
+        holds: r.category ? [r.category.name] : r.folded.map((c) => c.name),
+      })),
+    },
+    flow: monthFlow(view, pay?.amount ?? null, { compact: true }),
+    paydays: schedules.flatMap((s) =>
+      paydays(s, `${month}-01`, lastDayOf(month)),
+    ),
+    /** Planned Expenses due in the month, paid or not. */
+    due: occurrences
+      .filter((o) => o.due.slice(0, 7) === month)
+      .map((o) => ({
+        plan: o.plan.id,
+        name: o.plan.name,
+        category: o.plan.category,
+        due: o.due,
+        amount: o.plan.amount,
+        paid: o.paidBy && { amount: o.paidBy.amount, date: o.paidBy.date },
+      })),
     categories: touched(view.everyday).map(categoryRow),
     housing: touched(view.housing).map(categoryRow),
     stores: view.stores.slice(0, 15).map((s) => ({
@@ -141,6 +212,148 @@ export function overviewView(
       purchases: unsorted.reduce((n, s) => n + s.purchases, 0),
       amount: unsorted.reduce((n, s) => n + s.spent, 0),
     },
+  }
+}
+
+/** As Spending on the web: the last 3, 6 or 12 whole months, or one. */
+export const PERIODS = ['month', '3', '6', '12'] as const
+const TREND_MONTHS = 6
+
+/**
+ * Spending on the iPhone: how much of each Category, Account and month a
+ * Lens takes, against the whole and the Targets
+ * (src/components/spending/SpendingScreen.tsx).
+ */
+export function spendingView(
+  book: Book,
+  input: { lens: Lens; period: (typeof PERIODS)[number]; month?: string },
+) {
+  const { ix, today, plannedIds } = book
+  const { lens, period } = input
+  const thisMonth = today.slice(0, 7)
+  const month = input.month ?? thisMonth
+  // The Lens's own dates, when it has them, decide the months.
+  const months =
+    lens.from && lens.to
+      ? monthRange(lens.to.slice(0, 7), 600).filter(
+          (m) => m >= lens.from!.slice(0, 7),
+        )
+      : period === 'month'
+        ? [month]
+        : monthRange(shiftMonth(thisMonth, -1), Number(period))
+  const selecting = !isEmpty(lens)
+  const through = (l: Lens): Selection => ({
+    owner: l.people?.length === 1 ? l.people[0] : undefined,
+    match: selecting ? (t) => matchLens(ix, t, l, plannedIds) : undefined,
+  })
+  const b = breakdown(ix, months, through(lens), plannedIds)
+  // Without the Lens's dates, so the shape around them shows.
+  const trendMonths =
+    months.length >= TREND_MONTHS
+      ? months
+      : monthRange(months.at(-1) ?? thisMonth, TREND_MONTHS).filter(
+          (m) => m >= (book.months[0] ?? m),
+        )
+  const trend = breakdown(
+    ix,
+    trendMonths,
+    through({ ...lens, from: undefined, to: undefined }),
+    plannedIds,
+  ).months
+  const inPeriod = new Set(months)
+  const found = ix.ledger.txns.filter((t) => matchLens(ix, t, lens, plannedIds))
+  const txns = found.filter((t) => inPeriod.has(t.month))
+  return {
+    today,
+    period,
+    months,
+    /** Every month there is, for choosing one. */
+    every: [...new Set([...book.months, thisMonth])].sort(),
+    selecting,
+    totals: b.totals,
+    /** Purchases in the period, and what they come to. */
+    count: txns.length,
+    amount: txns.reduce((n, t) => n + t.amount, 0),
+    /** How many it finds at other times, when it finds none here. */
+    elsewhere: txns.length || lens.from || !selecting ? 0 : found.length,
+    categories: b.categories,
+    sources: b.sources,
+    stores: storesOf(txns)
+      .slice(0, 12)
+      .map(({ store, amount, ids }) => ({
+        store,
+        amount,
+        purchases: ids.length,
+      })),
+    trend,
+  }
+}
+
+/** What someone typed, as filters: "kroger over 50 last month". */
+export function filtersView(book: Book, q: string) {
+  const { filters, rest } = parseQuery(q, vocabulary(book.ix), book.today)
+  return {
+    lens: filters.reduce<Lens>((l, f) => withFilter(l, f), {}),
+    filters: filters.map((f) => {
+      const [kind, value] = filterLabel(f)
+      return { kind, value }
+    }),
+    /** Words that aren't any filter. */
+    rest,
+  }
+}
+
+/**
+ * The Stores behind a Category on Plan, biggest first, each to file
+ * somewhere else or give its own Tag, and how many purchases were Moved
+ * there one at a time.
+ */
+export function categoryView(book: Book, name: string) {
+  const { ix, today } = book
+  const last = shiftMonth(today.slice(0, 7), -1)
+  const months = monthRange(last, 24).filter(
+    (m) => m >= (book.months[0] ?? last),
+  )
+  const inRange = new Set(months)
+  const by = new Map<
+    string,
+    { store: string; source: string; amount: number; purchases: number }
+  >()
+  let moved = 0
+  for (const t of ix.ledger.txns) {
+    if (!inRange.has(t.month)) continue
+    if (t.category) {
+      if (t.category === name) moved++
+      continue
+    }
+    if (storeCategory(ix, t) !== name) continue
+    const key = ruleKey(t.sourceCategory, t.store)
+    const s = by.get(key) ?? {
+      store: t.store,
+      source: t.sourceCategory,
+      amount: 0,
+      purchases: 0,
+    }
+    s.amount += t.amount
+    s.purchases++
+    by.set(key, s)
+  }
+  return {
+    name,
+    months: months.length,
+    moved,
+    stores: [...by.values()]
+      .sort((a, b) => b.amount - a.amount || a.store.localeCompare(b.store))
+      .map((s) => {
+        const at = { sourceCategory: s.source, store: s.store }
+        const rule = ruleFor(ix, at)
+        return {
+          ...s,
+          /** This one's own rule, as an edit says it saw it. */
+          rule: ix.rules.get(ruleKey(s.source, s.store))?.category ?? null,
+          tag: rule?.tag ?? null,
+        }
+      }),
   }
 }
 
@@ -269,6 +482,7 @@ export function rulesView({ ix }: Book) {
 }
 
 export type RulesView = ReturnType<typeof rulesView>
+export type SpendingView = ReturnType<typeof spendingView>
 export type OverviewView = ReturnType<typeof overviewView>
 export type PurchasesView = ReturnType<typeof purchasesView>
 export type SortView = ReturnType<typeof sortView>

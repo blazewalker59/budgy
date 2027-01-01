@@ -231,11 +231,13 @@ fn went(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     }
     let stacked = f.tight();
     let size = if stacked { w.min(220.0) } else { (w * 0.55).clamp(150.0, 200.0) };
-    let (slice, category, store) = (s.card.slice(o), s.card.category(o), s.card.store(o));
+    let slice = s.card.slice(o);
+    let (category, store) = s.card_in(o);
+    let (category, store) = (category.as_ref(), store.as_ref());
     // In the middle: all of it, or what's in front.
     let (name, value) = match (store, category, slice) {
         (Some(x), ..) => (x.store.clone(), x.amount),
-        (_, Some(c), _) => (c.name.clone(), c.spent),
+        (_, Some(c), _) => (if s.card.inner.is_none() { slice.map_or(&c.name, |x| &x.name) } else { &c.name }.clone(), c.spent),
         (_, _, Some(x)) => (x.name.clone(), x.value),
         // The screen's own figure. A ring can't show less than nothing, so it leaves out a Category that got back more
         // than it spent; the list has those as Refunds, and comes to this.
@@ -292,7 +294,7 @@ fn went(s: &State, o: &Overview, w: f32, f: Frame) -> El {
         let n = match (store, category) {
             (Some(x), _) => x.ids.len() as u32,
             (_, Some(c)) => c.purchases,
-            _ => x.holds.iter().filter_map(|h| o.categories.iter().find(|c| c.name == *h)).map(|c| c.purchases).sum(),
+            _ => x.holds.iter().filter_map(|h| s.card_part(o, h)).map(|c| c.purchases).sum(),
         };
         let all = words("card-show", format!("{n} purchase{}", if n == 1 { "" } else { "s" }), None, Some(&icons::RIGHT), t.accent).description("Shows them in Spending").on_press(move |s: &mut State, tx: &mut Tx| s.find_only(lens.clone(), tx));
         let back = words("card-back", up, Some(&icons::LEFT), None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.card_back(tx));
@@ -369,7 +371,8 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
     let ink = t.named_share(&slice.color);
     let mut all: Vec<El> = vec![];
     let key;
-    if let Some(x) = s.card.store(o) {
+    let (category, store) = s.card_in(o);
+    if let Some(x) = &store {
         key = format!("at-{}", x.store);
         for p in x.ids.iter().filter_map(|id| s.purchase(id)) {
             let id = p.id.clone();
@@ -392,12 +395,12 @@ fn list(s: &State, o: &Overview, h: f32, f: Frame) -> El {
         }
     } else {
         // A Category's Stores, or the Categories of several together.
-        let lines: Vec<(String, i64)> = match s.card.category(o) {
+        let lines: Vec<(String, i64)> = match &category {
             Some(c) => c.stores.iter().map(|x| (x.store.clone(), x.amount)).collect(),
-            None => slice.holds.iter().filter_map(|h| o.categories.iter().find(|c| c.name == *h)).map(|c| (c.name.clone(), c.spent)).collect(),
+            None => slice.holds.iter().filter_map(|h| s.card_part(o, h)).map(|c| (c.name, c.spent)).collect(),
         };
-        let into = s.card.category(o).is_none();
-        key = format!("in-{}", s.card.category(o).map_or(&slice.name, |c| &c.name));
+        let into = category.is_none();
+        key = format!("in-{}", category.as_ref().map_or(&slice.name, |c| &c.name));
         let most = lines.iter().map(|x| x.1).max().unwrap_or(1);
         for (i, (name, amount)) in lines.into_iter().enumerate() {
             let to = name.clone();
@@ -488,7 +491,7 @@ fn days(s: &State, o: &Overview, w: f32, f: Frame) -> El {
                     .gap(8.0)
                     .center_y()
                     .press_scale(motion::PRESS_ROW)
-                    .child(super::parts::mark(super::glyphs::mark(s, &p.category, &t), 18.0))
+                    .child(super::parts::mark(super::glyphs::bought(p, &t), 18.0))
                     .child(text(p.store.clone()).font(WORDS).color(t.ink).truncate().shrink().min_w(0.0))
                     .child(text(p.category.clone()).font(SMALL).color(t.muted).truncate().w(0.0).grow(1.0).min_w(0.0))
                     .child(text(dollars(p.amount, true)).font(WORDS).color(t.ink))

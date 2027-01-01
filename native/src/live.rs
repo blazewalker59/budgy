@@ -471,6 +471,12 @@ impl State {
                 _ => {}
             }
         }
+        match save {
+            Save::Move { id, .. } => self.retag(|p| p.id == *id),
+            Save::Always { store, .. } => self.retag(|p| p.store.eq_ignore_ascii_case(store)),
+            Save::Rule { rule, .. } if rule.source.is_none() => self.retag(|p| p.store.eq_ignore_ascii_case(&rule.store)),
+            _ => {}
+        }
     }
 
     /// The month to show: by name, or this one.
@@ -1164,4 +1170,4 @@ fn redeem(attempt: Attempt, code: String) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

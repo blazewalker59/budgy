@@ -3,7 +3,7 @@
 use rune::{Color, Drag, El, EnterKeyHint, Phase, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el, icon, row, text, text_input};
 
 use super::theme::{motion, shape, *};
-use super::{Frame, TOUCH, glyphs, icons, tiles};
+use super::{Frame, TOUCH, icons, tiles};
 use super::parts::boxed;
 use crate::demo::UNSORTED;
 use crate::lens::Filter;
@@ -65,7 +65,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
     });
     let ask = if p.category == UNSORTED { "Choose a Category" } else { "Category" };
     // What its icon's colour says in the lists.
-    let tag = glyphs::tag(s, &p.category).map(|x| text(x.word()).key(format!("tag-{}", x.word())).font(SMALL_BOLD).color(t.tag(x)).transition(Transition::none()));
+    let tag = (p.category != UNSORTED).then_some(p.tag).map(|x| text(x.word()).key(format!("tag-{}", x.word())).font(SMALL_BOLD).color(t.tag(x)).transition(Transition::none()));
     let ask = row().w_full().gap(10.0).flex_wrap().center_y().child(text(ask).font(SMALL_BOLD).color(t.muted)).children(tag);
     let more = tiles::more("sheet-more", sheet.every, f).on_press(|s: &mut State| {
         if let Some(sheet) = &mut s.sheet {
@@ -192,14 +192,13 @@ mod tests {
         let mut s = State::demo();
         let t = theme(true);
         let p = s.purchases.items.iter().find(|p| p.category == UNSORTED).unwrap().clone();
-        assert_eq!(glyphs::tag(&s, &p.category), None);
         for (to, tag) in [("Groceries", Tag::Need), ("Kids", Tag::Nice), ("Entertainment", Tag::Fluff)] {
             s.sheet = None;
             s.open_sheet(&p.id, &mut Tx::at(0.0));
             s.move_one(&p.id, to, &mut Tx::at(0.0));
-            let now = &s.purchase(&p.id).unwrap().category;
-            assert_eq!(glyphs::tag(&s, now), Some(tag));
-            assert!(glyphs::mark(&s, now, &t).1 == t.tag(tag));
+            let now = s.purchase(&p.id).unwrap();
+            assert_eq!(now.tag, tag);
+            assert!(crate::ui::glyphs::bought(now, &t).1 == t.tag(tag));
         }
     }
 }

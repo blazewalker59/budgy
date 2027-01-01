@@ -614,7 +614,7 @@ describe('reads', () => {
           "plan": "bills byCadence byMonth categories forecast month months pay setAside spans suggestions targets today",
           "rules": "rules suggestions",
           "sort": "categories stores today",
-          "views": "2",
+          "views": "3",
         }
       `)
   })

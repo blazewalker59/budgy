@@ -120,11 +120,11 @@ import { BodyTooLarge, readLimited } from '@/lib/updates/http'
 
 export const API_PREFIX = '/api/v1/'
 /**
- * Raised whenever a read is added or its shape grows: a phone that has the
+ * Raised whenever a read is added, grows or is worked out anew: a phone that has the
  * newest tag asks for nothing, so without this it goes on without the new
  * read until the Household next changes something.
  */
-const VIEWS = 2
+const VIEWS = 3
 const MAX_BODY_BYTES = 256 * 1024
 
 class Refusal extends Error {

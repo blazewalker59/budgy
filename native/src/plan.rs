@@ -277,6 +277,11 @@ pub enum Form {
     Disconnect { id: String },
     Feed { account: String },
     Add(Box<crate::banks::AddForm>),
+    /// A file for an Account, and what it would bring.
+    File(Box<crate::updates::FileForm>),
+    Shortcut(Box<crate::updates::ShortcutForm>),
+    /// A Shortcut to stop.
+    Unshortcut { id: String },
     /// Whether to delete an Account, which can't be undone.
     Sure { account: String },
     /// Nor can removing what came with the first import.
@@ -292,6 +297,7 @@ impl Form {
             Form::Bill(b) => Some((&mut b.now.anchor, &mut b.month)),
             Form::Pay(p) => Some((&mut p.now.anchor, &mut p.month)),
             Form::Balance(b) => Some((&mut b.date, &mut b.month)),
+            Form::File(x) => Some((&mut x.date, &mut x.month)),
             Form::Start { date, month } => Some((date, month)),
             _ => None,
         }
@@ -451,7 +457,7 @@ impl State {
             form @ (Form::Balance(_) | Form::Account(_) | Form::Money(_) | Form::Start { .. } | Form::Label { .. } | Form::Sure { .. } | Form::Starting { .. }) => Edit::Held(self.held_edit(form)?),
             Form::House(h) => self.house_edit(h)?,
             Form::Lens(l) => self.lens_edit(l)?,
-            Form::Connect { .. } | Form::Disconnect { .. } | Form::Feed { .. } | Form::Add(_) | Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } | Form::Name { .. } => return None,
+            Form::Connect { .. } | Form::Disconnect { .. } | Form::Feed { .. } | Form::File(_) | Form::Shortcut(_) | Form::Unshortcut { .. } | Form::Add(_) | Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } | Form::Name { .. } => return None,
             Form::Target { category, amount, from } => {
                 let to = if amount.text.trim().is_empty() { None } else { Some(parse_dollars(&amount.text)?) };
                 let was = self.plan_category(category)?.targets.iter().find(|t| t.starts_month == *from).map(|t| t.amount);

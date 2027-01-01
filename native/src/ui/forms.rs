@@ -213,7 +213,7 @@ pub fn sheet(s: &State, f: Frame) -> Vec<El> {
         }
         Form::Bill(b) => ("Bill", bill(s, b, f)),
         Form::Pay(p) => ("Pay", pay(s, p, f)),
-        other => match super::account_forms::inside(s, other, f).or_else(|| super::house::inside(s, other, f)).or_else(|| super::lens::inside(s, other, f)).or_else(|| super::banks::inside(s, other, f)) {
+        other => match super::account_forms::inside(s, other, f).or_else(|| super::house::inside(s, other, f)).or_else(|| super::lens::inside(s, other, f)).or_else(|| super::banks::inside(s, other, f)).or_else(|| super::updates::inside(s, other, f)) {
             Some(x) => x,
             None => return vec![],
         },

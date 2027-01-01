@@ -10,6 +10,7 @@ use crate::model::{CategoryRow, Fields, Kind, Overview, Plan, PlanCategory, Purc
 use crate::house::{Ask, House, Invite, Member, Phone, Setup, Told, Zone};
 use crate::plan::Edit;
 use crate::state::State;
+use crate::updates::{FileView, Shortcut, Tone, UpdateAsk, Updates};
 use rune::Tx;
 
 /// Overview with one person's filter on.
@@ -28,6 +29,18 @@ pub fn seen(look: &crate::looks::Look) -> Option<crate::looks::Seen> {
     Some(match look {
         Look::Stores(name) => Seen::Stores(serde_json::from_value(named(&crate::screens::data("stores", include_str!("demo/stores.json")), "name", name)?).expect("the demo's Stores")),
         Look::Names => Seen::Names(serde_json::from_str(&crate::screens::data("bank-categories", include_str!("demo/bank-categories.json"))).expect("the demo's bank")),
+        Look::Held(only) => {
+            let all: Vec<serde_json::Value> = serde_json::from_str(&crate::screens::data("accounts-only", include_str!("demo/accounts-only.json"))).expect("the demo's own");
+            let is = |x: &serde_json::Value, key: &str, want: &Option<String>| x[key].as_str() == want.as_deref();
+            let serde_json::Value::Object(some) = all.into_iter().find(|x| is(x, "person", &only.person) && is(x, "kind", &only.kind))?["view"].take() else { return None };
+            let mut x: serde_json::Value = serde_json::from_str(&crate::screens::data("accounts", include_str!("demo/accounts.json"))).expect("the demo's own");
+            let names: Vec<serde_json::Value> = some["groups"].as_array()?.iter().filter_map(|g| g["accounts"].as_array().cloned()).flatten().collect();
+            x["accounts"].as_array_mut()?.retain(|a| names.contains(&a["name"]));
+            for (k, v) in some {
+                x[k] = v;
+            }
+            Seen::Held(serde_json::from_value(x).expect("the demo's Accounts"))
+        }
         Look::Theirs(who) => Seen::Theirs(serde_json::from_value(named(&crate::screens::data("plan-people", include_str!("demo/plan-people.json")), "person", who)?["plan"].take()).expect("the demo's people")),
     })
 }
@@ -186,6 +199,9 @@ pub fn house(s: &mut State, ask: &Ask, tx: &mut Tx) {
     if let Ask::Banks(ask) = ask {
         return banks(s, ask, tx);
     }
+    if let Ask::Updates(ask) = ask {
+        return updates(s, ask, tx);
+    }
     let Some(mut h) = s.house.clone() else { return };
     match ask {
         Ask::SignOut { phone } => h.phones.retain(|p| p.id != *phone),
@@ -205,7 +221,7 @@ pub fn house(s: &mut State, ask: &Ask, tx: &mut Tx) {
             s.asking.zones = some.map(|(id, name)| Zone { id: id.into(), name: name.into() }).into();
             return;
         }
-        Ask::Look | Ask::Banks(_) | Ask::Invited { .. } | Ask::Join { .. } => return,
+        Ask::Look | Ask::Banks(_) | Ask::Updates(_) | Ask::Invited { .. } | Ask::Join { .. } => return,
     }
     s.heard_house(ask, Ok(Told::House(Box::new(h))), tx);
 }
@@ -235,6 +251,39 @@ pub fn first_banks() -> Banks {
             ],
         }],
     }
+}
+
+pub fn first_updates() -> Updates {
+    serde_json::from_str(&crate::screens::data("updates", include_str!("demo/updates.json"))).expect("the demo's updates")
+}
+
+/// Any file is this one.
+pub const FILE: &str = "Date,Description,Amount";
+
+fn updates(s: &mut State, ask: &UpdateAsk, tx: &mut Tx) {
+    let Some(mut u) = s.updates.clone() else { return };
+    let told = match ask {
+        UpdateAsk::Look => return,
+        UpdateAsk::Read(sent) | UpdateAsk::Save { sent, .. } => {
+            let mut v: FileView = serde_json::from_str(&crate::screens::data("file", include_str!("demo/file.json"))).expect("the demo's file");
+            if sent.known.is_none() {
+                v.balances = None;
+            }
+            Told::File(Box::new(v))
+        }
+        UpdateAsk::Token { account, .. } => {
+            for a in u.accounts.iter_mut().filter(|a| a.name == *account) {
+                a.shortcuts.push(Shortcut { id: "demo-new".into(), starts: "bgu_demo".into(), by: "sam@example.com".into(), used: None });
+                (a.way, a.line, a.tone, a.needs) = ("shortcut".into(), "Shortcut · not used yet".into(), Tone::Muted, false);
+            }
+            Told::Updates(Box::new(u), Some("bgu_only-a-demo-this-token-opens-nothing".into()))
+        }
+        UpdateAsk::Revoke { id } => {
+            u.accounts.iter_mut().for_each(|a| a.shortcuts.retain(|x| x.id != *id));
+            Told::Updates(Box::new(u), None)
+        }
+    };
+    s.heard_house(&Ask::Updates(ask.clone()), Ok(told), tx);
 }
 
 fn banks(s: &mut State, ask: &BankAsk, tx: &mut Tx) {

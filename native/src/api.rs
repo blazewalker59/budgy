@@ -93,6 +93,11 @@ impl Client {
         body::<All>(answer(self.request("GET", "household/zones").call())?).map(|a| a.zones)
     }
 
+    /// Something asked for while the person looks at it. A server that doesn't have it yet refuses.
+    pub fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
+        body(answer(self.request("GET", path).call())?)
+    }
+
     /// A server that doesn't have them for phones yet refuses.
     pub fn banks(&self) -> Result<Banks, Error> {
         body(answer(self.request("GET", "banks").call())?)
@@ -140,6 +145,14 @@ impl Client {
         }
         match look {
             Look::Stores(name) => new(self.read(&format!("category?name={}", encode(name)), None)?).map(|(x, tag)| (Seen::Stores(x), tag)),
+            Look::Held(only) => {
+                let part = |k: &str, v: &Option<String>| v.as_ref().map(|v| format!("{k}={}", encode(v)));
+                let query: Vec<String> = [part("person", &only.person), part("kind", &only.kind)].into_iter().flatten().collect();
+                let (x, tag) = new(self.read::<Accounts>(&format!("accounts?{}", query.join("&")), None)?)?;
+                // A server that doesn't know the filter yet answers with everyone's.
+                let theirs = only.person.as_ref().is_none_or(|p| x.accounts.iter().all(|a| a.is.owner == *p)) && only.kind.as_ref().is_none_or(|k| x.groups.iter().all(|g| g.title == *k));
+                if theirs { Ok((Seen::Held(x), tag)) } else { Err(Error::Trouble("F".into())) }
+            }
             Look::Names => new(self.read("bank-categories", None)?).map(|(x, tag)| (Seen::Names(x), tag)),
             Look::Theirs(who) => new(self.read(&format!("plan?person={}", encode(who)), None)?).map(|(x, tag)| (Seen::Theirs(x), tag)),
         }

@@ -1153,6 +1153,11 @@ pub fn parse_dollars(typed: &str) -> Option<i64> {
 }
 
 /// A balance can be a house, or below zero.
+/// Whether a balance is typed.
+pub fn is_balance(typed: &str) -> bool {
+    parse_balance(typed).is_some()
+}
+
 pub fn parse_balance(typed: &str) -> Option<i64> {
     let t = typed.trim();
     match t.strip_prefix(['-', '−']) {

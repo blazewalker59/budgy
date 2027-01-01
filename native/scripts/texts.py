@@ -9,7 +9,7 @@ APP = "./target/debug/budgy-phone"
 SIZES = ["375x667", "402x874", "440x956"]
 TEXTS = ["1", "1.35", "1.9"]
 # The demo is on Dec 18, mid-month. These are it on a year's first and last day, a month's last and a leap day.
-MENU = re.compile(r"/(months-menu|orders)(/|$)")
+MENU = re.compile(r"/(months-menu|orders|only|whose)(/|$)")
 DAYS = sorted(os.listdir("scripts/days"))
 
 

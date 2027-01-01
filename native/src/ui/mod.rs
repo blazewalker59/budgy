@@ -22,6 +22,7 @@ pub mod spending;
 pub mod stage;
 pub mod theme;
 pub mod tiles;
+pub mod updates;
 mod worth;
 
 use rune::{BackdropBlur, Color, Cx, Drag, El, KeyboardDismissMode, Phase, ScrollSpec, Transition, Tx, col, el, icon, row, text};
@@ -114,6 +115,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 (Page::Pay, _) => ("pay", plan::pay(s, f)),
                 (Page::Worth, _) => ("worth", worth::view(s, f)),
                 (Page::Twins, _) => ("twins", worth::twins(s, f)),
+                (Page::Updates, _) => ("updates", updates::view(s, f)),
                 (Page::Names, _) => ("names", worth::names(s, f)),
                 (Page::Banks, _) => ("banks", banks::view(s, f)),
                 (Page::House, _) => ("house", house::view(s, f)),

@@ -77,7 +77,7 @@ fn strands(a: &Accounts, s: &State) -> Vec<Strand> {
 
 pub fn view(s: &State, f: Frame) -> El {
     let t = f.t;
-    let Some(a) = &s.accounts else { return page("worth-page", "Net worth".into(), None, row(), col(), f) };
+    let Some(a) = s.holding().or(s.accounts.as_ref()) else { return page("worth-page", "Net worth".into(), None, row(), col(), f) };
     let all = strands(a, s);
     let kind = s.kind.as_ref().and_then(|k| a.groups.iter().find(|g| g.title == *k));
     let whole = all.iter().map(|x| x.now).sum::<i64>();

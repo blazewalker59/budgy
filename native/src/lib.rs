@@ -27,6 +27,7 @@ mod store;
 #[cfg(feature = "tour")]
 mod tour;
 pub mod ui;
+pub mod updates;
 
 use rune::{App, AppSpec, Tx};
 use state::State;

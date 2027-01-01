@@ -565,6 +565,7 @@ impl State {
         }
         self.look_at_house(tx);
         self.look_at_banks(tx);
+        self.look_at_updates(tx);
         if self.live.reading {
             return;
         }
@@ -649,6 +650,7 @@ impl State {
                             crate::looks::Look::Stores(_) => Part::Categories,
                             crate::looks::Look::Names => Part::Rules,
                             crate::looks::Look::Theirs(_) => Part::Plan,
+                            crate::looks::Look::Held(_) => Part::Accounts,
                         };
                         self.looks.trouble = Some((look, part.code(&e), tx.clock() + AGAIN));
                     }

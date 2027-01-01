@@ -11,6 +11,7 @@ use crate::banks::{BankAsk, Banks, Synced};
 use crate::live::{Auth, Job};
 use crate::plan::{Edit, Form};
 use crate::state::{Page, State};
+use crate::updates::{FileView, UpdateAsk, Updates};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,6 +74,7 @@ pub enum Ask {
     Look,
     Zones,
     Banks(BankAsk),
+    Updates(UpdateAsk),
     SignOut { phone: String },
     Invite { email: String },
     Uninvite { id: String },
@@ -92,6 +94,9 @@ pub enum Told {
     Invited(String),
     Joined,
     Banks(Box<Banks>, Vec<Synced>),
+    /// And a token just made, which the server says only once.
+    Updates(Box<Updates>, Option<String>),
+    File(Box<FileView>),
 }
 
 impl Ask {
@@ -100,6 +105,7 @@ impl Ask {
         match self {
             Ask::Look => house(c.house()),
             Ask::Banks(ask) => ask.run(c),
+            Ask::Updates(ask) => ask.run(c),
             Ask::Zones => c.zones().map(Told::Zones),
             Ask::SignOut { phone } => house(c.tell("phones/sign-out", "id", phone)),
             Ask::Invite { email } => {
@@ -137,6 +143,8 @@ pub struct Asking {
     next: f64,
     pub looking_banks: bool,
     pub next_banks: f64,
+    pub looking_updates: bool,
+    pub next_updates: f64,
     /// What the last sync brought.
     pub synced: Option<Vec<Synced>>,
     /// The invitation link typed by someone in no Household yet, and whose it is.
@@ -199,10 +207,12 @@ impl State {
     }
 
     pub(crate) fn heard_house(&mut self, ask: &Ask, r: Result<Told, Error>, tx: &mut Tx) {
-        let quiet = matches!(ask, Ask::Look | Ask::Zones | Ask::Banks(BankAsk::Look));
+        let quiet = matches!(ask, Ask::Look | Ask::Zones | Ask::Banks(BankAsk::Look) | Ask::Updates(UpdateAsk::Look));
         if *ask == Ask::Banks(BankAsk::Look) {
             self.asking.looking_banks = false;
             self.asking.next_banks = tx.clock() + 15.0;
+        } else if *ask == Ask::Updates(UpdateAsk::Look) {
+            self.looked_at_updates(tx.clock());
         } else if *ask == Ask::Look {
             self.asking.looking = false;
             self.asking.next = tx.clock() + LOOK;
@@ -212,13 +222,18 @@ impl State {
         match r {
             Ok(Told::Zones(z)) => self.asking.zones = z,
             // One begun before a change that's under way now is out of date.
-            Ok(Told::House(_) | Told::Banks(..)) if quiet && self.asking.busy.is_some() => {}
+            Ok(Told::House(_) | Told::Banks(..) | Told::Updates(..)) if quiet && self.asking.busy.is_some() => {}
             Ok(Told::Banks(b, synced)) => {
                 if let Ask::Banks(ask) = ask {
                     self.heard_banks(ask, *b, synced, tx);
                 }
                 if !quiet {
                     tx.haptic(Haptic::Notify(HapticOutcome::Success));
+                }
+            }
+            Ok(told @ (Told::Updates(..) | Told::File(_))) => {
+                if let Ask::Updates(ask) = ask {
+                    self.heard_updates(ask, told, tx);
                 }
             }
             Ok(Told::House(h)) => {
@@ -251,6 +266,7 @@ impl State {
             Err(e) => {
                 self.asking.why = Some(match e {
                     Error::Refused(why) | Error::Changed(_, why) => why,
+                    _ if matches!(ask, Ask::Updates(UpdateAsk::Read(_))) => "Can't reach Budgy. Try again.".into(),
                     _ => "Can't reach Budgy. Check before trying again: it may have gone through.".into(),
                 });
                 (self.asking.next, self.asking.next_banks) = (0.0, 0.0);

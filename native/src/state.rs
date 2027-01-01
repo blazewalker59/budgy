@@ -54,6 +54,8 @@ pub enum Page {
     House,
     /// The bank connections.
     Banks,
+    /// How each Account updates.
+    Updates,
     /// What net worth is made of, or one kind of Account.
     Worth,
     /// Purchases that may be here twice.
@@ -170,6 +172,7 @@ pub struct State {
     pub invitation: Option<String>,
     /// None from a server that doesn't have them for phones yet.
     pub banks: Option<crate::banks::Banks>,
+    pub updates: Option<crate::updates::Updates>,
     pub asking: Asking,
     /// Accounts shows Money in, not the Accounts.
     pub on_money: bool,
@@ -276,6 +279,7 @@ impl State {
             house: None,
             invitation: None,
             banks: None,
+            updates: None,
             asking: Asking::default(),
             on_money: false,
             side: 0,
@@ -339,6 +343,7 @@ impl State {
             accounts: serde_json::from_str(&crate::screens::data("accounts", include_str!("demo/accounts.json"))).expect("the demo's Accounts"),
             house: Some(crate::demo::first_house()),
             banks: Some(crate::demo::first_banks()),
+            updates: Some(crate::demo::first_updates()),
             lenses: Some(vec![]),
             ..State::empty()
         };

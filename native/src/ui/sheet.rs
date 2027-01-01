@@ -59,6 +59,12 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         let id = id.clone();
         move |s: &mut State, tx: &mut Tx| s.move_one(&id, &name, tx)
     });
+    // What its mark in the lists means, and why its Store's rule passes it by.
+    let about = |words: String| text(words).font(SMALL).color(t.muted).wrap();
+    let bill = p.planned.then(|| {
+        row().w_full().gap(6.0).child(el().h(20.0).center().child(icon(&icons::BILL, 14.0).color(t.planned)).a11y_hidden()).child(about("A planned bill, kept out of everyday spending.".into()).w(0.0).grow(1.0).min_w(0.0))
+    });
+    let alone = sheet.alone.then(|| about(format!("Categorized on its own. A rule for {} won’t move it.", p.store)));
     let ask = if p.category == UNSORTED { "Choose a Category" } else { "Category" };
     let more = tiles::more("sheet-more", sheet.every, f).on_press(|s: &mut State| {
         if let Some(sheet) = &mut s.sheet {
@@ -86,7 +92,7 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
     let note = boxed(note, f);
     let mut inside = col().w_full().gap(18.0).px(20.0).child(head).child(note);
     if !sheet.writing {
-        inside = inside.child(col().w_full().gap(12.0).child(text(ask).font(SMALL_BOLD).color(t.muted)).child(grid)).child(row().w_full().mt(-10.0).gap(16.0).justify_between().child(more).child(like("sheet-account", p.account.clone(), WORDS, t.accent, Filter::Account(p.account.clone()), f)));
+        inside = inside.child(col().w_full().gap(12.0).child(col().w_full().gap(3.0).child(text(ask).font(SMALL_BOLD).color(t.muted)).children(alone).children(bill)).child(grid)).child(row().w_full().mt(-10.0).gap(16.0).justify_between().child(more).child(like("sheet-account", p.account.clone(), WORDS, t.accent, Filter::Account(p.account.clone()), f)));
     }
     // As tall as it needs to be, up to most of the screen; past that it scrolls.
     let body = col()
@@ -176,5 +182,17 @@ mod tests {
         let suggest = ["Groceries", "Shopping", "Kids"].map(String::from);
         assert_eq!(first("Shopping", &suggest), ["Shopping", "Groceries", "Kids"]);
         assert_eq!(first(UNSORTED, &suggest), suggest);
+    }
+
+    /// A note doesn't count, and neither does a Category that came from the Store or the bank.
+    #[test]
+    fn only_one_categorized_by_itself_says_so() {
+        let mut s = State::demo();
+        let all: Vec<(String, bool)> = s.purchases.items.iter().map(|p| (p.id.clone(), p.moved.is_some())).collect();
+        assert!(all.iter().any(|x| x.1) && s.purchases.items.iter().any(|p| p.note.is_some() && p.moved.is_none()));
+        for (id, moved) in all {
+            s.open_sheet(&id, &mut Tx::at(0.0));
+            assert_eq!(s.sheet.as_ref().unwrap().alone, moved);
+        }
     }
 }

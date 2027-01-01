@@ -40,7 +40,9 @@ export async function banksView(scope: HouseholdDatabase, env: CloudflareEnv) {
         by: c.createdBy,
         status: c.status,
         syncing: stopped ? 'Paused' : syncingLabel(health),
-        checked: c.lastFetchedAt?.toISOString() ?? null,
+        /** In seconds. */
+        checked:
+          c.lastFetchedAt && Math.floor(c.lastFetchedAt.getTime() / 1000),
         /** What's wrong with all of it; `banks` has what's wrong with some. */
         problem:
           stopped || (c.status === 'attention' && !c.issues)

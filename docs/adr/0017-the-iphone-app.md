@@ -39,7 +39,8 @@ other unseen. Until now the last save won, silently.
 - **Sign-in** is the web's Google sign-in, in the system's sheet, with PKCE
   and a one-use code (`src/lib/native/connect.ts`), as Sportsline does it.
   No new Google client. `/.well-known/apple-app-site-association` names the
-  app that may be returned to (`IOS_APP_IDS`).
+  app that may be returned to (`IOS_APP_IDS`), and opens `/join/…` in the
+  app where it's installed. Without the app an invitation is the web's page.
 - **"Always" keeps the Move it began with** where the Store also has a rule
   for one import Category. Clearing it sent the purchase back.
 

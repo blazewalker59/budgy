@@ -85,12 +85,12 @@ fn house_of(form: &mut Form) -> Option<&mut HouseForm> {
 }
 
 /// Why it didn't happen.
-fn why(s: &State, f: Frame) -> Option<El> {
+pub fn why(s: &State, f: Frame) -> Option<El> {
     s.asking.why.as_ref().map(|w| text(w.clone()).key("why").role("alert").font(BODY).color(f.t.over).wrap())
 }
 
 /// A question with one answer that asks the server, and a way to leave it be.
-fn sure(s: &State, title: String, words: &'static str, verb: &'static str, takes_away: bool, ask: Ask, f: Frame) -> El {
+pub fn sure(s: &State, title: String, words: &'static str, verb: &'static str, takes_away: bool, ask: Ask, f: Frame) -> El {
     let busy = s.asking.busy.is_some();
     col()
         .key("sure")

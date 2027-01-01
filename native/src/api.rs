@@ -7,6 +7,7 @@ use rune::credentials::Credentials;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::banks::Banks;
 use crate::connect::encode;
 use crate::house::{House, Zone};
 use crate::lens::Saved;
@@ -85,6 +86,16 @@ impl Client {
             zones: Vec<Zone>,
         }
         body::<All>(answer(self.request("GET", "household/zones").call())?).map(|a| a.zones)
+    }
+
+    /// A server that doesn't have them for phones yet refuses.
+    pub fn banks(&self) -> Result<Banks, Error> {
+        body(answer(self.request("GET", "banks").call())?)
+    }
+
+    /// Something the person waits for: a bank can take its time.
+    pub fn send<T: DeserializeOwned>(&self, path: &str, sent: &Value) -> Result<T, Error> {
+        body(answer(self.request("POST", path).timeout(Duration::from_secs(100)).set("Content-Type", "application/json").send_string(&sent.to_string()))?)
     }
 
     /// Something about who's here: one name and its value.

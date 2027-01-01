@@ -7,6 +7,7 @@ use rune::{Haptic, HapticOutcome, TextEdit, Tx};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{Client, Error};
+use crate::banks::{BankAsk, Banks, Synced};
 use crate::live::Job;
 use crate::plan::{Edit, Form};
 use crate::state::{Page, State};
@@ -71,6 +72,7 @@ pub struct Zone {
 pub enum Ask {
     Look,
     Zones,
+    Banks(BankAsk),
     SignOut { phone: String },
     Invite { email: String },
     Uninvite { id: String },
@@ -89,6 +91,7 @@ pub enum Told {
     Link(String, Box<House>),
     Invited(String),
     Joined,
+    Banks(Box<Banks>, Vec<Synced>),
 }
 
 impl Ask {
@@ -96,6 +99,7 @@ impl Ask {
         let house = |r: Result<House, Error>| r.map(|h| Told::House(Box::new(h)));
         match self {
             Ask::Look => house(c.house()),
+            Ask::Banks(ask) => ask.run(c),
             Ask::Zones => c.zones().map(Told::Zones),
             Ask::SignOut { phone } => house(c.tell("phones/sign-out", "id", phone)),
             Ask::Invite { email } => {
@@ -131,6 +135,10 @@ pub struct Asking {
     pub why: Option<String>,
     looking: bool,
     next: f64,
+    pub looking_banks: bool,
+    pub next_banks: f64,
+    /// What the last sync brought.
+    pub synced: Option<Vec<Synced>>,
     /// The invitation link typed by someone in no Household yet, and whose it is.
     pub link: TextEdit,
     pub invited: Option<(String, String)>,
@@ -191,8 +199,11 @@ impl State {
     }
 
     pub(crate) fn heard_house(&mut self, ask: &Ask, r: Result<Told, Error>, tx: &mut Tx) {
-        let quiet = matches!(ask, Ask::Look | Ask::Zones);
-        if *ask == Ask::Look {
+        let quiet = matches!(ask, Ask::Look | Ask::Zones | Ask::Banks(BankAsk::Look));
+        if *ask == Ask::Banks(BankAsk::Look) {
+            self.asking.looking_banks = false;
+            self.asking.next_banks = tx.clock() + 15.0;
+        } else if *ask == Ask::Look {
             self.asking.looking = false;
             self.asking.next = tx.clock() + LOOK;
         } else if !quiet {
@@ -201,7 +212,15 @@ impl State {
         match r {
             Ok(Told::Zones(z)) => self.asking.zones = z,
             // One begun before a change that's under way now is out of date.
-            Ok(Told::House(_)) if quiet && self.asking.busy.is_some() => {}
+            Ok(Told::House(_) | Told::Banks(..)) if quiet && self.asking.busy.is_some() => {}
+            Ok(Told::Banks(b, synced)) => {
+                if let Ask::Banks(ask) = ask {
+                    self.heard_banks(ask, *b, synced, tx);
+                }
+                if !quiet {
+                    tx.haptic(Haptic::Notify(HapticOutcome::Success));
+                }
+            }
             Ok(Told::House(h)) => {
                 self.house = Some(*h);
                 if !quiet {
@@ -234,7 +253,7 @@ impl State {
                     Error::Refused(why) | Error::Changed(_, why) => why,
                     _ => "Can't reach Budgy. Check before trying again: it may have gone through.".into(),
                 });
-                self.asking.next = 0.0;
+                (self.asking.next, self.asking.next_banks) = (0.0, 0.0);
                 tx.haptic(Haptic::Notify(HapticOutcome::Warning));
             }
         }

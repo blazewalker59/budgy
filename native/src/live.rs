@@ -23,6 +23,8 @@ use crate::store;
 
 /// A change to save, with what the person saw there.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+// A few at a time: their size is no matter.
+#[allow(clippy::large_enum_variant)]
 pub enum Save {
     Move { id: String, store: String, to: Option<String>, was: Option<String> },
     Note { id: String, store: String, to: Option<String>, was: Option<String> },
@@ -124,6 +126,8 @@ pub struct Live {
     pub asked: Vec<Job>,
 }
 
+// A few at a time: their size is no matter.
+#[allow(clippy::large_enum_variant)]
 pub enum Job {
     Save(Save),
     /// All of it, unless it's still at `tag`.
@@ -132,6 +136,8 @@ pub enum Job {
     House(Ask),
 }
 
+// A few at a time: their size is no matter.
+#[allow(clippy::large_enum_variant)]
 pub enum Answer {
     Saved(Save, Result<Box<Changed>, Error>),
     Budget(u64, Result<Option<Box<Budget>>, Error>),
@@ -287,7 +293,7 @@ impl State {
         self.live = Live { auth: Auth::In, client: Some(client), session, at: v.at, me: v.me, saves: copy.saves.into(), ..Live::default() };
         self.live.tag = if whole { v.tag } else { String::new() };
         (self.months, self.views, self.choices, self.rules, self.plan, self.accounts) = (v.months, v.overviews, v.choices, v.rules, v.plan, v.accounts);
-        (self.house, self.lenses) = (v.house, v.lenses);
+        (self.house, self.lenses, self.banks) = (v.house, v.lenses, v.banks);
         if let Some(o) = self.views.values().next() {
             self.today = o.today.clone();
         }
@@ -402,6 +408,7 @@ impl State {
             plan: self.plan.clone(),
             accounts: self.accounts.clone(),
             house: self.house.clone(),
+            banks: self.banks.clone(),
             lenses: self.lenses.clone(),
         };
         let session = self.live.session;
@@ -429,6 +436,7 @@ impl State {
             return self.ask(Job::Save(save));
         }
         self.look_at_house(tx);
+        self.look_at_banks(tx);
         if self.live.reading {
             return;
         }

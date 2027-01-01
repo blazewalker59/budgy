@@ -1,0 +1,1 @@
+{"events": [{"t": 0.3, "type": "tap", "key": "tab-Accounts", "hold": 0.05}, {"t": 1.2, "type": "tap", "key": "banks-note", "hold": 0.05}, {"t": 2.6, "type": "tap", "key": "bank-p1", "hold": 0.05}, {"t": 4.0, "type": "tap", "key": "account-feed", "hold": 0.05}, {"t": 5.4, "type": "tap", "key": "feed-none", "hold": 0.05}]}

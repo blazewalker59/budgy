@@ -5,7 +5,8 @@
 use std::collections::HashMap;
 
 use crate::accounts::{Held, regroup};
-use crate::model::{CategoryRow, Overview, Plan, PlanCategory, Purchase, Tag, Use};
+use crate::banks::{BankAsk, Banks, Connection, Found, Source, Status, Synced, Trouble, What};
+use crate::model::{CategoryRow, Fields, Kind, Overview, Plan, PlanCategory, Purchase, Tag, Use};
 use crate::house::{Ask, House, Invite, Member, Phone, Setup, Told, Zone};
 use crate::plan::Edit;
 use crate::state::State;
@@ -141,6 +142,9 @@ pub fn first_house() -> House {
 
 /// Answers for the server, at once. Its links go nowhere.
 pub fn house(s: &mut State, ask: &Ask, tx: &mut Tx) {
+    if let Ask::Banks(ask) = ask {
+        return banks(s, ask, tx);
+    }
     let Some(mut h) = s.house.clone() else { return };
     match ask {
         Ask::SignOut { phone } => h.phones.retain(|p| p.id != *phone),
@@ -160,7 +164,84 @@ pub fn house(s: &mut State, ask: &Ask, tx: &mut Tx) {
             s.asking.zones = some.map(|(id, name)| Zone { id: id.into(), name: name.into() }).into();
             return;
         }
-        Ask::Look | Ask::Invited { .. } | Ask::Join { .. } => return,
+        Ask::Look | Ask::Banks(_) | Ask::Invited { .. } | Ask::Join { .. } => return,
     }
     s.heard_house(ask, Ok(Told::House(Box::new(h))), tx);
+}
+
+/// The demo's bank connection, with one bank that wants the person.
+pub fn first_banks() -> Banks {
+    let found = |id: &str, name: &str, bank: &str, kind: Kind, feeds: Option<&str>| Found { id: id.into(), name: name.into(), bank: bank.into(), kind, feeds: feeds.map(Into::into), usable: true, problem: None };
+    let (near, far) = ("Northwind Bank", "Harbor Credit Union");
+    Banks {
+        connects: true,
+        connections: vec![Connection {
+            id: "demo".into(),
+            name: "SimpleFIN".into(),
+            by: "sam@example.com".into(),
+            status: Status::Ready,
+            syncing: "3 of 4 linked accounts syncing".into(),
+            checked: Some(crate::live::unix_now() - 720),
+            problem: None,
+            banks: vec![Trouble { institution: far.into(), trouble: "sign-in".into(), said: vec![], affects: vec!["Riley's Card".into()] }],
+            accounts: vec![
+                found("p1", "Everyday Checking", near, Kind::Checking, Some("Joint Checking")),
+                found("p2", "Platinum Visa", near, Kind::Credit, Some("Sam's Card")),
+                found("p3", "Savings Plus", near, Kind::Savings, Some("Rainy Day")),
+                Found { problem: Some(format!("{far} needs you to sign in again in SimpleFIN Bridge.")), ..found("p4", "Rewards Mastercard", far, Kind::Credit, Some("Riley's Card")) },
+                found("p5", "Car Loan", far, Kind::Loan, None),
+                found("p6", "Travel Visa", far, Kind::Credit, None),
+            ],
+        }],
+    }
+}
+
+fn banks(s: &mut State, ask: &BankAsk, tx: &mut Tx) {
+    let Some(mut b) = s.banks.clone() else { return };
+    let mut synced = vec![];
+    let mut feed = |from: &Source, to: Option<String>| {
+        for c in b.connections.iter_mut().filter(|c| c.id == from.connection) {
+            for a in c.accounts.iter_mut().filter(|a| a.id == from.id) {
+                (a.feeds, a.problem) = (to.clone(), None);
+            }
+            let n = c.accounts.iter().filter(|a| a.feeds.is_some()).count();
+            c.syncing = format!("All {n} linked accounts syncing");
+            c.banks.clear();
+        }
+    };
+    match ask {
+        BankAsk::Look => return,
+        BankAsk::Feed { from, was, account } => {
+            if let Some(w) = was {
+                feed(w, None);
+            }
+            if let Some(x) = from {
+                feed(x, Some(account.clone()));
+            }
+        }
+        BankAsk::Add(all) => {
+            for c in all {
+                match &c.what {
+                    What::Link(n) => feed(&c.from, Some(n.clone())),
+                    What::Create { name, owner, kind, institution } => {
+                        feed(&c.from, Some(name.clone()));
+                        let to = Fields { owner: owner.clone(), kind: *kind, institution: institution.clone(), ..Fields::new() };
+                        s.edit(Edit::Held(Held::Account { name: name.clone(), to: Some(to), was: None, balance: None }), tx);
+                        s.edited = None;
+                    }
+                }
+            }
+        }
+        BankAsk::Disconnect { id } => b.connections.retain(|c| c.id != *id),
+        BankAsk::Connect { name, .. } => {
+            let n = b.connections.len();
+            b.connections.push(Connection { id: format!("demo{n}"), name: name.clone(), syncing: "Nothing linked yet".into(), banks: vec![], accounts: vec![], ..first_banks().connections.remove(0) });
+        }
+        BankAsk::Reconnect { .. } | BankAsk::Refresh { .. } => b.connections.iter_mut().for_each(|c| c.checked = Some(crate::live::unix_now())),
+        BankAsk::Sync(_) | BankAsk::Again(_) => {
+            synced = b.all().filter_map(|(_, a)| a.feeds.clone()).map(|account| Synced { account, added: 0, money_in: 0, error: None }).collect();
+            b.connections.iter_mut().for_each(|c| c.checked = Some(crate::live::unix_now()));
+        }
+    }
+    s.heard_house(&Ask::Banks(ask.clone()), Ok(Told::Banks(Box::new(b), synced)), tx);
 }

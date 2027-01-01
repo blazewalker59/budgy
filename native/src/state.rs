@@ -50,6 +50,8 @@ pub enum Page {
     Account,
     /// The Household, this person's phones, and the way out.
     House,
+    /// The bank connections.
+    Banks,
 }
 
 /// The purchase just given a Category: what Undo returns, and whether the totals have answered yet.
@@ -153,6 +155,8 @@ pub struct State {
     pub plan: Option<Plan>,
     pub accounts: Option<Accounts>,
     pub house: Option<House>,
+    /// None from a server that doesn't have them for phones yet.
+    pub banks: Option<crate::banks::Banks>,
     pub asking: Asking,
     /// Accounts shows Money in, not the Accounts.
     pub on_money: bool,
@@ -236,6 +240,7 @@ impl State {
             plan: None,
             accounts: None,
             house: None,
+            banks: None,
             asking: Asking::default(),
             on_money: false,
             side: 0,
@@ -287,6 +292,7 @@ impl State {
             plan: serde_json::from_str(include_str!("demo/plan.json")).expect("the demo's Plan"),
             accounts: serde_json::from_str(include_str!("demo/accounts.json")).expect("the demo's Accounts"),
             house: Some(crate::demo::first_house()),
+            banks: Some(crate::demo::first_banks()),
             lenses: Some(vec![]),
             ..State::empty()
         };

@@ -385,6 +385,33 @@ fn two_phones_keep_one_budget() {
     assert_eq!(phones.iter_mut().filter_map(|p| p.live.notice.take()).count(), 1);
     assert_eq!(phones[0].lenses, phones[1].lenses);
 
+    // What feeds an Account, where the server has bank connections for phones.
+    phones.iter_mut().for_each(|p| p.tab = crate::state::Tab::Accounts);
+    settle(&mut phones, &mut now);
+    if let Some(b) = phones[0].banks.clone() {
+        use crate::banks::{BankAsk, Source};
+        let fed = |p: &State| p.banks.as_ref().unwrap().all().filter_map(|(_, a)| a.feeds.clone().map(|f| (a.id.clone(), f))).collect::<Vec<_>>();
+        let from = |i: usize| Source { connection: b.connections[0].id.clone(), id: b.connections[0].accounts[i].id.clone() };
+        let name = "Fed".to_string();
+        phones[0].edit(Edit::Held(crate::accounts::Held::Account { name: name.clone(), to: Some(crate::model::Fields::new()), was: None, balance: None }), &mut Tx::at(now));
+        settle(&mut phones, &mut now);
+        let feed = |i: usize, was: Option<Source>| Ask::Banks(BankAsk::Feed { account: name.clone(), from: Some(from(i)), was });
+        phones[0].ask_house(feed(0, None), &mut Tx::at(now));
+        settle(&mut phones, &mut now);
+        assert_eq!(fed(&phones[0]), [(from(0).id, name.clone())], "{:?}", phones[0].asking.why);
+        // The other still sees nothing there: it's told, and then sees it.
+        phones[1].ask_house(feed(1, None), &mut Tx::at(now));
+        settle(&mut phones, &mut now);
+        assert!(phones[1].asking.why.take().unwrap().contains("Someone else"));
+        phones[1].ask_house(feed(1, Some(from(0))), &mut Tx::at(now));
+        settle(&mut phones, &mut now);
+        assert_eq!(fed(&phones[1]), [(from(1).id, name.clone())]);
+        phones[0].add_form(None);
+        let Some(crate::plan::Form::Add(f)) = &phones[0].form else { panic!() };
+        assert!(phones[0].to_add(f).is_ok());
+        phones[0].form = None;
+    }
+
     // The Household's setup: the same, and of two at once the second is told.
     use crate::house::{Ask, Setup};
     for p in &mut phones {

@@ -7,6 +7,7 @@ pub mod auth_sheet;
 pub mod connect;
 pub mod demo;
 pub mod house;
+pub mod banks;
 pub mod lens;
 pub mod live;
 pub mod model;

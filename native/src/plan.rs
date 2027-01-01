@@ -259,6 +259,11 @@ pub enum Form {
     Invite { email: TextEdit, link: Option<String> },
     Invited { id: String },
     Phone { id: String },
+    /// A new connection, or with `id` a new token for one.
+    Connect { id: Option<String>, name: TextEdit, token: TextEdit },
+    Disconnect { id: String },
+    Feed { account: String },
+    Add(Box<crate::banks::AddForm>),
     /// Whether to delete an Account, which can't be undone.
     Sure { account: String },
 }
@@ -426,7 +431,7 @@ impl State {
             form @ (Form::Balance(_) | Form::Account(_) | Form::Money(_) | Form::Start { .. } | Form::Label { .. } | Form::Sure { .. }) => Edit::Held(self.held_edit(form)?),
             Form::House(h) => self.house_edit(h)?,
             Form::Lens(l) => self.lens_edit(l)?,
-            Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } => return None,
+            Form::Connect { .. } | Form::Disconnect { .. } | Form::Feed { .. } | Form::Add(_) | Form::Member { .. } | Form::Invite { .. } | Form::Invited { .. } | Form::Phone { .. } => return None,
             Form::Target { category, amount, from } => {
                 let to = if amount.text.trim().is_empty() { None } else { Some(parse_dollars(&amount.text)?) };
                 let was = self.plan_category(category)?.targets.iter().find(|t| t.starts_month == *from).map(|t| t.amount);

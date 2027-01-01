@@ -68,9 +68,10 @@ fn held(a: &Accounts, s: &State, f: Frame) -> El {
             .key("no-accounts")
             .gap(8.0)
             .child(text("Add an Account and your net worth starts here.").font(BODY).color(t.muted).wrap())
-            .child(action("new-account", "New Account", f).on_press(|s: &mut State| s.account_form(None)));
+            .child(action("new-account", "New Account", f).on_press(|s: &mut State| s.account_form(None)))
+            .children(connect(s, f));
     }
-    let mut c = col().key("held-accounts").child(worth(a, s, f));
+    let mut c = col().key("held-accounts").child(worth(a, s, f)).children(super::banks::note(s, f));
     for g in &a.groups {
         let total = match g.equity {
             Some(x) => format!("{} yours", dollars(x, false)),
@@ -101,7 +102,14 @@ fn held(a: &Accounts, s: &State, f: Frame) -> El {
         let name = if s.all_held { "Hide the closed ones".to_string() } else { format!("{n} closed") };
         end = end.child(action("closed", name, f).on_press(|s: &mut State| s.all_held = !s.all_held));
     }
-    c.child(end.child(action("new-account", "New Account", f).on_press(|s: &mut State| s.account_form(None))))
+    c.child(end.child(action("new-account", "New Account", f).on_press(|s: &mut State| s.account_form(None))).children(connect(s, f)))
+}
+
+/// The way to the bank connections, from a server that has them.
+fn connect(s: &State, f: Frame) -> Option<El> {
+    let b = s.banks.as_ref()?;
+    let words = if b.connections.is_empty() { "Connect your banks" } else { "Banks" };
+    Some(action("open-banks", words, f).on_press(|s: &mut State, tx: &mut Tx| s.open_banks(tx)))
 }
 
 /// The one big figure, and how it got there: net worth, or either half of it.
@@ -214,7 +222,7 @@ pub fn one(s: &State, f: Frame) -> El {
     if let Some(e) = &x.equity {
         facts = facts.child(fact("Owed on it", dollars(e.owed, false), f)).child(fact("Yours", dollars(e.left, false), f));
     }
-    inside = inside.child(facts);
+    inside = inside.child(facts.children(super::banks::of_account(s, &name, x.is.closed, f)));
     if !x.balances.is_empty() {
         let mut list = col().w_full().child(heading("Balances", f));
         for b in x.balances.iter().take(if s.all_held { usize::MAX } else { FEW }) {

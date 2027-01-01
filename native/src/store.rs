@@ -33,6 +33,8 @@ pub struct Views {
     #[serde(default)]
     pub house: Option<House>,
     #[serde(default)]
+    pub banks: Option<crate::banks::Banks>,
+    #[serde(default)]
     pub lenses: Option<Vec<crate::lens::Saved>>,
 }
 

@@ -4,6 +4,7 @@ pub mod account_forms;
 pub mod accounts;
 pub mod door;
 pub mod house;
+pub mod banks;
 pub mod icons;
 pub mod lens;
 pub mod chart;
@@ -82,6 +83,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 (Page::Category, _) => ("category", plan::category(s, f)),
                 (Page::Bill, _) => ("bill", plan::bill(s, f)),
                 (Page::Pay, _) => ("pay", plan::pay(s, f)),
+                (Page::Banks, _) => ("banks", banks::view(s, f)),
                 (Page::House, _) => ("house", house::view(s, f)),
                 (Page::Account, _) => ("account", accounts::one(s, f)),
                 (Page::Tabs, Tab::Accounts) => ("tabs", accounts::view(s, f)),

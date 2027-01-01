@@ -250,7 +250,7 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
     const day = today(household.timeZone)
     // Before the Ledger is read: a change in between is asked for again.
     const etag = await currentTag(scope, day)
-    if (request.headers.get('if-none-match') === etag)
+    if (sameTag(request.headers.get('if-none-match'), etag))
       return new Response(null, {
         status: 304,
         headers: { etag, 'cache-control': 'private, no-store' },
@@ -285,13 +285,23 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
   )
 }
 
+/**
+ * Weak from the start. Cloudflare weakens a strong one on any answer it
+ * compresses and leaves it on one too small to, so a phone reading both
+ * would take one moment for two and never have a whole budget.
+ */
 async function currentTag(scope: HouseholdDatabase, day: string) {
   const row = await scope
     .select({ rev: householdRevs.rev })
     .from(householdRevs)
     .where(eq(householdRevs.householdId, scope.householdId))
     .get()
-  return `"${VIEWS}.${row?.rev ?? 0}.${day}"`
+  return `W/"${VIEWS}.${row?.rev ?? 0}.${day}"`
+}
+
+/** Weak or not, it's the same moment: phones have kept both. */
+function sameTag(sent: string | null, tag: string) {
+  return sent?.replace(/^W\//, '') === tag.replace(/^W\//, '')
 }
 
 // ─── Reads ───────────────────────────────────────────────────────────────

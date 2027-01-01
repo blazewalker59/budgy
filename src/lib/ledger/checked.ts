@@ -33,12 +33,15 @@ import {
   balances,
   bankAccounts,
   categories,
+  households,
   moneyIn,
   paySchedules,
   plannedExpenses,
 } from '@/lib/db/schema'
 import { fileMoneyIn } from '@/lib/moneyIn/service'
 import { ChangedError, UserError } from '@/lib/errors'
+import { cleanOwners, isTimeZone } from '@/lib/households/basics'
+import { parseOwners } from '@/lib/households/locale'
 import { TRANSFER } from '@/lib/model/ledger'
 
 type Values = Record<string, string | number | boolean | null>
@@ -345,4 +348,57 @@ export async function fileMoneyInSeen(
       now.category ?? now.use,
     )
   await fileMoneyIn(db, { id, ...filing }, filedBy)
+}
+
+export interface HouseholdSetup {
+  name: string
+  timeZone: string
+  /** Everyone but Joint, who is always there. */
+  people: Array<string>
+}
+
+/** The Household's name, time zone and people, which any Member may change
+ * (docs/adr/0013). Checked again as it's written, so of two at once the
+ * second is told. */
+export async function saveHouseholdSeen(
+  db: Database,
+  setup: HouseholdSetup,
+  was: HouseholdSetup,
+): Promise<void> {
+  const name = setup.name.trim()
+  if (!name || name.length > 60)
+    throw new UserError('Name your Household (up to 60 characters)')
+  if (!isTimeZone(setup.timeZone))
+    throw new UserError('Choose a time zone from the list')
+  const key = (s: HouseholdSetup) =>
+    JSON.stringify([s.name, s.timeZone, cleanOwners(s.people)])
+  const ours = eq(households.id, db.householdId)
+  const now = await db.select().from(households).where(ours).get()
+  const next = key({ ...setup, name })
+  const seen = now && key({ ...now, people: parseOwners(now.owners) })
+  if (seen === next) return
+  const saved =
+    now && seen === key(was)
+      ? await db
+          .update(households)
+          .set({
+            name,
+            timeZone: setup.timeZone,
+            owners: JSON.stringify(cleanOwners(setup.people)),
+          })
+          .where(
+            and(
+              ours,
+              eq(households.name, now.name),
+              eq(households.timeZone, now.timeZone),
+              eq(households.owners, now.owners),
+            ),
+          )
+          .returning({ id: households.id })
+      : []
+  if (!saved.length)
+    throw new ChangedError(
+      'Someone else just changed the Household. Yours wasn’t saved.',
+      null,
+    )
 }

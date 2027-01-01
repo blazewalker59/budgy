@@ -43,6 +43,11 @@ other unseen. Until now the last save won, silently.
 - **"Always" keeps the Move it began with** where the Store also has a rule
   for one import Category. Clearing it sent the purchase back.
 
+- **The Household's own page** is read fresh, without an ETag: who's in it
+  isn't the Ledger's, so the change number says nothing of it. Any Member may
+  change its name, time zone and people, as on the web (0013), and is told if
+  someone else just did. A phone can't change who is in the Household.
+
 ## Undoing it
 
 Everything is additive: two tables and the triggers, no column changed. The

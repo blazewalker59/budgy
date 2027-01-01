@@ -5,7 +5,7 @@
  * one, and the phone's API takes neither of theirs.
  */
 
-import { and, asc, eq, isNull, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, ne } from 'drizzle-orm'
 import type { Database } from '@/lib/db'
 import { deviceTokens, user } from '@/lib/db/schema'
 import { authorizationBearer, digestHex, prefixedToken } from '@/lib/secret'
@@ -98,6 +98,30 @@ export async function findDevice(
       .where(eq(deviceTokens.id, row.id))
   const { id, memberId, memberName, memberEmail } = row
   return { id, memberId, memberName, memberEmail }
+}
+
+export interface PhoneRow {
+  id: string
+  name: string
+  lastUsedAt: string
+}
+
+/** A person's own phones, the last used first. */
+export function listDevices(
+  db: Database,
+  memberId: string,
+): Promise<Array<PhoneRow>> {
+  return db
+    .select({
+      id: deviceTokens.id,
+      name: deviceTokens.name,
+      lastUsedAt: deviceTokens.lastUsedAt,
+    })
+    .from(deviceTokens)
+    .where(
+      and(eq(deviceTokens.memberId, memberId), isNull(deviceTokens.revokedAt)),
+    )
+    .orderBy(desc(deviceTokens.lastUsedAt))
 }
 
 /** Sign one of a person's phones out, at once. */

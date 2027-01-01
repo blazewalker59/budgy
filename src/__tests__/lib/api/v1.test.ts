@@ -9,6 +9,7 @@ import { testDatabase } from '../../helpers/d1'
 import type { DatabaseSync } from 'node:sqlite'
 import type { CloudflareEnv, Database } from '@/lib/db'
 import type { AccountsView } from '@/lib/api/accountsView'
+import type { HouseholdView } from '@/lib/api/householdView'
 import type { PlanView } from '@/lib/api/planView'
 import type {
   OverviewView,
@@ -978,6 +979,75 @@ describe('changes', () => {
     expect((await file(review, offset)).status).toBe(200)
     expect(await view()).toEqual(before.a)
     expect(await read<OverviewView>(sam, 'overview')).toEqual(spent)
+  })
+
+  it('household: who’s in it, and its setup, only as it was seen', async () => {
+    const theirs = await read<HouseholdView>(bob, 'household')
+    const was = (await read<HouseholdView>(sam, 'household')).basics
+    expect(was).toEqual({
+      name: 'A',
+      timeZone: 'America/New_York',
+      people: was.people,
+    })
+    const view = await read<HouseholdView>(riley, 'household')
+    expect(view.owner).toBe(false)
+    expect(view.members.map((m) => [m.id, m.owner, m.you]).sort()).toEqual([
+      ['riley', false, true],
+      ['sam', true, false],
+    ])
+    expect(view.phones.map((p) => [p.id, p.here])).toEqual([['d-riley', true]])
+
+    const setup = { name: 'Ours', timeZone: 'Asia/Tokyo', people: ['Kai'] }
+    const res = await post(riley, 'household/save', { setup, was })
+    expect(res.status).toBe(200)
+    // The day is the new zone's at once, and so are the people.
+    const changed = (await res.json()) as Changed & { accounts: AccountsView }
+    expect(changed.overviews[0].today).toBe('2026-12-19')
+    expect(changed.accounts.owners).toEqual(['Joint', 'Kai'])
+    expect((await read<HouseholdView>(sam, 'household')).basics).toEqual(setup)
+
+    // A retry agrees; an edit of what was there before is told.
+    expect((await post(riley, 'household/save', { setup, was })).status).toBe(
+      200,
+    )
+    const late = await post(sam, 'household/save', {
+      setup: { ...was, name: 'Mine' },
+      was,
+    })
+    expect(late.status).toBe(409)
+    expect((await read<HouseholdView>(sam, 'household')).basics).toEqual(setup)
+    for (const bad of [
+      { ...setup, timeZone: 'Mars/Base' },
+      { ...setup, name: ' ' },
+      { ...setup, people: ['x'.repeat(41)] },
+    ])
+      expect(
+        (await post(sam, 'household/save', { setup: bad, was: setup })).status,
+      ).toBe(400)
+    expect(await read(bob, 'household')).toEqual(theirs)
+
+    const { zones } = await read<{ zones: Array<{ id: string }> }>(
+      sam,
+      'household/zones',
+    )
+    expect(zones.map((z) => z.id)).toContain('Asia/Tokyo')
+  })
+
+  it('household: two at once, and the second is told', async () => {
+    const { basics: was } = await read<HouseholdView>(sam, 'household')
+    const save = (token: string, name: string) =>
+      post(token, 'household/save', { setup: { ...was, name }, was })
+    const both = await Promise.all([save(sam, 'One'), save(riley, 'Two')])
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409])
+  })
+
+  it('phones: signs out one of your own, never another’s', async () => {
+    await createDevice(db, { id: 'old', memberId: 'sam', name: 'Old iPhone' })
+    await post(sam, 'phones/sign-out', { id: 'd-riley' })
+    expect((await get(riley, 'me')).status).toBe(200)
+    const res = await post(sam, 'phones/sign-out', { id: 'old' })
+    const { phones } = (await res.json()) as HouseholdView
+    expect(phones.map((p) => p.id)).toEqual(['d-sam'])
   })
 
   it('stop suggesting a rule once it’s dismissed', async () => {

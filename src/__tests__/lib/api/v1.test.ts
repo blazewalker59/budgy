@@ -8,6 +8,7 @@ import { and, eq } from 'drizzle-orm'
 import { testDatabase } from '../../helpers/d1'
 import type { DatabaseSync } from 'node:sqlite'
 import type { CloudflareEnv, Database } from '@/lib/db'
+import type { PlanView } from '@/lib/api/planView'
 import type {
   OverviewView,
   PurchasesView,
@@ -160,7 +161,7 @@ interface Changed {
   tag: string
 }
 interface Failure {
-  error: { code: string; message: string; now?: string | null }
+  error: { code: string; message: string; now?: string | number | null }
 }
 
 describe('who gets in', () => {
@@ -632,6 +633,110 @@ describe('changes', () => {
       restore: { ids: ['t1', 't2'], category: 'Kids' },
     })
     expect((await purchase(sam, 't1')).move).toBe('Kids')
+  })
+
+  it('plan: Targets, Categories, bills and pay, each only as it was seen', async () => {
+    const plan = (who = sam) => read<PlanView>(who, 'plan')
+    const before = { a: await plan(), b: await plan(bob) }
+    const category = async (name: string, who = sam) =>
+      (await plan(who)).categories.find((c) => c.name === name)
+
+    // A Target: both set one at once, and the second is told.
+    const target = (amount: number | null, was: number | null, who = sam) =>
+      post(who, 'targets/save', {
+        category: 'Kids',
+        startsMonth: before.a.month,
+        amount,
+        was,
+      })
+    const set = (await (await target(9000, null)).json()) as Changed & {
+      plan: PlanView
+    }
+    expect(set.plan).toEqual(await plan(riley))
+    expect(set.plan.targets).toBe(before.a.targets + 9000)
+    const lost = await target(5000, null, riley)
+    expect(lost.status).toBe(409)
+    expect(((await lost.json()) as Failure).error.now).toBe(9000)
+    expect((await category('Kids'))!.target).toBe(9000)
+    expect((await target(null, 9000)).status).toBe(200)
+
+    // A Category: made, changed, renamed, hidden, deleted.
+    const kind = (tag: string, was: unknown, who = sam) =>
+      post(who, 'categories/save', {
+        name: 'Hobbies',
+        tag,
+        group: 'everyday',
+        was,
+      })
+    expect((await kind('nice', null)).status).toBe(200)
+    expect(
+      (await kind('need', { tag: 'nice', group: 'everyday' })).status,
+    ).toBe(200)
+    expect(
+      (await kind('fluff', { tag: 'nice', group: 'everyday' }, riley)).status,
+    ).toBe(409)
+    await post(sam, 'categories/rename', { from: 'Hobbies', to: 'Crafts' })
+    await post(sam, 'categories/hide', { name: 'Crafts', hidden: true })
+    expect(await category('Hobbies')).toBeUndefined()
+    expect(await category('Crafts')).toMatchObject({
+      tag: 'need',
+      hidden: true,
+      unused: true,
+    })
+    expect(
+      (await post(bob, 'categories/delete', { name: 'Crafts' })).status,
+    ).toBe(400)
+    await post(sam, 'categories/delete', { name: 'Crafts' })
+    expect(await category('Crafts')).toBeUndefined()
+
+    // A bill and a paycheck: added, changed by two at once, removed.
+    const bill = {
+      id: 'pe_abc123',
+      name: 'Insurance',
+      category: 'Kids',
+      store: null,
+      amount: 60000,
+      cadence: 'semiannual',
+      anchor: '2027-03-01',
+      active: true,
+    }
+    const pay = {
+      id: 'ps_abc123',
+      name: 'Sam',
+      amount: 200000,
+      cadence: 'biweekly',
+      anchor: '2026-12-04',
+      secondDay: null,
+    }
+    await post(sam, 'bills/save', { ...bill, was: null })
+    await post(sam, 'pay/save', { pay, was: null })
+    const made = await plan()
+    expect(made.setAside).toBe(10000)
+    expect(made.bills[0]!.plan).toEqual(bill)
+    expect(made.pay.schedules[0]!.schedule).toEqual(pay)
+    await post(sam, 'bills/save', { ...bill, amount: 66000, was: bill })
+    await post(sam, 'pay/save', { pay: { ...pay, amount: 1 }, was: pay })
+    for (const [path, sent] of [
+      ['bills/save', { ...bill, active: false, was: bill }],
+      ['bills/delete', { was: bill }],
+      ['pay/save', { pay: { ...pay, amount: 2 }, was: pay }],
+      ['pay/delete', { was: pay }],
+    ] as const)
+      expect((await post(riley, path, sent)).status, path).toBe(409)
+    const kept = await plan()
+    expect(kept.bills[0]!.plan).toEqual({ ...bill, amount: 66000 })
+    expect(kept.pay.schedules[0]!.schedule).toEqual({ ...pay, amount: 1 })
+
+    // None of it is the other Household's, nor theirs to touch.
+    expect(await plan(bob)).toEqual(before.b)
+    await post(bob, 'bills/delete', { was: { ...bill, amount: 66000 } })
+    await post(bob, 'pay/delete', { was: { ...pay, amount: 1 } })
+    expect(await plan()).toEqual(kept)
+
+    await post(sam, 'bills/delete', { was: { ...bill, amount: 66000 } })
+    await post(sam, 'pay/delete', { was: { ...pay, amount: 1 } })
+    const done = await plan()
+    expect([done.bills, done.pay]).toEqual([before.a.bills, before.a.pay])
   })
 
   it('stop suggesting a rule once it’s dismissed', async () => {

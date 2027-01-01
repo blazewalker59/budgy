@@ -532,6 +532,10 @@ describe('reads', () => {
       totals: { total: 4283, selected: 3049 },
       stores: [{ store: 'Books a', amount: 3049, purchases: 2 }],
     })
+    // Each Account's whole, and what of it the Lens finds.
+    expect(got.sources.reduce((n, x) => n + x.part, 0)).toBe(3049)
+    expect(got.sources.reduce((n, x) => n + x.amount, 0)).toBe(4283)
+    expect(got.sources.every((x) => x.part > 0 === x.selected)).toBe(true)
     expect(got.trend.map((m) => [m.month, m.total, m.selected])).toEqual([
       ['2026-11', 1000, 0],
       ['2026-12', 4283, 3049],

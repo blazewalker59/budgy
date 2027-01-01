@@ -211,8 +211,12 @@ no Store, within 10% of the amount; within three weeks of the date).
 
 **Coming up**:
 Due dates not yet paid, from a few days ago through the next weeks.
-Overview groups them as late, this week, next week, later this month, and
-after this month (weeks run Sunday to Saturday).
+Overview groups them by the month they fall in.
+
+**Overdue**:
+A due date gone by with no payment, when nothing explains it: not a charge
+still posting, an Account that's behind, or a purchase that looks like it
+under another Store or Category (the bill then "looks paid").
 
 **Set-aside**:
 A set-aside Planned Expense spread over the months between due dates: what

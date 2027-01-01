@@ -18,6 +18,7 @@ pub mod looks;
 pub mod model;
 pub mod plan;
 pub mod rules;
+mod screens;
 pub mod search;
 #[cfg(target_os = "ios")]
 mod share;
@@ -40,7 +41,8 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     };
     #[cfg(not(feature = "tour"))]
     let toured = false;
-    let changed = s.poll(tx) || toured;
+    let shown = screens::play(s, tx);
+    let changed = s.poll(tx) || toured || shown;
     ui::stage::poll(tx);
     changed
 }

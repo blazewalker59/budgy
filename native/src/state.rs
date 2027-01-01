@@ -54,6 +54,12 @@ pub enum Page {
     House,
     /// The bank connections.
     Banks,
+    /// What net worth is made of, or one kind of Account.
+    Worth,
+    /// Purchases that may be here twice.
+    Twins,
+    /// What the bank's own Categories mean.
+    Names,
 }
 
 /// The purchase just given a Category: what Undo returns, and whether the totals have answered yet.
@@ -175,6 +181,8 @@ pub struct State {
     pub all_held: bool,
     /// Plan shows its bills, not the Budget.
     pub on_bills: bool,
+    /// The kind of Account open on net worth's page.
+    pub kind: Option<String>,
     /// Bills go by date, not by how often.
     pub by_date: bool,
     /// Which of the Plan's spans a typical month averages.
@@ -272,6 +280,7 @@ impl State {
             held: None,
             all_held: false,
             on_bills: false,
+            kind: None,
             by_date: false,
             span: 0,
             looking: String::new(),
@@ -310,21 +319,21 @@ impl State {
     }
 
     pub fn demo() -> State {
-        let all: Vec<Overview> = serde_json::from_str(include_str!("demo/overview.json")).expect("the demo's months");
+        let all: Vec<Overview> = serde_json::from_str(&crate::screens::data(include_str!("demo/overview.json"))).expect("the demo's months");
         let months: Vec<String> = all.iter().map(|o| o.month.clone()).collect();
         let at = months.len() - 1;
-        let purchases: Purchases = serde_json::from_str(include_str!("demo/purchases.json")).expect("the demo's purchases");
+        let purchases: Purchases = serde_json::from_str(&crate::screens::data(include_str!("demo/purchases.json"))).expect("the demo's purchases");
         let mut s = State {
             at,
             months,
             today: purchases.today.clone(),
             views: all.into_iter().map(|o| (o.month.clone(), o)).collect(),
-            choices: serde_json::from_str::<Sort>(include_str!("demo/sort.json")).expect("the demo's Categories").categories,
+            choices: serde_json::from_str::<Sort>(&crate::screens::data(include_str!("demo/sort.json"))).expect("the demo's Categories").categories,
             purchases,
             loaded: true,
-            rules: serde_json::from_str(include_str!("demo/rules.json")).expect("the demo's rules"),
-            plan: serde_json::from_str(include_str!("demo/plan.json")).expect("the demo's Plan"),
-            accounts: serde_json::from_str(include_str!("demo/accounts.json")).expect("the demo's Accounts"),
+            rules: serde_json::from_str(&crate::screens::data(include_str!("demo/rules.json"))).expect("the demo's rules"),
+            plan: serde_json::from_str(&crate::screens::data(include_str!("demo/plan.json"))).expect("the demo's Plan"),
+            accounts: serde_json::from_str(&crate::screens::data(include_str!("demo/accounts.json"))).expect("the demo's Accounts"),
             house: Some(crate::demo::first_house()),
             banks: Some(crate::demo::first_banks()),
             lenses: Some(vec![]),

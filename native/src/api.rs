@@ -140,6 +140,7 @@ impl Client {
         }
         match look {
             Look::Stores(name) => new(self.read(&format!("category?name={}", encode(name)), None)?).map(|(x, tag)| (Seen::Stores(x), tag)),
+            Look::Names => new(self.read("bank-categories", None)?).map(|(x, tag)| (Seen::Names(x), tag)),
             Look::Theirs(who) => new(self.read(&format!("plan?person={}", encode(who)), None)?).map(|(x, tag)| (Seen::Theirs(x), tag)),
         }
     }
@@ -207,6 +208,7 @@ impl Client {
             Edit::Pay { to: Some(to), was } => ("pay/save", json!({ "pay": to, "was": was })),
             Edit::Pay { to: None, was } => ("pay/delete", json!({ "was": was })),
             Edit::Lens { id, to, was } => ("lenses/save", json!({ "id": id, "lens": to, "was": was })),
+            Edit::Name { name, to, was } => ("bank-categories/file", json!({ "name": name, "category": to, "was": was })),
             Edit::House { to, was } => ("household/save", json!({ "setup": to, "was": was })),
             Edit::Held(h) => match h {
                 Held::Account { name, to: Some(to), was, balance } => {
@@ -224,6 +226,8 @@ impl Client {
                 }
                 Held::Label { to: None, was, .. } => ("labels/delete", json!({ "name": was.as_ref().map(|l| &l.name) })),
                 Held::Start { to, was } => ("worth/start", json!({ "date": to, "was": was })),
+                Held::Twins { goes, stays, both, .. } => (if *both { "duplicates/keep" } else { "duplicates/merge" }, json!({ "goes": goes, "stays": stays })),
+                Held::Starting { account, n } => ("accounts/remove-starting", json!({ "name": account, "was": n })),
                 Held::Money { id, to, was, .. } => ("money-in/save", json!({ "id": id, "filing": to, "was": was })),
             },
         };

@@ -35,8 +35,10 @@ pub fn heading(name: &str, end: Option<El>, f: Frame) -> El {
         .gap(12.0)
         .items_end()
         .justify_between()
+        // What doesn't fit beside the name goes under it.
+        .flex_wrap()
         .border_sides([0.0, 0.0, rule::HEAD, 0.0], f.t.ink)
-        .child(name.w(0.0).grow(1.0).min_w(0.0))
+        .child(name.grow(1.0).shrink())
         // Taller to a finger than it looks.
         .children(end.map(|e| row().h(TOUCH).my(-8.0).center_y().child(e)))
 }
@@ -122,7 +124,10 @@ pub fn against(x: &Against, f: Frame) -> El {
     let over = x.target.filter(|to| x.now > *to && x.all.is_none()).map(|to| x.now - to);
     let now = dollars(x.now, false);
     let now_ink = if over.is_some() { t.over } else { t.muted };
-    let name = row().w(0.0).grow(1.0).min_w(0.0).gap(8.0).center_y().child(mark(if x.on { (&icons::CHECK, t.accent) } else { x.mark }, 20.0)).child(text(x.name.to_string()).font(BODY_BOLD).color(if x.on { t.accent } else { t.ink }).wrap().shrink().min_w(0.0)).children(x.beside.clone().map(|b| text(b).font(FINE_BOLD).color(t.planned)));
+    let name = row().gap(8.0).center_y().child(mark(if x.on { (&icons::CHECK, t.accent) } else { x.mark }, 20.0)).child(
+        // What's beside it goes under it, where there's no room.
+        row().w(0.0).grow(1.0).min_w(0.0).gap(8.0).items_baseline().flex_wrap().child(text(x.name.to_string()).font(BODY_BOLD).color(if x.on { t.accent } else { t.ink }).wrap().shrink().min_w(0.0)).children(x.beside.clone().map(|b| text(b).font(FINE_BOLD).color(t.planned))),
+    );
     let target = |font: rune::TextStyle| match x.target {
         Some(to) => figure(format!("{}-target", x.figures), dollars(to, false), font, t.ink, f),
         None => text(x.none).font(SMALL).color(t.muted),
@@ -142,14 +147,14 @@ pub fn against(x: &Against, f: Frame) -> El {
             .justify_between()
             .child(row().gap(5.0).child(text(x.word).font(SMALL).color(now_ink)).child(figure(format!("{}-now", x.figures), now, SMALL, now_ink, f)))
             .child(row().gap(5.0).children(x.target.map(|_| text("of").font(SMALL).color(t.muted))).child(target(SMALL_BOLD)));
-        c.child(name).child(figures)
+        c.child(name.w_full()).child(figures)
     } else {
         c.child(
             row()
                 .w_full()
                 .gap(space::COLUMN)
                 .center_y()
-                .child(name)
+                .child(name.w(0.0).grow(1.0).min_w(0.0))
                 .children(x.trend.filter(|_| f.width > 385.0).map(|(all, n)| spark(all, n, x.target, &t)))
                 .child(row().min_w(space::NOW).justify_end().child(figure(format!("{}-now", x.figures), now, BODY, now_ink, f)))
                 .child(row().min_w(space::TARGET).justify_end().child(target(BODY_BOLD))),
@@ -404,8 +409,13 @@ pub fn thing(thing: Thing, title: impl Into<String>) -> Row {
 }
 
 /// About how wide words are, in a size of type.
-fn wide(words: &str, size: f32) -> f32 {
+pub(super) fn wide(words: &str, size: f32) -> f32 {
     words.chars().map(|c| if "iljtfr.,:' I".contains(c) { 0.33 } else if c.is_uppercase() || "mw&@".contains(c) { 0.74 } else { 0.56 }).sum::<f32>() * size
+}
+
+/// A column for these days, and the space after it.
+pub fn dates_w<'a>(all: impl Iterator<Item = &'a str>) -> f32 {
+    all.map(|d| wide(d, SMALL_BOLD.size) * 1.08 + 11.0).fold(0.0, f32::max).ceil()
 }
 
 impl Row {
@@ -414,10 +424,11 @@ impl Row {
         self.due_in(day, ink, space::DATE)
     }
 
-    /// The same, in a column of its own width.
+    /// The same, in a column as wide as its list's longest (`dates_w`). A day wider than that still pushes the name
+    /// along, never under it.
     pub fn due_in(mut self, day: &str, ink: Color, w: f32) -> Row {
         self.lead_w = w;
-        self.lead = Some(row().w(w - 10.0).child(text(day.to_string()).font(SMALL_BOLD).color(ink)));
+        self.lead = Some(row().min_w(w - 10.0).child(text(day.to_string()).font(SMALL_BOLD).color(ink)));
         self
     }
 
@@ -461,7 +472,11 @@ impl Row {
     pub fn build(self, key: Option<String>, said: String, f: Frame) -> El {
         let t = f.t;
         let room = f.width - 2.0 * space::EDGE - self.lead_w - self.end_w - 10.0 - self.chip.as_ref().map_or(0.0, |c| c.1 as f32 * 8.0 + 26.0);
-        let one = !f.tight() && self.under.as_ref().is_none_or(|(u, _)| wide(&self.title, 17.0) + wide(u, 14.0) + 12.0 < room);
+        // A long word has to fit beside what's at the end, and a long end leaves the name half the row; or it goes under.
+        let word = self.title.split_whitespace().map(|w| wide(w, BODY_BOLD.size) * 1.08).fold(0.0, f32::max);
+        let all = f.width - 2.0 * space::EDGE - self.lead_w;
+        let stacks = (f.narrow() && self.thing != Thing::Bill) || (self.end_w > 0.0 && (word > all - self.end_w * 1.08 - 10.0 || self.end_w > all * 0.55));
+        let one = !f.tight() && !stacks && self.under.as_ref().is_none_or(|(u, _)| wide(&self.title, 17.0) + wide(u, 14.0) + 12.0 < room);
         let name = text(self.title).font(BODY_BOLD).color(if self.quiet { t.muted } else { t.ink }).wrap().shrink().min_w(0.0);
         let under = self.under.map(|(words, ink)| text(words).font(SMALL).color(ink));
         let chip = self.chip.map(|c| c.0);
@@ -481,7 +496,7 @@ impl Row {
         r = r.label(said).w_full().gap(10.0).center_y().min_h(TOUCH).py(5.0);
         r = if self.still { r.role("group") } else { r.role("button").focusable(true).press_scale(motion::PRESS_ROW) };
         // Large text: what's at the end goes under the name, so neither is cut short.
-        if f.narrow() && self.thing != Thing::Bill {
+        if stacks {
             return r.children(self.lead).child(names.children(self.end).w(0.0).grow(1.0).min_w(0.0));
         }
         r.children(self.lead).child(names.w(0.0).grow(1.0).min_w(0.0)).children(self.end)

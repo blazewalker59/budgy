@@ -59,6 +59,18 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
                 .child(danger("delete-label", "Delete", f).on_press(|s: &mut State, tx: &mut Tx| s.delete_label(tx)));
             ("Label", c)
         }
+        Form::Name { it, every } => ("Where it goes", super::worth::name_sheet(s, it, *every, f)),
+        Form::Starting { account, n } => (
+            "Remove",
+            col()
+                .key("sure-starting")
+                .w_full()
+                .gap(12.0)
+                .child(head(format!("Remove {n} purchase{} from {account}?", if *n == 1 { "" } else { "s" }), f))
+                .child(text("They came with the first import. Their Categories and notes go too, and this can't be undone.").font(BODY).color(t.muted).wrap())
+                .child(main_action("sure-remove", "Remove", true, true, f).on_press(|s: &mut State, tx: &mut Tx| s.delete_account(tx)))
+                .child(row().w_full().justify_center().child(action("keep-starting", "Keep them", f).on_press(|s: &mut State| s.form = None))),
+        ),
         Form::Sure { account } => (
             "Delete",
             col()

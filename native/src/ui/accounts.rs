@@ -66,7 +66,7 @@ fn held(a: &Accounts, s: &State, f: Frame) -> El {
             .child(text("Add an Account and your net worth starts here.").font(BODY).color(t.muted).wrap())
             .children(connect(s, f));
     }
-    let mut c = col().key("held-accounts").child(worth(a, s, f)).children(super::banks::note(s, f));
+    let mut c = col().key("held-accounts").child(worth(a, s, f)).children(super::banks::note(s, f)).children(super::worth::twins_note(a, f));
     for g in &a.groups {
         let total = match g.equity {
             Some(x) => format!("{} yours", dollars(x, false)),
@@ -128,7 +128,14 @@ fn worth(a: &Accounts, s: &State, f: Frame) -> El {
         c = c.child(line("worth-chart", "Since then, day by day".into(), line_of, ink, on, 92.0, f));
     }
     let sides = [(0, "Net worth", t.accent), (1, "Have", t.accent), (2, "Owe", t.over)];
-    c.child(choose("side", &sides, s.side, |s, x, _| (s.side, s.held) = (x, None), f))
+    let sides = row().w(0.0).grow(1.0).min_w(0.0).child(choose("side", &sides, s.side, |s, x, _| (s.side, s.held) = (x, None), f));
+    let made = (!a.time.groups.is_empty()).then(|| {
+        super::parts::round("made-of-it", "What makes it up", &icons::CHARTS, 21.0, t.accent).mr(-10.0).on_press(|s: &mut State, tx: &mut Tx| {
+            (s.held, s.kind) = (None, None);
+            s.open_page(Page::Worth, "", tx)
+        })
+    });
+    c.child(row().w_full().gap(6.0).center_y().justify_between().child(sides).children(made))
 }
 
 fn account(x: &Account, a: &Accounts, s: &State, f: Frame) -> El {
@@ -140,7 +147,8 @@ fn account(x: &Account, a: &Accounts, s: &State, f: Frame) -> El {
     } else if let Some(e) = &x.equity {
         (Some(format!("{} owed, {} yours", dollars(e.owed, false), dollars(e.left, false))), t.muted)
     } else {
-        (x.is.institution.clone(), t.muted)
+        let used = x.last_purchase.as_ref().map(|d| format!("used {}", crate::model::away(d, &a.today)));
+        (Some([x.is.institution.clone(), used].into_iter().flatten().collect::<Vec<_>>().join(" · ")).filter(|u| !u.is_empty()), t.muted)
     };
     let said = format!("{}, {money}{}", x.name, under.as_ref().map_or(String::new(), |u| format!(". {u}")));
     let mut r = thing(Thing::Account, x.shown()).chip(x.is.label.as_ref().map(|l| (chip(s, l, f), l.chars().count()))).quiet(x.is.closed);
@@ -237,6 +245,10 @@ pub fn one(s: &State, f: Frame) -> El {
         let name = name.clone();
         let n = x.purchases;
         more.push(act("see-purchases", format!("See its {n} purchase{}", if n == 1 { "" } else { "s" }), f).on_press(move |s: &mut State, tx: &mut Tx| s.show_account(&name, tx)));
+    }
+    if x.starting > 0 {
+        let (account, n) = (name.clone(), x.starting);
+        more.push(danger("remove-starting", format!("Remove {n} from the first import"), f).on_press(move |s: &mut State| s.form = Some(Form::Starting { account: account.clone(), n })));
     }
     let close = name.clone();
     more.push(here("close-account", if x.is.closed { "Reopen" } else { "Close" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.close_account(&close, tx)));

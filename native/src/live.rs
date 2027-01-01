@@ -416,7 +416,7 @@ impl State {
         let whole = copy.purchases.is_some() && !v.overviews.is_empty();
         self.live = Live { auth: Auth::In, client: Some(client), session, at: v.at, me: v.me, saves: copy.saves.into(), ..Live::default() };
         // Nor one with a part missing: an older build, or an older server, may have left it out.
-        let whole = whole && v.rules.is_some() && v.plan.as_ref().is_some_and(|p| p.by_cadence.is_some()) && v.accounts.is_some() && v.lenses.is_some();
+        let whole = whole && v.rules.is_some() && v.plan.as_ref().is_some_and(|p| p.by_cadence.is_some()) && v.accounts.as_ref().is_some_and(|a| a.duplicates.is_some()) && v.lenses.is_some();
         self.live.tag = if whole { v.tag } else { String::new() };
         (self.months, self.views, self.choices, self.rules, self.plan, self.accounts) = (v.months, v.overviews, v.choices, v.rules, v.plan, v.accounts);
         (self.house, self.lenses, self.banks) = (v.house, v.lenses, v.banks);
@@ -645,7 +645,11 @@ impl State {
                         tx.animated();
                     }
                     Err(e @ (Error::Trouble(_) | Error::Refused(_))) => {
-                        let part = if matches!(look, crate::looks::Look::Stores(_)) { Part::Categories } else { Part::Plan };
+                        let part = match look {
+                            crate::looks::Look::Stores(_) => Part::Categories,
+                            crate::looks::Look::Names => Part::Rules,
+                            crate::looks::Look::Theirs(_) => Part::Plan,
+                        };
                         self.looks.trouble = Some((look, part.code(&e), tx.clock() + AGAIN));
                     }
                     Err(e) => self.failed(e, tx),

@@ -3,7 +3,7 @@
 use rune::{Color, El, Tx, col, el, row, text};
 
 use super::chart::{Bar, bars, split};
-use super::parts::{Against, above, act, action, against, choose, column, columns, danger, fact, feed, now, page, part, round, rows, subtab, subtabs, thing, tool, total, words};
+use super::parts::{Against, above, act, action, against, choose, column, columns, danger, dates_w, fact, feed, now, page, part, round, rows, subtab, subtabs, thing, tool, total, words};
 use super::theme::{space, *};
 use super::{Frame, TOUCH, figure, glyphs, icons};
 use crate::model::{Bill, BillGroup, BillLine, Cadence, Plan, PlanCategory, Slice, Split, Status, StoreIn, Tag, Unpaid, away, day, dollars, month_name, month_title};
@@ -239,7 +239,10 @@ fn mix(all: &[Slice], f: Frame) -> Option<El> {
 fn table(names: &[&'static str], all: Vec<(String, Vec<(String, Color)>)>, every: bool, f: Frame) -> El {
     let t = f.t;
     let n = all.len();
-    let wide = if f.tight() { 62.0 } else { 78.0 };
+    let longest = all.iter().flat_map(|x| &x.1).map(|c| super::parts::wide(&c.0, SMALL_BOLD.size) * 1.08 + 12.0).fold(0.0, f32::max);
+    let wide = longest.max(if f.tight() { 62.0 } else { 78.0 });
+    // Each column as wide as its longest figure, while the months still fit beside them.
+    let columns = !f.narrow() && wide * names.len() as f32 + 76.0 <= f.width - 2.0 * space::EDGE;
     let mut head = row().w_full().a11y_hidden().child(el().w(0.0).grow(1.0));
     for name in names {
         head = head.child(row().w(wide).justify_end().child(text(*name).font(FINE).color(t.muted)));
@@ -247,7 +250,7 @@ fn table(names: &[&'static str], all: Vec<(String, Vec<(String, Color)>)>, every
     let lines = all.into_iter().take(if every || n <= 7 { n } else { 6 }).map(|(month, cells)| {
         let said = cells.iter().zip(names).filter(|(c, _)| !c.0.is_empty()).map(|(c, n)| format!("{n} {}", c.0)).collect::<Vec<_>>().join(", ");
         let mut r = row().role("group").label(format!("{month}. {said}")).w_full().min_h(32.0).center_y();
-        if f.narrow() {
+        if !columns {
             // No room for columns: each figure says what it is.
             let mut under = row().w_full().gap(12.0).flex_wrap();
             for ((x, ink), name) in cells.into_iter().zip(names).filter(|(c, _)| !c.0.is_empty()) {
@@ -262,7 +265,7 @@ fn table(names: &[&'static str], all: Vec<(String, Vec<(String, Color)>)>, every
         r
     });
     let more = (n > 7).then(|| super::tiles::more("all-months", every, f).on_press(|s: &mut State| s.looks.months = !s.looks.months));
-    col().key("by-month").w_full().children((!f.narrow()).then_some(head)).child(rows(lines, f)).children(more)
+    col().key("by-month").w_full().children(columns.then_some(head)).child(rows(lines, f)).children(more)
 }
 
 /// The Stores behind a Category, each to put elsewhere for good, or to give a Tag of its own.
@@ -331,6 +334,11 @@ fn picked_line(month: String, amount: String, ink: Color, f: Frame) -> El {
 
 /// A page's figure, what it is, and what changes it, on one line.
 pub fn headed(key: &'static str, value: String, what: &str, ink: Color, change: Option<El>, f: Frame) -> El {
+    // A long figure in large text has its line to itself.
+    let long = change.is_some() && super::parts::wide(&value, super::parts::hero(&value, f).size) * 1.08 + 125.0 > f.width - 2.0 * space::EDGE;
+    if long {
+        return col().w_full().child(total(key, value, ink, f)).child(row().w_full().gap(10.0).center_y().justify_between().child(text(what.to_string()).font(SMALL).color(f.t.muted).wrap().shrink().min_w(0.0)).children(change));
+    }
     let said = row().gap(8.0).flex_wrap().items_baseline().w(0.0).grow(1.0).min_w(0.0).child(total(key, value, ink, f)).child(text(what.to_string()).font(SMALL).color(f.t.muted).wrap().shrink().min_w(0.0));
     row().w_full().gap(10.0).center_y().child(said).children(change)
 }
@@ -493,7 +501,7 @@ fn ahead(p: &Plan, s: &State, f: Frame) -> Option<El> {
     let shown = months.iter().map(|m| Bar { month: m.month.clone(), parts: vec![(m.monthly, t.muted), (m.rest, t.planned)] }).collect();
     let said = months.iter().map(|m| format!("{} {}", month_name(&format!("{}-01", m.month)), dollars(m.monthly + m.rest, false))).collect::<Vec<_>>().join(", ");
     // The chart's two colours are named by what the month has of each.
-    let part = |name: String, amount: i64, ink: Color| row().gap(5.0).center_y().child(el().size(8.0, 8.0).radius(4.0).fill(ink)).child(text(name).font(SMALL).color(t.muted)).child(text(dollars(amount, false)).font(SMALL_BOLD).color(t.ink));
+    let part = |name: String, amount: i64, ink: Color| row().max_w_full().gap(5.0).center_y().child(el().size(8.0, 8.0).radius(4.0).fill(ink)).child(text(name).font(SMALL).color(t.muted).truncate().shrink().min_w(0.0)).child(text(dollars(amount, false)).font(SMALL_BOLD).color(t.ink));
     let mut has = row().w_full().min_h(40.0).gap(12.0).flex_wrap();
     if m.monthly > 0 {
         has = has.child(part("Monthly".into(), m.monthly, t.muted));
@@ -508,9 +516,19 @@ fn ahead(p: &Plan, s: &State, f: Frame) -> Option<El> {
 }
 
 /// How a bill's row reads beside its name: overdue only when nothing explains why it isn't paid.
-fn state(b: &BillLine, t: &Theme) -> Option<(String, Color)> {
+fn state(b: &BillLine, today: &str, t: &Theme) -> Option<(String, Color)> {
     match (&b.unpaid, b.status) {
         (_, Status::Paused) => Some(("paused".into(), t.muted)),
+        // Too long ago for a payment to match by itself.
+        (u, _) if b.next.is_none() && b.over(today).is_some() => Some((
+            match (b.over(today), u) {
+                (Some(true), _) => "paid",
+                (_, Some(Unpaid::Maybe { .. })) => "looks paid",
+                _ => "no payment found",
+            }
+            .into(),
+            t.muted,
+        )),
         (Some(Unpaid::Late), _) => Some(("overdue".into(), t.over)),
         (Some(Unpaid::Maybe { .. }), _) => Some(("looks paid".into(), t.muted)),
         (Some(_), _) => Some(("due".into(), t.muted)),
@@ -525,22 +543,19 @@ fn group(g: &BillGroup, p: &Plan, f: Frame) -> El {
         Cadence::Monthly | Cadence::Once => dollars(g.total, false),
         _ => format!("{} · {} a month", dollars(g.total, false), dollars(g.monthly, false)),
     };
-    // As wide as its dates, so names line up.
-    let w = match g.cadence {
-        Cadence::Monthly => 56.0,
-        Cadence::Quarterly => 158.0,
-        Cadence::Semiannual => 108.0,
-        Cadence::Annual | Cadence::Once => space::DATE,
-    };
-    let lines = g.plans.iter().filter_map(|id| p.bills.iter().find(|b| b.plan.id == *id)).map(|b| {
-        let (id, state) = (b.plan.id.clone(), state(b, &t));
-        let said = format!("{}, {}, {}{}", b.plan.name, dollars(b.plan.amount, false), b.when, state.as_ref().map_or(String::new(), |s| format!(", {}", s.0)));
-        let r = thing(Thing::Bill, b.plan.name.clone()).quiet(!b.plan.active).amount(dollars(b.plan.amount, false), if b.plan.active { t.ink } else { t.muted }, f);
+    let all: Vec<(&BillLine, String)> = g.plans.iter().filter_map(|id| p.bills.iter().find(|b| b.plan.id == *id)).map(|b| (b, b.said(&p.today))).collect();
+    // As wide as its longest, so names line up.
+    let w = dates_w(all.iter().map(|x| x.1.as_str()));
+    let lines = all.into_iter().map(|(b, when)| {
+        let (id, state) = (b.plan.id.clone(), state(b, &p.today, &t));
+        let quiet = !b.plan.active || b.over(&p.today) == Some(true);
+        let said = format!("{}, {}, {}{}", b.plan.name, dollars(b.plan.amount, false), when, state.as_ref().map_or(String::new(), |s| format!(", {}", s.0)));
+        let r = thing(Thing::Bill, b.plan.name.clone()).quiet(quiet).amount(dollars(b.plan.amount, false), if quiet { t.muted } else { t.ink }, f);
         // Two or more dates have no room beside a name in large text.
         let r = match (f.tight() && w > 100.0, state) {
-            (true, state) => r.under(state.map_or(b.when.clone(), |s| format!("{} · {}", b.when, s.0)), t.planned),
-            (_, Some((words, ink))) => r.due_in(&b.when, t.planned, w).under(words, ink),
-            _ => r.due_in(&b.when, t.planned, w),
+            (true, state) => r.under(state.map_or(when.clone(), |s| format!("{when} · {}", s.0)), t.planned),
+            (_, Some((words, ink))) => r.due_in(&when, t.planned, w).under(words, ink),
+            _ => r.due_in(&when, t.planned, w),
         };
         r.build(Some(format!("bill-{id}")), said, f).on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Bill, &id, tx))
     });
@@ -555,7 +570,7 @@ fn by_date(p: &Plan, s: &State, f: Frame) -> Vec<El> {
         let lines = m.bills.iter().filter_map(|d| Some((d, p.bills.iter().find(|b| b.plan.id == d.plan)?))).map(|(d, b)| {
             let paid = d.paid.is_some();
             let state = if paid { Some(("paid".to_string(), t.muted)) } else if b.next.as_ref() == Some(&d.due) {
-                state(b, &t)
+                state(b, &p.today, &t)
             } else {
                 // Too long ago for a payment to match now.
                 (d.due.as_str() < p.today.as_str()).then(|| ("no payment found".into(), t.muted))
@@ -595,7 +610,12 @@ pub fn bill(s: &State, f: Frame) -> El {
             _ => (format!("Due {}, not posted yet", day(d)), t.ink),
         },
         (Some(d), _) => (format!("Due {}, {}", day(d), away(d, &p.today)), t.ink),
-        (None, _) => ("Nothing more due".into(), t.muted),
+        (None, _) => match (b.over(&p.today), &b.unpaid) {
+            (Some(true), _) => ("Paid".into(), t.muted),
+            (Some(false), Some(Unpaid::Maybe { charge })) => (format!("Was due {}. {} on {} looks like it, {}", b.said(&p.today), charge.store, day(&charge.date), dollars(charge.amount, charge.amount % 100 != 0)), t.ink),
+            (Some(false), _) => (format!("Was due {}. No payment found", b.said(&p.today)), t.ink),
+            _ => ("Nothing more due".into(), t.muted),
+        },
     };
     let counts = if b.in_target {
         format!("Part of the {} Target", plan.category)
@@ -684,4 +704,39 @@ pub fn pay(s: &State, f: Frame) -> El {
     }
     inside = inside.children(by_month);
     page("pay-page", "Take-home pay".into(), None, tool("new-pay", "Add pay", None, f).on_press(|s: &mut State| s.pay_form(None)), inside, f)
+}
+
+#[cfg(test)]
+mod one_off_tests {
+    use super::*;
+
+    fn one_off(anchor: &str, paid: bool) -> (State, String) {
+        let mut s = State::demo();
+        let p = s.plan.as_mut().unwrap();
+        p.today = "2026-12-31".into();
+        let b = p.bills.iter_mut().find(|b| b.plan.cadence == Cadence::Once).unwrap();
+        (b.plan.anchor, b.next, b.unpaid) = (anchor.into(), None, None);
+        b.paid = vec![crate::model::Due { due: anchor.into(), date: paid.then(|| anchor.into()), amount: paid.then_some(100), waiting: false }];
+        let id = b.plan.id.clone();
+        (s, id)
+    }
+
+    #[test]
+    fn a_one_off_gone_by_is_never_still_to_come() {
+        for (paid, words) in [(false, "no payment found"), (true, "paid")] {
+            let (s, id) = one_off("2026-11-27", paid);
+            let p = s.plan.as_ref().unwrap();
+            let b = p.bills.iter().find(|b| b.plan.id == id).unwrap();
+            assert_eq!(state(b, &p.today, &crate::ui::theme::theme(true)).unwrap().0, words);
+        }
+    }
+
+    #[test]
+    fn a_one_offs_year_is_there_only_when_its_needed() {
+        for (anchor, said) in [("2026-11-27", "Nov 27"), ("2027-11-27", "Nov 27"), ("2028-11-27", "Nov 27 ’28"), ("2025-11-27", "Nov 27 ’25")] {
+            let (s, id) = one_off(anchor, false);
+            let p = s.plan.as_ref().unwrap();
+            assert_eq!(p.bills.iter().find(|b| b.plan.id == id).unwrap().said(&p.today), said);
+        }
+    }
 }

@@ -40,6 +40,11 @@ impl State {
     }
 
     pub fn back(&mut self, tx: &mut Tx) {
+        // One kind of Account is over the rest of net worth.
+        if *self.nav.top() == Page::Worth && self.kind.take().is_some() {
+            self.held = None;
+            return tx.animated();
+        }
         NavigationStack::<Page>::pop(&mut self.nav, tx);
     }
 

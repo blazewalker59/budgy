@@ -147,7 +147,9 @@ fn tools(s: &State, f: Frame) -> El {
             left = left.child(words("open-rules", "Rules", None, None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.open_rules(tx)));
         }
         left = left.child(words("open-charts", "Charts", None, None, t.accent).on_press(|s: &mut State, tx: &mut Tx| s.open_charts(tx)));
-        let order = words("order", s.order.name(), Some(&icons::ORDER), None, t.accent).label("Sort").a11y_value(s.order.name()).expanded(s.ordering).on_press(order);
+        // Large text leaves no room for its name.
+        let button = if f.width < 340.0 { round("order", "Sort", &icons::ORDER, 20.0, t.accent).mr(-9.0) } else { words("order", s.order.name(), Some(&icons::ORDER), None, t.accent).label("Sort") };
+        let order = button.a11y_value(s.order.name()).expanded(s.ordering).on_press(order);
         return row().w_full().gap(12.0).justify_between().child(left).child(order);
     }
     let (n, sum) = s.found();

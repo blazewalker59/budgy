@@ -3,7 +3,10 @@
 
 use rune::{Haptic, Tx};
 
+use serde::Deserialize;
+
 use crate::model::{CategoryStores, Plan};
+use crate::plan::{Edit, Form};
 use crate::state::{Page, State, Tab};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -12,6 +15,22 @@ pub enum Look {
     Stores(String),
     /// The Plan with one person's typical months.
     Theirs(String),
+    /// What the bank's own Categories mean.
+    Names,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BankNames {
+    pub categories: Vec<BankName>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BankName {
+    pub name: String,
+    pub purchases: u32,
+    /// Of them, in no Category yet.
+    pub unsorted: u32,
+    pub means: Option<String>,
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -19,6 +38,7 @@ pub enum Look {
 pub enum Seen {
     Stores(CategoryStores),
     Theirs(Plan),
+    Names(BankNames),
 }
 
 #[derive(Default)]
@@ -47,14 +67,48 @@ impl State {
     pub fn stores_in(&self, name: &str) -> Option<&CategoryStores> {
         match self.seen(&Look::Stores(name.into()))? {
             Seen::Stores(x) => Some(x),
-            Seen::Theirs(_) => None,
+            _ => None,
         }
     }
 
     pub fn theirs(&self) -> Option<&Plan> {
         match self.seen(&Look::Theirs(self.looks.who.clone()?))? {
             Seen::Theirs(x) => Some(x),
-            Seen::Stores(_) => None,
+            _ => None,
+        }
+    }
+
+    pub fn bank_names(&self) -> Option<&[BankName]> {
+        match self.seen(&Look::Names)? {
+            Seen::Names(x) => Some(&x.categories),
+            _ => None,
+        }
+    }
+
+    pub fn open_names(&mut self, tx: &mut Tx) {
+        self.open_page(Page::Names, "", tx);
+        self.look(tx);
+    }
+
+    pub fn name_form(&mut self, it: &BankName) {
+        self.form = Some(Form::Name { it: it.clone(), every: false });
+    }
+
+    /// The Category chosen for it, or none.
+    pub fn name_goes(&mut self, to: Option<String>, tx: &mut Tx) {
+        let Some(Form::Name { it, .. }) = self.form.take() else { return };
+        if it.means != to {
+            self.edit(Edit::Name { name: it.name, to, was: it.means }, tx);
+        }
+    }
+
+    pub(crate) fn show_name(&mut self, name: &str, to: Option<&String>) {
+        for (_, _, x) in &mut self.looks.got {
+            if let Seen::Names(all) = x
+                && let Some(x) = all.categories.iter_mut().find(|x| x.name == name)
+            {
+                x.means = to.cloned();
+            }
         }
     }
 
@@ -66,6 +120,7 @@ impl State {
 
     fn looking_at(&self) -> Option<Look> {
         match self.nav.top() {
+            Page::Names => Some(Look::Names),
             Page::Category => Some(Look::Stores(self.looking.clone())),
             Page::Tabs if self.tab == Tab::Plan && !self.on_bills => self.looks.who.clone().map(Look::Theirs),
             _ => None,
@@ -145,6 +200,30 @@ mod tests {
         assert!((sum - all).abs() < 30);
         s.plan_for(None, tx);
         assert!(s.theirs().is_none());
+    }
+
+    #[test]
+    fn a_banks_category_is_put_somewhere_and_back() {
+        let (mut s, tx) = (State::demo(), &mut Tx::at(1.0));
+        s.open_names(tx);
+        let it = s.bank_names().unwrap()[0].clone();
+        s.name_form(&it);
+        s.name_goes(Some("Shopping".into()), tx);
+        assert_eq!(s.bank_names().unwrap()[0].means.as_deref(), Some("Shopping"));
+        s.undo_edit(tx);
+        assert_eq!(s.bank_names().unwrap()[0], it);
+    }
+
+    #[test]
+    fn one_here_twice_is_settled_and_the_list_closes_after_the_last() {
+        let (mut s, tx) = (State::demo(), &mut Tx::at(1.0));
+        s.open_page(Page::Twins, "", tx);
+        for one in [true, false] {
+            let x = s.accounts.as_ref().unwrap().duplicates.as_ref().unwrap()[0].clone();
+            s.settle_twin(&x, one, tx);
+            assert!(s.edited.is_none());
+        }
+        assert!(s.accounts.as_ref().unwrap().duplicates.as_ref().unwrap().is_empty() && *s.nav.top() == Page::Tabs);
     }
 
     #[test]

@@ -26,6 +26,7 @@ pub fn view(s: &State, f: Frame) -> El {
             body = body.child(above(rows(list.rules.iter().map(|r| line(r, f)), f).key("rules"), f));
         }
     }
+    body = body.children(super::worth::names_way(s, f));
     page("rules-page", "Rules".into(), None, new, body, f)
 }
 

@@ -29,21 +29,21 @@ fn parts(s: &State, f: Frame) -> Option<[El; 2]> {
         .child(el().size(40.0, 5.0).radius(2.5).fill(t.border))
         .a11y_hidden();
     // Focus starts here: left to itself it goes to the note, which brings the keyboard and hides the Categories.
-    let head = row()
+    // What it cost goes under a name with no room beside it.
+    let word = p.store.split_whitespace().map(|x| super::parts::wide(x, HEAD.size) * 1.08).fold(0.0, f32::max);
+    let stacks = word + 33.0 + super::parts::wide(&dollars(p.amount, true), HEAD.size) * 1.08 + 12.0 > f.width - 40.0;
+    let head = if stacks { col() } else { row() }
         .key("sheet-head")
         .focusable(true)
         .autofocus()
         .w_full()
         .gap(12.0)
         .child(
-            col()
-                .w(0.0)
-                .grow(1.0)
-                .min_w(0.0)
+            if stacks { col().w_full() } else { col().w(0.0).grow(1.0).min_w(0.0) }
                 .child(like("sheet-store", p.store.clone(), HEAD, t.ink, Filter::Store(p.store.clone()), f))
                 .child(text(day_title(&p.date, &s.purchases.today)).font(SMALL).color(t.muted)),
         )
-        .child(row().h(TOUCH).center_y().child(if sheet.closing.is_some() {
+        .child(row().min_h(TOUCH).center_y().child(if sheet.closing.is_some() {
             text(dollars(p.amount, true)).font(HEAD).color(t.ink).opacity(0.0).a11y_hidden()
         } else {
             text(dollars(p.amount, true)).font(HEAD).color(t.ink).matched(format!("money-{}", p.id))

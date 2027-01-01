@@ -99,6 +99,11 @@ pub fn line(key: &str, label: String, values: &[i64], ink: Color, held: Option<u
         }
         chart = chart.child(el().absolute(x - 5.5, y - 5.5).size(11.0, 11.0).radius(5.5).fill(ink).inert());
     }
+    hold(chart, n)
+}
+
+/// A finger along it holds a day, and lets go of it.
+fn hold(chart: El, n: usize) -> El {
     chart.claims_drag_axis(true).on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
         if n < 2 {
             return;
@@ -115,4 +120,32 @@ pub fn line(key: &str, label: String, values: &[i64], ink: Color, held: Option<u
             }
         }
     })
+}
+
+/// How several things moved from the first day: each line starts at the same place, `sum` of them all in ink.
+pub fn lines(key: &str, label: String, all: &[(&[i64], Color)], sum: &[i64], held: Option<usize>, h: f32, f: Frame) -> El {
+    let (w, n) = (f.width - 40.0, sum.len());
+    let moved = |v: &[i64]| v.iter().map(|x| x - v[0]).collect::<Vec<i64>>();
+    let mut each: Vec<(Vec<i64>, Color, f32)> = all.iter().map(|(v, ink)| (moved(v), *ink, 2.0)).collect();
+    // With only one, the sum is it.
+    if each.len() > 1 {
+        each.push((moved(sum), f.t.ink, 3.0));
+    }
+    let every = || each.iter().flat_map(|e| &e.0).copied();
+    let (low, high) = (every().min().unwrap_or(0).min(0) as f32, every().max().unwrap_or(0).max(0) as f32);
+    let room = (high - low).max(1.0);
+    let y = |v: i64| 8.0 + (high - v as f32) / room * (h - 16.0);
+    let x = |i: usize| i as f32 / (n.max(2) - 1) as f32 * (w - 12.0) + 6.0;
+    let mut shape = Shape::new().rect([0.0, y(0) - 0.5, w, 1.0], f.t.border);
+    for (v, ink, thick) in &each {
+        shape = shape.stroke(v.iter().enumerate().map(|(i, v)| [x(i), y(*v)]).collect::<Vec<_>>(), *thick, *ink);
+    }
+    let mut chart = el().key(key.to_string()).role("img").label(label).w_full().h(h).child(canvas(shape).absolute(0.0, 0.0).size(w, h).inert());
+    if let Some(i) = held.filter(|i| *i < n) {
+        chart = chart.child(el().absolute(x(i) - 0.75, 0.0).size(1.5, h).fill(f.t.border).inert());
+        for (v, ink, _) in &each {
+            chart = chart.child(el().absolute(x(i) - 4.0, y(v[i]) - 4.0).size(8.0, 8.0).radius(4.0).fill(*ink).inert());
+        }
+    }
+    hold(chart, n)
 }

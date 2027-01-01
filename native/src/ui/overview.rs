@@ -265,7 +265,8 @@ fn purchase(s: &State, p: &Purchase, f: Frame) -> El {
         .gap(8.0)
         .items_baseline()
         .child(text(p.store.clone()).font(HEAD).color(t.ink).truncate().shrink().min_w(0.0))
-        .child(text(day(&p.date)).font(SMALL).color(t.muted).w(0.0).grow(1.0))
+        .child(text(day(&p.date)).font(SMALL).color(t.muted))
+        .child(el().grow(1.0))
         .children(beside);
     let who = if f.narrow() { col().w_full().gap(2.0).child(who).children(under) } else { who };
     let names = if s.every {

@@ -20,8 +20,8 @@ pub fn view(s: &State, o: &Overview, f: Frame) -> El {
     let t = f.t;
     let w = f.width - 2.0 * (EDGE + IN);
     let at = s.card.tab.min(TABS.len() - 1);
-    let mut tabs = row().key("card-tabs").role("tablist").w_full().h(TOUCH).justify_between();
-    if f.narrow() {
+    let mut tabs = row().key("card-tabs").role("tablist").w_full().h(TOUCH).gap(12.0).justify_between();
+    if TABS.iter().map(|x| super::parts::wide(x.1, WORDS.size) * 1.05 + 12.0).sum::<f32>() > w + 12.0 {
         tabs = tabs.h(TOUCH * 2.0).flex_wrap();
     }
     for (i, (key, name)) in TABS.into_iter().enumerate() {
@@ -197,7 +197,7 @@ fn key(usual: bool, even: bool, bills: bool, pays: bool, f: Frame) -> El {
         pays.then(|| one(el().size(1.5, 12.0).fill(t.accent.alpha(0.5)), "Payday")),
         bills.then(|| one(el().size(8.0, 8.0).radius(4.0).border(2.0, t.planned), "Bill")),
     ];
-    row().w_full().h(20.0).gap(13.0).center_y().clip_x().a11y_hidden().children(all.into_iter().flatten())
+    row().w_full().min_h(20.0).gap(13.0).center_y().flex_wrap().a11y_hidden().children(all.into_iter().flatten())
 }
 
 // ------------------------------------------------------------ Where it went

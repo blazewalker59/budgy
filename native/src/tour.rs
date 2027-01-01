@@ -18,14 +18,14 @@ fn steps() -> &'static [Step] {
         ],
         Ok("move") => &[
             (3.0, |s, _| s.tab = Tab::Spending),
-            (4.2, |s, tx| s.open_sheet("demo00473", tx)),
-            (6.0, |s, tx| s.move_one("demo00473", "Household", tx)),
+            (4.2, |s, tx| s.open_sheet("demo00477", tx)),
+            (6.0, |s, tx| s.move_one("demo00477", "Household", tx)),
             (8.0, |s, tx| s.always(tx)),
         ],
-        Ok("sheet") => &[(1.0, |s, _| s.tab = Tab::Spending), (1.5, |s, tx| s.open_sheet("demo00473", tx))],
+        Ok("sheet") => &[(1.0, |s, _| s.tab = Tab::Spending), (1.5, |s, tx| s.open_sheet("demo00477", tx))],
         Ok("note") => &[
             (1.0, |s, _| s.tab = Tab::Spending),
-            (1.5, |s, tx| s.open_sheet("demo00473", tx)),
+            (1.5, |s, tx| s.open_sheet("demo00477", tx)),
             (3.0, |_, tx| tx.focus("note", false)),
             (8.0, |_, tx| tx.blur()),
         ],
@@ -57,7 +57,7 @@ fn steps() -> &'static [Step] {
         Ok("look") => &[
             (6.0, |s, tx| s.categorize_top("Shopping", tx)),
             (9.0, |s, _| s.tab = Tab::Spending),
-            (12.0, |s, tx| s.open_sheet("demo00473", tx)),
+            (12.0, |s, tx| s.open_sheet("demo00477", tx)),
             (15.0, |s, tx| s.close_sheet(tx)),
             (15.5, |s, _| s.lens_form(false)),
             (18.0, |s, _| s.form = None),

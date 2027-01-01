@@ -776,6 +776,28 @@ pub struct Accounts {
     pub owners: Vec<String>,
     pub labels: Vec<Label>,
     pub money_in: MoneyIn,
+    /// One purchase that looks to be here twice; None from a copy kept before there was such a thing.
+    #[serde(default)]
+    pub duplicates: Option<Vec<Twin>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Twin {
+    pub key: String,
+    pub account: String,
+    pub amount: i64,
+    pub stays: Copy,
+    pub goes: Copy,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Copy {
+    pub id: String,
+    pub date: String,
+    pub store: String,
+    pub category: String,
+    /// `bank`, `upload` or `starting`.
+    pub from: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -801,6 +823,23 @@ pub struct Time {
     pub net: Vec<i64>,
     pub assets: Vec<i64>,
     pub debts: Vec<i64>,
+    /// Each kind of Account toward net worth, and its Accounts.
+    #[serde(default)]
+    pub groups: Vec<KindLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KindLine {
+    pub title: String,
+    pub debt: bool,
+    pub values: Vec<i64>,
+    pub accounts: Vec<AccountLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccountLine {
+    pub name: String,
+    pub values: Vec<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -899,6 +938,9 @@ pub struct Account {
     pub equity: Option<Equity>,
     pub purchases: u32,
     pub last_purchase: Option<String>,
+    /// From the first bulk import, before its own updates.
+    #[serde(default)]
+    pub starting: u32,
     /// Each month's last Balance, oldest first.
     pub months: Vec<Point>,
     /// The newest Balances, newest first.
@@ -1164,6 +1206,23 @@ pub fn day_year(date: &str, today: &str) -> String {
 /// "Sat".
 pub fn weekday(date: &str) -> &'static str {
     ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][serial(date).unwrap_or(0).rem_euclid(7) as usize]
+}
+
+impl BillLine {
+    /// When it's paid, as its list says it. A one-off in the next 12 months, or this year, needs no year.
+    pub fn said(&self, today: &str) -> String {
+        let d = &self.plan.anchor;
+        if self.plan.cadence != Cadence::Once {
+            return self.when.clone();
+        }
+        let soon = d.as_str() >= today && d.as_str() < format!("{}{}", next_month(today, 12), today.get(7..).unwrap_or("")).as_str();
+        if soon || d.get(..4) == today.get(..4) { day(d) } else { format!("{} ’{}", day(d), d.get(2..4).unwrap_or("")) }
+    }
+
+    /// A one-off whose day has gone by, and whether it was paid: it isn't still to come.
+    pub fn over(&self, today: &str) -> Option<bool> {
+        (self.plan.cadence == Cadence::Once && self.plan.active && self.plan.anchor.as_str() < today).then(|| self.paid.iter().any(|x| x.date.is_some()))
+    }
 }
 
 /// The same where there's little room: another year's has it, in figures.

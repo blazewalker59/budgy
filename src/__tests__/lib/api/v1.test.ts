@@ -248,6 +248,7 @@ describe('who gets in', () => {
       email: 'new@example.com',
       household: null,
       joins: true,
+      starts: true,
     })
     const res = await get(token, 'overview')
     expect(res.status).toBe(403)

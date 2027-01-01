@@ -197,6 +197,7 @@ describe('the iPhone app’s sign-in', () => {
       email: 'sam@example.com',
       household: null,
       joins: true,
+      starts: true,
     })
 
     // The token and verifier are nowhere but that answer and the app; the

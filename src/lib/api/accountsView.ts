@@ -35,9 +35,24 @@ export function accountsView(
   book: Book,
   moneyIn: Array<MoneyIn>,
   household: Array<string>,
+  of: { person?: string; kind?: string } = {},
 ) {
   const { ix, today } = book
-  const { ledger } = ix
+  const all = ix.ledger
+  // Only one person's, or one kind: net worth and the rest are theirs, as on
+  // the web.
+  const kinds = ACCOUNT_GROUPS.find((g) => g.title === of.kind)?.kinds
+  const ledger =
+    of.person === undefined && of.kind === undefined
+      ? all
+      : {
+          ...all,
+          accounts: all.accounts.filter(
+            (a) =>
+              (of.person === undefined || a.owner === of.person) &&
+              (of.kind === undefined || !!kinds?.includes(a.kind)),
+          ),
+        }
   const latest = latestBalances(ledger.balances)
   const reach = activity(ledger)
   const equities = new Map(equity(ledger).map((e) => [e.property, e]))
@@ -162,6 +177,7 @@ export function accountsView(
         purchases: reach.get(a.name)?.purchases ?? 0,
         /** From the first bulk import, before its own updates. */
         starting: starting.get(a.name) ?? 0,
+        firstPurchase: reach.get(a.name)?.first ?? null,
         lastPurchase: reach.get(a.name)?.last ?? null,
         months: months.flatMap((month, i) =>
           values[i] === null ? [] : [{ month, value: values[i]! }],
@@ -171,7 +187,7 @@ export function accountsView(
           .map(({ date, amount }) => ({ date, amount })),
       }
     }),
-    owners: ownerNames(ledger.accounts, household),
+    owners: ownerNames(all.accounts, household),
     labels: ledger.labels,
     moneyIn: {
       toReview: moneyIn.filter((m) => m.use === 'review').length,

@@ -17,6 +17,8 @@ export interface AccountExportInput {
   text: string
   format: ExportFormat
   commit: boolean
+  /** Take out the first import's purchases over its dates, for these. */
+  replaceStarting?: boolean
 }
 
 export async function ingestAccountExport(
@@ -67,6 +69,7 @@ export async function ingestAccountExport(
     importedBy: updatedBy,
     via: source,
     excluded: normalized.excluded,
+    replaceStarting: data.replaceStarting,
     coverage:
       normalized.fromDate && normalized.toDate
         ? { from: normalized.fromDate, to: normalized.toDate }

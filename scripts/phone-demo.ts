@@ -332,6 +332,26 @@ save(
   ['Sam', 'Riley'].map((person) => ({ person, plan: planView(book, person) })),
 )
 save('accounts.json', accountsView(book, moneyIn, owners))
+/** What one person's Accounts, or one kind's, come to. */
+const everyone = accountsView(book, moneyIn, owners)
+save(
+  'accounts-only.json',
+  [
+    ...everyone.owners.map((person) => ({ person })),
+    ...everyone.groups.map((g) => ({ kind: g.title })),
+  ].map((of) => {
+    const { worth, baseline, time, groups, parts, closed } = accountsView(
+      book,
+      moneyIn,
+      owners,
+      of,
+    )
+    return {
+      ...{ person: null, kind: null, ...of },
+      view: { worth, baseline, time, groups, parts, closed },
+    }
+  }),
+)
 save('bank-categories.json', {
   categories: [
     ['Merchandise', 41, 12, 318240, null],

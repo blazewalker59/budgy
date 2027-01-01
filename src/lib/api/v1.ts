@@ -12,10 +12,22 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { accountsView } from './accountsView'
+import { agentInput, agentsView, dropAgent, makeAgent } from './agents'
 import { BANKS, banksView } from './banks'
 import { actorOf, householdView, zonesView } from './householdView'
 import { planView } from './planView'
 import { deviceBearer, findDevice, revokeDevice } from './devices'
+import { setupMark, setupView } from './setupView'
+import {
+  MAX_UPLOAD_BODY,
+  dropShortcut,
+  fileInput,
+  makeShortcut,
+  saveFileInput,
+  takeFile,
+  tokenInput,
+  updatesView,
+} from './updates'
 import {
   PERIODS,
   categoryView,
@@ -37,13 +49,18 @@ import { dbFromD1 } from '@/lib/db'
 import { householdRevs } from '@/lib/db/schema'
 import { ChangedError, errorCode, isUserError } from '@/lib/errors'
 import { MAX_PEOPLE, MAX_PERSON } from '@/lib/households/basics'
-import { canSignIn, canUseHousehold } from '@/lib/households/admission'
+import {
+  canCreateHousehold,
+  canSignIn,
+  canUseHousehold,
+} from '@/lib/households/admission'
 import {
   findMemberHousehold,
   requireHousehold,
 } from '@/lib/households/membership'
 import {
   acceptInvite,
+  createHousehold,
   createInvite,
   previewInvite,
   removeMember,
@@ -89,6 +106,7 @@ import { restoreMoves, saveStoreRule } from '@/lib/ledger/storeRules'
 import { listMoneyIn } from '@/lib/moneyIn/service'
 import { MAX_BALANCE_CENTS, accountInput } from '@/lib/model/accounts'
 import { labelInput, labelName } from '@/lib/model/labels'
+import { saveSetup } from '@/lib/ledger/setup'
 import { MONEY_IN_USES } from '@/lib/model/moneyIn'
 import { buildBook } from '@/lib/model/book'
 import { today } from '@/lib/model/dates'
@@ -203,6 +221,10 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
       email: device.memberEmail,
       household: household && { id: household.id, name: household.name },
       joins: true,
+      /** May start a Household of their own, without an invitation. */
+      starts:
+        !household &&
+        (await canCreateHousehold(db, device.memberEmail, env.ALLOWED_EMAILS)),
     })
   if (route === 'DELETE me/device') {
     await revokeDevice(db, device.memberId, device.id)
@@ -219,6 +241,19 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
     const { id, name } = await acceptInvite(db, actor, await tokenIn())
     return json(200, { household: { id, name } })
   }
+  // Starting a Household asks for its time zone before there is one.
+  if (route === 'GET household/zones') return json(200, zonesView())
+  if (route === 'POST household/start') {
+    const { name, ...basics } = check(startInput, await body(request))
+    const { id } = await createHousehold(
+      db,
+      actor,
+      name,
+      env.ALLOWED_EMAILS,
+      basics,
+    )
+    return json(200, { household: { id, name } })
+  }
   if (!household)
     throw new Refusal(403, 'no_household', 'You’re not in a Household yet.')
   const scope = await requireHousehold(db, device.memberId, household.id)
@@ -226,7 +261,6 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
   // Who's in it isn't the Ledger's, so the change number says nothing of it.
   if (route === 'GET household')
     return json(200, await householdView(db, scope, device))
-  if (route === 'GET household/zones') return json(200, zonesView())
   if (route === 'POST phones/sign-out') {
     const { id } = check(
       z.object({ id: z.string().min(1).max(64) }),
@@ -252,6 +286,15 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
     return json(200, { ...extra, banks: await banksView(scope, env) })
   }
 
+  const own = OWN[route]
+  if (own) {
+    const sent = request.method === 'POST' ? await body(request, route) : null
+    const book = async () =>
+      buildBook(await loadLedger(scope), today(household.timeZone))
+    const caller = { scope, household, actor, origin: url.origin, book }
+    return json(200, await own(caller, sent))
+  }
+
   const read = READS[route]
   if (read) {
     const day = today(household.timeZone)
@@ -270,7 +313,7 @@ async function answer(request: Request, env: CloudflareEnv): Promise<Response> {
   if (!change) throw new Refusal(404, 'not_found', 'There’s nothing here.')
   const { extra, about } = await change(
     scope,
-    await body(request),
+    await body(request, route),
     device.memberEmail,
   )
   // The change may have been to the Household's own day or people.
@@ -373,8 +416,13 @@ const READS: Partial<Record<string, Read>> = {
   /** Filters kept under a name, for the whole Household. */
   'GET lenses': async (book) => ({ lenses: (await book()).ix.ledger.lenses }),
 
-  'GET accounts': async (book, _, { owners }, scope) =>
-    accountsView(await book(), await listMoneyIn(scope), owners),
+  /** `person` or `kind`, a group's title: only those Accounts, and what
+   * they come to. */
+  'GET accounts': async (book, query, { owners }, scope) =>
+    accountsView(await book(), await listMoneyIn(scope), owners, {
+      person: query.get('person') ?? undefined,
+      kind: query.get('kind') ?? undefined,
+    }),
 
   /** What the bank calls purchases, and the Category each name means. */
   'GET bank-categories': async (_book, _query, _household, scope) => ({
@@ -391,6 +439,55 @@ const READS: Partial<Record<string, Read>> = {
         query.get('limit') ?? 200,
       ),
     })
+  },
+}
+
+// ─── Setting up, and what isn't the Ledger's ─────────────────────────────
+
+interface OwnCaller {
+  scope: HouseholdDatabase
+  household: Household
+  actor: HouseholdActor
+  origin: string
+  book: () => Promise<Book>
+}
+const idInput = z.object({ id: z.string().min(1).max(64) })
+
+/** Answered fresh each time: the change number doesn't cover them. */
+const OWN: Partial<
+  Record<string, (caller: OwnCaller, sent: unknown) => Promise<unknown>>
+> = {
+  /** How each Account updates, and what it needs. */
+  'GET updates': async ({ scope, book, origin }) =>
+    updatesView(scope, await book(), origin),
+  /** What a file would bring in. Nothing is saved. */
+  'POST uploads/look': async ({ scope, book, actor }, sent) =>
+    takeFile(scope, await book(), check(fileInput, sent), actor.email),
+  'POST uploads/token': async ({ scope, book, actor, origin }, sent) => ({
+    ...(await makeShortcut(scope, actor, check(tokenInput, sent))),
+    updates: await updatesView(scope, await book(), origin),
+  }),
+  'POST uploads/revoke': async ({ scope, book, origin }, sent) => {
+    await dropShortcut(scope, check(idInput, sent).id)
+    return { updates: await updatesView(scope, await book(), origin) }
+  },
+
+  'GET agents': ({ scope, actor, origin }) =>
+    agentsView(scope, actor.id, origin),
+  'POST agents/create': async ({ scope, actor, origin }, sent) => ({
+    ...(await makeAgent(scope, actor, check(agentInput, sent))),
+    agents: await agentsView(scope, actor.id, origin),
+  }),
+  'POST agents/revoke': async ({ scope, actor, origin }, sent) => {
+    await dropAgent(scope, actor.id, check(idInput, sent).id)
+    return { agents: await agentsView(scope, actor.id, origin) }
+  },
+
+  'GET setup': async ({ scope, book, household, actor }) =>
+    setupView(scope, await book(), household, actor),
+  'POST setup/mark': async ({ scope, book, household, actor }, sent) => {
+    await saveSetup(scope, check(setupMark, sent))
+    return setupView(scope, await book(), household, actor)
   },
 }
 
@@ -542,7 +639,28 @@ const setupInput = z.object({
   people: z.array(z.string().max(MAX_PERSON)).max(MAX_PEOPLE),
 })
 
+const startInput = z.object({
+  name: NAME,
+  timeZone: z.string().min(1).max(64).optional(),
+  people: z.array(z.string().max(MAX_PERSON)).max(MAX_PEOPLE).optional(),
+})
+
 const CHANGES: Partial<Record<string, Change>> = {
+  /** A file's purchases, balances or both, as `uploads/look` showed them. */
+  'POST uploads/save': async (scope, sent, by) => {
+    const { purchases, balances, replaceBalances, ...file } = check(
+      saveFileInput,
+      sent,
+    )
+    const book = buildBook(await loadLedger(scope), today())
+    const saved = await takeFile(scope, book, file, by, {
+      purchases,
+      balances,
+      replaceBalances,
+    })
+    return { about: { accounts: 'all' }, extra: { saved } }
+  },
+
   'POST purchases/move': async (scope, sent) => {
     const { id, category, was } = check(moveInput, sent)
     await moveTransaction(scope, id, category, was)
@@ -846,12 +964,20 @@ function check<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data
 }
 
-async function body(request: Request): Promise<unknown> {
+/** A file is larger than anything else a phone sends. */
+const LARGE = new Set(['POST uploads/look', 'POST uploads/save'])
+
+async function body(request: Request, route = ''): Promise<unknown> {
   const type = request.headers.get('content-type')?.split(';')[0]?.trim()
   if (type?.toLowerCase() !== 'application/json')
     throw new Refusal(415, 'bad_request', 'Send application/json')
   try {
-    return JSON.parse(await readLimited(request.body, MAX_BODY_BYTES))
+    return JSON.parse(
+      await readLimited(
+        request.body,
+        LARGE.has(route) ? MAX_UPLOAD_BODY : MAX_BODY_BYTES,
+      ),
+    )
   } catch (error) {
     if (error instanceof BodyTooLarge)
       throw new Refusal(413, 'bad_request', 'That’s too large.')

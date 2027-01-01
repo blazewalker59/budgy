@@ -10,6 +10,10 @@ API branch's `scripts/phone-demo.ts` from Budgy's own model code).
 - `cargo build --profile measure`, then the same flags with `--fps 120`: how long frames take. Not `--release`: that opens a window.
 - `ios/run.sh`: the simulator. `ios/testflight.sh --check`: an archive, checked. `--upload` sends it.
 
+`python3 scripts/texts.py [SCREEN…]` is part of it: every screen in `src/screens.rs`, with the demo's data and with long
+names, large amounts and dates in other years, on three phones at three text sizes. It fails when one text is drawn over
+another, touches it or is cut off at the side. Add a new screen to `src/screens.rs`.
+
 Totals come from the server. The app never adds them up, and shows a change's total only once the server has answered.
 
 ## Signed in, without anyone's real budget

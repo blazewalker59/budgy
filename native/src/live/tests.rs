@@ -206,6 +206,45 @@ fn two_phones_keep_one_budget() {
     };
     agree(&phones);
 
+    // What can't be undone: a purchase here twice, one that only looks it, and what the first import left. One phone
+    // settles each, and the other has it too.
+    let twice = |s: &State| s.accounts.as_ref().unwrap().duplicates.clone().unwrap();
+    let old = |s: &State| s.account("Old Visa").map(|a| (a.starting, a.purchases)).unwrap();
+    let pairs: Vec<_> = twice(&phones[0]).into_iter().filter(|x| x.account == "Old Visa").collect();
+    assert_eq!((pairs.len(), old(&phones[0])), (2, (3, 5)));
+    phones[0].settle_twin(&pairs[0], true, &mut Tx::at(now));
+    phones[1].settle_twin(&pairs[1], false, &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    for s in &phones {
+        assert!(!twice(s).iter().any(|x| x.account == "Old Visa"));
+        assert!(s.purchase(&pairs[0].goes.id).is_none() && s.purchase(&pairs[0].stays.id).is_some());
+        assert!(s.purchase(&pairs[1].goes.id).is_some() && s.purchase(&pairs[1].stays.id).is_some());
+    }
+    let (n, all) = old(&phones[0]);
+    phones[0].form = Some(crate::plan::Form::Starting { account: "Old Visa".into(), n });
+    phones[0].delete_account(&mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert!(n > 0 && phones.iter().all(|s| old(s) == (0, all - n)));
+    agree(&phones);
+
+    // What the bank calls something, put in a Category and back.
+    phones[0].open_names(&mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    let it = phones[0].bank_names().unwrap().iter().find(|x| x.name == "Merchandise").unwrap().clone();
+    phones[0].name_form(&it);
+    phones[0].name_goes(Some("Pets".into()), &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert!(phones[1].purchases.items.iter().any(|p| p.account == "Old Visa" && p.category == "Pets"));
+    agree(&phones);
+    let it = phones[0].bank_names().unwrap().iter().find(|x| x.name == "Merchandise").unwrap().clone();
+    assert_eq!((it.means.as_deref(), it.unsorted), (Some("Pets"), 0));
+    phones[0].name_form(&it);
+    phones[0].name_goes(None, &mut Tx::at(now));
+    settle(&mut phones, &mut now);
+    assert_eq!(phones[0].bank_names().unwrap().iter().find(|x| x.name == "Merchandise").unwrap().means, None);
+    phones[0].back(&mut Tx::at(now));
+    let start = phones[0].purchases.items.clone();
+
     // One categorizes; the other sees it, and its totals.
     let p = start.iter().find(|p| p.moved.is_none() && p.category != "Kids" && p.category != "Pets").unwrap().clone();
     phones[0].move_one(&p.id, "Kids", &mut Tx::at(now));

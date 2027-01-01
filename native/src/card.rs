@@ -5,16 +5,17 @@ use rune::{Haptic, Tx};
 
 use crate::lens::Lens;
 use crate::model::{CategoryRow, CategoryStore, Overview, RingSlice};
+use crate::slide::{Names, Slide};
 use crate::state::State;
 use crate::ui::stage::{self, Touched};
 
 pub const TABS: [(&str, &str); 4] = [("pace", "Pace"), ("where", "Where it went"), ("days", "Day by day"), ("flow", "Flow")];
 
+pub const NAMES: Names = Names { row: "card-tabs", each: ["card-pace", "card-where", "card-days", "card-flow"], thick: 3.0, foot: 4.0 };
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Card {
     pub tab: usize,
-    /// The way the last turn went, for the one coming in.
-    pub back: bool,
     /// The slice brought forward, a Category inside one of several, and a Store of its.
     pub open: Option<String>,
     pub inner: Option<String>,
@@ -31,7 +32,7 @@ pub struct Card {
 impl Card {
     /// The same chart, with nothing picked.
     pub fn let_go(&mut self) {
-        *self = Card { tab: self.tab, back: self.back, ..Card::default() };
+        *self = Card { tab: self.tab, ..Card::default() };
     }
 
     pub fn slice<'a>(&self, o: &'a Overview) -> Option<&'a RingSlice> {
@@ -67,12 +68,41 @@ impl State {
         if to >= TABS.len() || to == self.card.tab {
             return;
         }
-        self.card.back = to < self.card.tab;
         self.card.tab = to;
+        if !self.card_slide.turning() {
+            self.card_slide.rest(to);
+        }
         self.card.let_go();
         self.keep_card();
-        stage::grow_again(tx);
         tx.haptic(Haptic::Selection);
+        tx.animated();
+    }
+
+    pub(crate) fn card_slide(s: &mut State) -> &mut Slide {
+        &mut s.card_slide
+    }
+
+    /// A name tapped: its chart comes in from its side.
+    pub fn slide_card(&mut self, to: usize, width: f32, still: bool, tx: &mut Tx) {
+        if !still && to < TABS.len() && to != self.card.tab {
+            self.card_slide.read(width, tx, State::card_slide);
+            self.card_slide.go(self.card.tab, to, 0.0, width, tx);
+        }
+        self.turn_card(to, tx);
+    }
+
+    pub fn card_down(&mut self, width: f32, tx: &mut Tx) {
+        self.card_slide.read(width, tx, State::card_slide);
+        self.card_slide.down(self.card.tab, width, tx);
+    }
+
+    pub fn card_up(&mut self, dx: f32, speed: f32, cancelled: bool, width: f32, still: bool, tx: &mut Tx) {
+        let to = self.card_slide.up(self.card.tab, dx, speed, cancelled, width, tx);
+        if still {
+            self.card_slide.rest(to);
+        }
+        self.turn_card(to, tx);
+        tx.animated();
     }
 
     /// A slice comes forward, or goes back if it was.
@@ -81,7 +111,7 @@ impl State {
         if name.is_none() && self.card.open.is_none() {
             return;
         }
-        self.card = Card { tab: self.card.tab, back: self.card.back, open: name, ..Card::default() };
+        self.card = Card { tab: self.card.tab, open: name, ..Card::default() };
         tx.animated();
         tx.haptic(Haptic::Selection);
         stage::wake(tx);

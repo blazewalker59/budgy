@@ -87,7 +87,7 @@ pub const ALL: &[(&str, Show)] = &[
     ("spending-none", |s, tx| {
         s.tab = Tab::Spending;
         s.use_span(Period::Month, Some("2026-07".into()), tx);
-        let (ask, mut x) = (s.charting(), s.spend().unwrap().0.clone());
+        let (ask, mut x) = (s.charting(Chart::Categories), s.spend().unwrap().0.clone());
         x.categories.iter_mut().for_each(|c| (c.total, c.selected) = (0, 0));
         (x.totals.total, x.totals.selected, x.count) = (0, 0, 0);
         s.explored(ask, String::new(), x);
@@ -96,7 +96,7 @@ pub const ALL: &[(&str, Show)] = &[
     }),
     ("spending-no-targets", |s, tx| {
         s.tab = Tab::Spending;
-        let (ask, mut x) = (s.charting(), s.spend().unwrap().0.clone());
+        let (ask, mut x) = (s.charting(Chart::Categories), s.spend().unwrap().0.clone());
         x.categories.iter_mut().for_each(|c| c.target = None);
         x.totals.target = 0;
         s.explored(ask, String::new(), x);

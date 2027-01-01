@@ -697,16 +697,6 @@ pub fn wake(tx: &mut Tx) {
     tx.wake_after(Duration::ZERO);
 }
 
-/// The chart grows in again, for a tab just chosen.
-pub fn grow_again(tx: &mut Tx) {
-    with(|st| {
-        st.rings.values_mut().for_each(|x| x.grown = false);
-        st.paces.values_mut().for_each(|x| x.grown = false);
-        st.flows.values_mut().for_each(|x| x.grown = false);
-    });
-    wake(tx);
-}
-
 static STILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Reduce Motion, as the screen was last built with: everything here is then where it's going at once.

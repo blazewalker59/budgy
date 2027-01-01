@@ -7,10 +7,10 @@ use super::parts::words;
 use super::stage::{self, PaceInk, Touched};
 use super::theme::space::EDGE;
 use super::theme::{motion, rule, shape, *};
-use super::{Frame, TOUCH, figure, icons, tiles};
+use super::{Frame, TOUCH, figure, icons, slide, tiles};
 use crate::card::TABS;
 use crate::model::{Overview, Purchase, Tag, day, day_named, dollars, month_shape, weekday};
-use crate::state::{State, TURN};
+use crate::state::State;
 
 const IN: f32 = 14.0;
 /// The line over every chart: its answer, or what a finger is on.
@@ -20,6 +20,9 @@ pub fn view(s: &State, o: &Overview, f: Frame) -> El {
     let t = f.t;
     let w = f.width - 2.0 * (EDGE + IN);
     let at = s.card.tab.min(TABS.len() - 1);
+    let (wide, still, front) = (f.width - 2.0 * EDGE, f.still, i_first(s, o));
+    // Another month's, beside this one, has only the chart it's on.
+    let line = front.then(|| slide::line(&s.card_slide, wide, t.accent)).flatten();
     let mut tabs = row().key("card-tabs").role("tablist").w_full().h(TOUCH).gap(12.0).justify_between();
     if TABS.iter().map(|x| super::parts::wide(x.1, WORDS.size) * 1.05 + 12.0).sum::<f32>() > w + 12.0 {
         tabs = tabs.h(TOUCH * 2.0).flex_wrap();
@@ -27,32 +30,37 @@ pub fn view(s: &State, o: &Overview, f: Frame) -> El {
     for (i, (key, name)) in TABS.into_iter().enumerate() {
         let on = i == at;
         let mut tab = col().key(format!("card-{key}")).role("tab").label(name).checked(on).focusable(true).h(TOUCH).justify_center().press_scale(motion::PRESS_WORDS).child(text(name).font(WORDS).color(if on { t.ink } else { t.muted }));
-        if on {
-            tab = tab.child(el().key("card-line").matched("card-line").pin(Some(0.0), None, Some(0.0), Some(4.0)).h(rule::TAB).radius(1.5).fill(t.accent));
+        if on && line.is_none() {
+            tab = tab.child(el().key("card-line").pin(Some(0.0), None, Some(0.0), Some(4.0)).h(rule::TAB).radius(1.5).fill(t.accent).transition(Transition::none()));
         }
-        tabs = tabs.child(tab.on_press(move |s: &mut State, tx: &mut Tx| s.turn_card(i, tx)));
+        tabs = tabs.child(tab.on_press(move |s: &mut State, tx: &mut Tx| s.slide_card(i, wide, still, tx)));
     }
-    let inside = match at {
-        0 => pace(s, o, w, f),
-        1 => went(s, o, w, f),
-        2 => days(s, o, w, f),
-        _ => flow(s, o, w, f),
+    let tabs = match line {
+        Some(line) => tabs.child(line),
+        None if front => tabs.on_layout_tx(move |s: &mut State, _, tx: &mut Tx| {
+            s.card_slide.read(wide, tx, State::card_slide);
+            tx.live_only();
+        }),
+        None => tabs,
     };
-    let way = if s.card.back { -1.0 } else { 1.0 };
-    let pages = col()
-        .key("card-pages")
-        .w_full()
-        .child_exit(Transition::offset(-way * f.width, 0.0))
-        .child_exit_motion(TURN)
-        .child(inside.key(format!("card-page-{}", TABS[at].0)).w_full().transition(Transition::offset(way * f.width, 0.0)).transition_motion(TURN, TURN));
-    let card = col().key("charts").role("group").label("This month in charts").w_full().px(IN).pt(2.0).pb(IN).radius(shape::FRONT).fill(t.surface).border(1.0, t.border);
-    // A swipe over what doesn't read a finger turns to the next chart.
-    t.lift(card).child(tabs).child(pages).clip_rounded(shape::FRONT).claims_drag_axis(true).on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
-        if d.phase == Phase::Up && !d.cancelled() && d.dx.abs() > 40.0 {
-            let to = if d.dx < 0.0 { s.card.tab + 1 } else { s.card.tab.wrapping_sub(1) };
-            s.turn_card(to, tx);
-            tx.animated();
+    let page = |i: usize| {
+        col().px(IN).child(match i {
+            0 => pace(s, o, w, f),
+            1 => went(s, o, w, f),
+            2 => days(s, o, w, f),
+            _ => flow(s, o, w, f),
+        })
+    };
+    let pages = if front { slide::pages(&s.card_slide, at, wide, still, page) } else { page(at).w(wide) };
+    let card = col().key("charts").role("group").label("This month in charts").w_full().pt(2.0).pb(IN).radius(shape::FRONT).fill(t.surface).border(1.0, t.border);
+    // A swipe over what doesn't read a finger moves along the charts.
+    t.lift(card).child(col().w_full().px(IN).child(tabs)).child(pages).clip_rounded(shape::FRONT).claims_drag_axis(true).on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
+        Phase::Down => s.card_down(wide, tx),
+        Phase::Move => {
+            s.card_slide.moved(s.card.tab, d.dx, wide);
+            tx.live_only();
         }
+        Phase::Up => s.card_up(d.dx, d.velocity()[0], d.cancelled(), wide, still, tx),
     })
 }
 
@@ -146,7 +154,7 @@ fn pace(s: &State, o: &Overview, w: f32, f: Frame) -> El {
         .role("img")
         .label(format!("{} spent by now{}", dollars(o.everyday.spent, false), if p.target > 0 { format!(", {}", against(p.over_pace, "even pace", &t).0) } else { String::new() }))
         .size(w, h)
-        .child(stage::pace(&o.month, p, paydays, bills, on, [w, h], i_first(s, o), ink));
+        .child(stage::pace(&o.month, p, paydays, bills, on, [w, h], grows(s, o), ink));
     for v in stage::ticks(most) {
         let y = (h - 5.0) - (v / most) as f32 * (h - 11.0);
         plot = plot.child(el().absolute(0.0, y).inert().a11y_hidden().child(text(short(v as i64)).font(AXIS).color(t.muted)));
@@ -172,9 +180,14 @@ fn pace(s: &State, o: &Overview, w: f32, f: Frame) -> El {
     col().child(first).child(second).child(plot.mt(8.0)).child(marks)
 }
 
-/// The chart grows in only for the month in front.
+/// The month in front.
 fn i_first(s: &State, o: &Overview) -> bool {
     s.months.get(s.at) == Some(&o.month)
+}
+
+/// A chart grows in as Overview opens on it. One that slides in is whole already.
+fn grows(s: &State, o: &Overview) -> bool {
+    i_first(s, o) && !s.card_slide.turning()
 }
 
 pub(super) fn short(cents: i64) -> String {
@@ -244,7 +257,7 @@ fn went(s: &State, o: &Overview, w: f32, f: Frame) -> El {
         .role("img")
         .label(format!("{name}, {money}. {}", r.tags.iter().map(|x| format!("{} {}", x.tag.word(), percent(x.value, r.total))).collect::<Vec<_>>().join(", ")))
         .size(size, size)
-        .child(stage::ring(&o.month, r, s.card.open.as_deref(), size, i_first(s, o), &t))
+        .child(stage::ring(&o.month, r, s.card.open.as_deref(), size, grows(s, o), &t))
         .child(middle)
         // Side to side it goes round the ring; up and down, the page.
         .claims_drag_axis(true)
@@ -586,7 +599,7 @@ fn flow(s: &State, o: &Overview, w: f32, f: Frame) -> El {
             _ => read(dollars(o.everyday.spent, false), t.ink, "where it went".into(), f),
         },
     };
-    let mut plot = el().key("flow-chart").role("img").label(said(o)).size(w, h).child(stage::flow(&o.month, &laid, inks, s.card.flow, [w, h], i_first(s, o)));
+    let mut plot = el().key("flow-chart").role("img").label(said(o)).size(w, h).child(stage::flow(&o.month, &laid, inks, s.card.flow, [w, h], grows(s, o)));
     for (n, b) in fl.nodes.iter().zip(&laid.bars) {
         let to = laid.bars.iter().map(|x| x.x).filter(|x| *x > b.x).fold(w, f32::min);
         plot = plot.child(

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::lens::{Filter, Lens};
 use crate::live::{Job, Part};
 use crate::model::{Period, Spend, month_name, month_shape, near, next_month};
+use crate::slide::{Names, Slide};
 use crate::state::{State, Tab};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -48,7 +49,6 @@ impl Size {
 /// One answer: what was asked, the moment it's from, and the figures.
 pub type Got = (Ask, String, Spend);
 
-#[derive(Default)]
 pub struct Explore {
     pub period: Period,
     /// The month chosen; this one if none is.
@@ -56,6 +56,10 @@ pub struct Explore {
     /// One of the Months tapped, inside or beside the period.
     pub zoom: Option<String>,
     pub chart: Chart,
+    /// The charts side by side, while one comes in.
+    pub slide: Slide,
+    /// How far down each has been scrolled.
+    pub tops: [rune::Live<f32>; 4],
     pub size: Size,
     /// How tall the charts are while a finger has the handle.
     pub held: Option<f32>,
@@ -69,6 +73,28 @@ pub struct Explore {
     pub asked: Option<Ask>,
     /// Why there's nothing, and when to ask again.
     pub trouble: Option<(String, f64)>,
+}
+
+const NAMES: Names = Names { row: "by", each: ["of-Categories", "of-Accounts", "of-Stores", "of-Months"], thick: 2.0, foot: 7.0 };
+
+impl Default for Explore {
+    fn default() -> Self {
+        Explore {
+            period: Period::default(),
+            month: None,
+            zoom: None,
+            chart: Chart::default(),
+            slide: Slide::new(NAMES),
+            tops: std::array::from_fn(|_| rune::Live::new(0.0)),
+            size: Size::default(),
+            held: None,
+            choosing: false,
+            others: false,
+            got: vec![],
+            asked: None,
+            trouble: None,
+        }
+    }
 }
 
 /// What the purchases on screen come to, a month.
@@ -117,9 +143,9 @@ impl State {
     }
 
     /// What the chart is of: the same without its own part of the filter, so the rest of it stays when a bar is tapped.
-    pub fn charting(&self) -> Ask {
+    pub fn charting(&self, chart: Chart) -> Ask {
         let mut lens = self.whole_lens();
-        match self.explore.chart {
+        match chart {
             Chart::Categories => lens.categories.clear(),
             Chart::Accounts => lens.accounts.clear(),
             Chart::Stores => lens.stores.clear(),
@@ -135,16 +161,18 @@ impl State {
     /// The chart's figures, and whether they're what was asked: until the server answers it's the last there was, drawn
     /// as such.
     pub fn spend(&self) -> Option<(&Spend, bool)> {
-        let chart = self.explore.chart;
+        self.spend_by(self.explore.chart)
+    }
+
+    pub fn spend_by(&self, chart: Chart) -> Option<(&Spend, bool)> {
         let last = || self.explore.got.iter().rev().find(|(a, ..)| no_part(&a.lens, chart));
-        self.heard(&self.charting()).map(|x| (x, true)).or_else(|| last().map(|(.., x)| (x, false)))
+        self.heard(&self.charting(chart)).map(|x| (x, true)).or_else(|| last().map(|(.., x)| (x, false)))
     }
 
     /// The one Category on, as the chart beside it already has it.
     fn told(&self) -> Option<Figures> {
         let [name] = self.lens.categories.as_slice() else { return None };
-        let here = self.explore.chart == Chart::Categories;
-        let x = self.heard(&self.exploring()).or_else(|| self.heard(&self.charting()).filter(|_| here))?;
+        let x = self.heard(&self.exploring()).or_else(|| self.heard(&self.charting(Chart::Categories)))?;
         let c = x.categories.iter().find(|c| c.name == *name);
         Some(Figures { spent: c.map_or(0, |c| c.selected), of: Some(x.totals.total), target: c.and_then(|c| c.target).unwrap_or(0), one: true, fresh: true })
     }
@@ -194,7 +222,7 @@ impl State {
         }
         self.relist();
         if !self.is_live() {
-            for ask in [self.charting(), self.exploring()] {
+            for ask in Chart::ALL.map(|c| self.charting(c.0)).into_iter().chain([self.exploring()]) {
                 if let Some(x) = crate::demo::spend(&ask) {
                     self.explored(ask, String::new(), x);
                 }
@@ -225,10 +253,62 @@ impl State {
     pub fn use_chart(&mut self, chart: Chart, tx: &mut Tx) {
         if self.explore.chart != chart {
             self.explore.chart = chart;
-            crate::store::keep_small("spending-chart", chart as u8);
+            if !self.explore.slide.turning() {
+                self.explore.slide.rest(chart as usize);
+            }
+            if self.is_live() {
+                std::thread::spawn(move || crate::store::keep_small("spending-chart", chart as u8));
+            }
             tx.haptic(Haptic::Selection);
-            self.look_again(tx);
+            // The list is the same one, and stays where it is.
+            tx.animated();
+            self.live_poll(tx);
         }
+    }
+
+    /// A chart coming in is where it was left.
+    fn place(&self, i: usize, tx: &mut Tx) {
+        if let Some(top) = self.explore.tops.get(i) {
+            tx.scroll_to_instant(format!("chart-{i}-scroll"), 0.0, top.get());
+        }
+    }
+
+    pub(crate) fn slide(s: &mut State) -> &mut Slide {
+        &mut s.explore.slide
+    }
+
+    /// A name tapped, or the next one asked for aloud: its chart comes in from its side.
+    pub fn slide_to(&mut self, to: usize, width: f32, still: bool, tx: &mut Tx) {
+        let from = self.explore.chart as usize;
+        let Some((chart, _)) = Chart::ALL.get(to).filter(|_| to != from) else { return };
+        if !still {
+            self.explore.slide.read(width, tx, State::slide);
+            self.explore.slide.go(from, to, 0.0, width, tx);
+        }
+        self.use_chart(*chart, tx);
+        self.place(to, tx);
+    }
+
+    pub fn charts_down(&mut self, width: f32, tx: &mut Tx) {
+        let at = self.explore.chart as usize;
+        self.explore.slide.read(width, tx, State::slide);
+        self.explore.slide.down(at, width, tx);
+        for i in [at.wrapping_sub(1), at + 1] {
+            self.place(i, tx);
+        }
+    }
+
+    /// With Reduce Motion nothing follows the finger: the next one fades in when it's let go.
+    pub fn charts_up(&mut self, dx: f32, speed: f32, cancelled: bool, width: f32, still: bool, tx: &mut Tx) {
+        let to = self.explore.slide.up(self.explore.chart as usize, dx, speed, cancelled, width, tx);
+        if still {
+            self.explore.slide.rest(to);
+        }
+        self.use_chart(Chart::ALL[to].0, tx);
+        if still {
+            self.place(to, tx);
+        }
+        tx.animated();
     }
 
     pub fn use_size(&mut self, size: Size, tx: &mut Tx) {
@@ -244,6 +324,7 @@ impl State {
     /// As this phone last had them.
     pub(crate) fn recall(&mut self, chart: u8, size: u8) {
         self.explore.chart = Chart::ALL.get(usize::from(chart)).map_or(Chart::default(), |x| x.0);
+        self.explore.slide.rest(self.explore.chart as usize);
         self.explore.size = Size::ALL.get(usize::from(size)).map_or(Size::default(), |x| x.0);
     }
 
@@ -299,12 +380,18 @@ impl State {
             return None;
         }
         let have = |ask: &Ask| e.got.iter().any(|(a, tag, _)| a == ask && *tag == self.live.tag);
-        let (chart, whole) = (self.charting(), self.exploring());
+        let (chart, whole) = (self.charting(e.chart), self.exploring());
         if !have(&chart) {
             return Some(Job::Explore(Box::new(chart)));
         }
-        let told = e.chart == Chart::Categories && self.lens.categories.len() == 1;
-        (!told && !have(&whole)).then(|| Job::Explore(Box::new(whole)))
+        // Then the ones beside it, before a finger brings them in; most are the same figures.
+        let near = |c: &Chart| (*c as usize).abs_diff(e.chart as usize);
+        let mut rest = Chart::ALL.map(|c| c.0);
+        rest.sort_by_key(near);
+        let told = self.told().is_some();
+        let mut asks: Vec<Ask> = rest.into_iter().map(|c| self.charting(c)).collect();
+        asks.insert(if told { asks.len() } else { 0 }, whole);
+        asks.into_iter().find(|a| !have(a)).map(|a| Job::Explore(Box::new(a)))
     }
 
     /// Why the charts aren't here, if it's Budgy's doing.

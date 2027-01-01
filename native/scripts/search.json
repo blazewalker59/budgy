@@ -1,0 +1,1 @@
+{"events": [{"t": 0.3, "type": "tap", "key": "search-open", "hold": 0.05}, {"t": 1.2, "type": "type", "text": "groceries last month"}, {"t": 4.0, "type": "tap", "key": "search-close", "hold": 0.05}]}

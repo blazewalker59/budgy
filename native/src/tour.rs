@@ -3,7 +3,7 @@
 
 use rune::Tx;
 
-use crate::state::{State, Tab};
+use crate::state::{Page, State, Tab};
 
 const WIDTH: f32 = 390.0;
 
@@ -18,14 +18,14 @@ fn steps() -> &'static [Step] {
         ],
         Ok("move") => &[
             (3.0, |s, _| s.tab = Tab::Spending),
-            (4.2, |s, tx| s.open_sheet("demo00473", tx)),
-            (6.0, |s, tx| s.move_one("demo00473", "Household", tx)),
+            (4.2, |s, tx| s.open_sheet("demo00477", tx)),
+            (6.0, |s, tx| s.move_one("demo00477", "Household", tx)),
             (8.0, |s, tx| s.always(tx)),
         ],
-        Ok("sheet") => &[(1.0, |s, _| s.tab = Tab::Spending), (1.5, |s, tx| s.open_sheet("demo00473", tx))],
+        Ok("sheet") => &[(1.0, |s, _| s.tab = Tab::Spending), (1.5, |s, tx| s.open_sheet("demo00477", tx))],
         Ok("note") => &[
             (1.0, |s, _| s.tab = Tab::Spending),
-            (1.5, |s, tx| s.open_sheet("demo00473", tx)),
+            (1.5, |s, tx| s.open_sheet("demo00477", tx)),
             (3.0, |_, tx| tx.focus("note", false)),
             (8.0, |_, tx| tx.blur()),
         ],
@@ -52,6 +52,26 @@ fn steps() -> &'static [Step] {
             (3.0, |s, tx| s.turn_to(s.at - 1, WIDTH, false, tx)),
             (4.2, |s, tx| s.turn_to(s.at - 1, WIDTH, false, tx)),
             (5.4, |s, tx| s.turn_to(s.at + 1, WIDTH, false, tx)),
+        ],
+        // Every screen, three seconds each, to compare with how it was drawn.
+        Ok("look") => &[
+            (6.0, |s, tx| s.categorize_top("Shopping", tx)),
+            (9.0, |s, _| s.tab = Tab::Spending),
+            (12.0, |s, tx| s.open_sheet("demo00477", tx)),
+            (15.0, |s, tx| s.close_sheet(tx)),
+            (15.5, |s, _| s.lens_form(false)),
+            (18.0, |s, _| s.form = None),
+            (18.5, |s, tx| s.open_rules(tx)),
+            (21.0, |s, tx| s.back(tx)),
+            (21.5, |s, _| s.tab = Tab::Plan),
+            (24.0, |s, _| s.on_bills = true),
+            (27.0, |s, tx| s.open_category("Groceries", tx)),
+            (30.0, |s, tx| s.back(tx)),
+            (30.5, |s, _| s.tab = Tab::Accounts),
+            (33.0, |s, _| s.on_money = true),
+            (36.0, |s, tx| s.open_banks(tx)),
+            (39.0, |s, tx| s.back(tx)),
+            (39.5, |s, tx| s.open_house(tx)),
         ],
         _ => &[],
     }

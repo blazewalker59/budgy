@@ -1,34 +1,81 @@
 //! Plan: what the Budget leaves of the pay, each Category's Target beside what it usually costs, and the bills ahead.
 
-use rune::{Color, El, Tx, col, el, icon, row, text};
+use rune::{Color, El, Tx, col, el, row, text};
 
 use super::chart::{Bar, bars, split};
-use super::parts::{action, card, choose, danger, fact, feed, heading, page, thing, total};
-use super::theme::{motion, space, *};
-use super::{Frame, TOUCH, figure, icons, tiles};
-use crate::model::{Bill, BillLine, Plan, PlanCategory, Split, Status, Tag, away, day, dollars, month_name, month_title};
+use super::parts::{Against, above, act, action, against, choose, column, columns, danger, dates_w, fact, feed, now, page, part, round, rows, subtab, subtabs, thing, tool, total, words};
+use super::theme::{space, *};
+use super::{Frame, TOUCH, figure, glyphs, icons};
+use crate::model::{Bill, BillGroup, BillLine, Cadence, Plan, PlanCategory, Slice, Split, Status, StoreIn, Tag, Unpaid, away, day, day_named, dollars, month_name, month_title};
 use crate::plan::Edit;
+use crate::live::Part;
 use crate::state::{Page, State};
 
 pub fn view(s: &State, f: Frame) -> El {
+    let Some(p) = &s.plan else { return super::parts::on_its_way(s, Part::Plan, "Plan", f) };
     let t = f.t;
-    let Some(p) = &s.plan else { return el() };
     let tab = |key: &'static str, name: &'static str, bills: bool| {
-        let on = s.on_bills == bills;
-        row().key(key).role("tab").label(name).checked(on).focusable(true).h(TOUCH).center_y().child(text(name).font(TITLE).color(if on { t.ink } else { t.muted.alpha(0.55) })).on_press(
-            move |s: &mut State, tx: &mut Tx| {
-                if s.on_bills != bills {
-                    (s.on_bills, s.picked) = (bills, None);
-                    tx.haptic(rune::Haptic::Selection);
-                    tx.scroll_to_instant("plan-scroll", 0.0, 0.0);
-                }
-            },
-        )
+        subtab(key, name, s.on_bills == bills, 0, f).on_press(move |s: &mut State, tx: &mut Tx| {
+            if s.on_bills != bills {
+                (s.on_bills, s.picked) = (bills, None);
+                tx.haptic(rune::Haptic::Selection);
+                tx.scroll_to_instant("plan-scroll", 0.0, 0.0);
+            }
+        })
     };
-    let head = row().role("tablist").w_full().px(space::EDGE).pt(f.top + 4.0).pb(8.0).gap(20.0).child(tab("budget", "Budget", false)).child(tab("bills", "Bills", true));
+    let new = if s.on_bills {
+        tool("new-bill", "New", None, f).label("New bill").on_press(|s: &mut State| s.bill_form(None))
+    } else {
+        let new = tool("new-category", "New", None, f).label("New Category").on_press(|s: &mut State| s.category_form(None));
+        // Whose months: a filter like any other.
+        let whose = (whose(s).len() > 1).then(|| round("plan-filter", "Filter", &icons::FILTER, 20.0, t.accent).expanded(s.looks.choosing).on_press(|s: &mut State| s.looks.choosing = !s.looks.choosing));
+        row().children(whose).child(new)
+    };
+    let head = subtabs(vec![tab("budget", "Budget", false), tab("bills", "Bills", true)], Some(new), f);
     let inside = if s.on_bills { bills(p, s, f) } else { budget(p, s, f) };
-    let feed = feed("plan-scroll", inside.w_full().px(space::EDGE).pt(12.0).pb(f.end()).gap(space::PARTS));
-    col().key("plan").w_full().h_full().child(head).child(feed)
+    let inside = col().gap(6.0).children(super::parts::older(s, Part::Plan, f)).child(inside.w_full().gap(space::PARTS));
+    let feed = feed("plan-scroll", inside.w_full().px(space::EDGE).pt(8.0).pb(f.end()));
+    col().key("plan").w_full().h_full().child(head).child(feed).children(choosing(s, f))
+}
+
+/// Who has months of their own to show. The demo has two people's made up.
+fn whose(s: &State) -> Vec<String> {
+    s.people().into_iter().filter(|p| s.is_live() || ["Sam", "Riley"].contains(&p.as_str())).collect()
+}
+
+fn choosing(s: &State, f: Frame) -> Vec<El> {
+    if !s.looks.choosing || s.on_bills {
+        return vec![];
+    }
+    let all = std::iter::once(None).chain(whose(s).into_iter().map(Some)).map(|who| {
+        let on = s.looks.who == who;
+        (who.clone().unwrap_or_else(|| "Everyone".into()), on, move |s: &mut State, tx: &mut Tx| s.plan_for(who.clone(), tx))
+    });
+    super::spending::menu("whose", "Whose", "plan-filter", rune::Align::End, all.collect::<Vec<_>>(), |s: &mut State| s.looks.choosing = false, f)
+}
+
+/// Only one person's months: whose, and how much of everyone's Targets they take.
+fn theirs(s: &State, all: &Plan, who: &str, f: Frame) -> El {
+    let t = f.t;
+    let chip = row()
+        .key("plan-who")
+        .role("button")
+        .label(format!("Only {who}. Take it off"))
+        .focusable(true)
+        .h(TOUCH)
+        .center_y()
+        .child(row().h(34.0).pl(12.0).pr(8.0).gap(5.0).center_y().radius(17.0).fill(t.accent_soft).child(text(who.to_string()).font(WORDS).color(t.accent)).child(rune::icon(&icons::CROSS, 14.0).color(t.accent)))
+        .on_press(|s: &mut State, tx: &mut Tx| s.plan_for(None, tx));
+    let c = col().key("theirs").w_full().gap(4.0).child(row().child(chip));
+    let (Some(p), None) = (s.theirs(), s.unseen()) else {
+        return c.child(match s.unseen() {
+            Some(code) => super::explore::missed(code, f),
+            None => text(format!("Getting {who}'s months…")).role("status").font(BODY).color(t.muted),
+        });
+    };
+    let typical = p.spans.get(s.span).map_or(0, |x| x.typical);
+    let share = (all.targets > 0).then(|| format!(", {:.0}% of everyone's Targets", typical as f64 / all.targets as f64 * 100.0)).unwrap_or_default();
+    c.child(row().w_full().gap(8.0).flex_wrap().items_baseline().child(total("their-typical", dollars(typical, false), t.ink, f)).child(text(format!("a typical month{share}")).font(SMALL).color(t.muted).wrap()))
 }
 
 // ------------------------------------------------------------ Budget
@@ -36,45 +83,46 @@ pub fn view(s: &State, f: Frame) -> El {
 fn budget(p: &Plan, s: &State, f: Frame) -> El {
     let t = f.t;
     let Some(span) = p.spans.get(s.span) else { return col() };
-    let mut c = col().key("the-budget").child(take_home(p, &span.budget, &span.spends, f));
+    let top = match &s.looks.who {
+        Some(who) => theirs(s, p, who, f),
+        None => take_home(p, &span.budget, &span.spends, f),
+    };
+    let mut c = col().key("the-budget").child(top);
     let busy = |c: &&PlanCategory| !c.hidden && (c.target.is_some() || c.typical.iter().any(|x| *x != 0));
     for housing in [false, true] {
-        let rows: Vec<&PlanCategory> = p.categories.iter().filter(busy).filter(|c| c.housing == housing).collect();
-        if rows.is_empty() {
+        let list: Vec<&PlanCategory> = p.categories.iter().filter(busy).filter(|c| c.housing == housing).collect();
+        if list.is_empty() {
             continue;
         }
-        let mut head = row().w_full().gap(12.0).center_y().justify_between().child(heading(if housing { "Housing" } else { "Everyday" }, f));
-        if !housing {
-            let n = span.months;
-            let next = action("span", format!("{n}-month average"), f).description("Changes how many months a typical one averages");
-            head = head.flex_wrap().child(next.on_press(|s: &mut State, tx: &mut Tx| {
+        // The first column is an average, and its name is what changes how long a one.
+        let average = || {
+            words("span", format!("{}-month average", span.months), None, Some(&icons::DOWN), t.accent).description("Changes how many months a typical one averages").on_press(|s: &mut State, tx: &mut Tx| {
                 s.span = (s.span + 1) % s.plan.as_ref().map_or(1, |p| p.spans.len().max(1));
                 tx.haptic(rune::Haptic::Selection);
-            }));
-        }
-        let mut list = col().key(if housing { "housing" } else { "everyday" }).w_full().child(head);
-        if !housing && !span.low.is_empty() {
+            })
+        };
+        let (name, key) = if housing { ("Housing", "housing") } else { ("Everyday", "everyday") };
+        let end = columns(if housing { column("Typically", f) } else { average() }, f);
+        // Large text: it goes under the name.
+        let under = (end.is_none() && !housing).then(average);
+        let low = (!housing && !span.low.is_empty()).then(|| {
             let names: Vec<&str> = span.low.iter().map(|m| month_name(m)).collect();
-            list = list.child(text(format!("{} may read low: a bank is behind", names.join(", "))).font(SMALL).color(t.muted).wrap());
-        }
-        for r in rows {
-            list = list.child(target(r, s.span, f));
-        }
-        c = c.child(list);
+            text(format!("{} may read low: a bank is behind", names.join(", "))).font(FINE).color(t.muted).wrap().pt(7.0)
+        });
+        let lines = list.into_iter().map(|r| target(s, r, f));
+        c = c.child(col().key(key).w_full().child(super::parts::heading(name, end, f)).children(under).children(low).children(lines));
     }
+    let shares = s.theirs().and_then(|p| p.spans.get(s.span)).unwrap_or(span);
+    c = c.children(mix(&shares.mix, f));
     let rest: Vec<&PlanCategory> = p.categories.iter().filter(|c| !busy(c)).collect();
-    let mut more = col().key("more-categories").w_full();
-    if s.empty_too {
-        for r in &rest {
-            more = more.child(target(r, s.span, f));
-        }
+    if rest.is_empty() {
+        return c;
     }
-    let n = rest.len();
-    if n > 0 {
-        let name = if s.empty_too { "Fewer".to_string() } else { format!("{n} more with nothing in them") };
-        more = more.child(action("empty-too", name, f).on_press(|s: &mut State| s.empty_too = !s.empty_too));
-    }
-    c.child(more.child(action("new-category", "New Category", f).on_press(|s: &mut State| s.category_form(None))))
+    let name = if s.empty_too { "Fewer".to_string() } else { format!("{} more with nothing in them", rest.len()) };
+    let glyph = if s.empty_too { &icons::UP } else { &icons::DOWN };
+    let more = words("empty-too", name, None, Some(glyph), t.accent).on_press(|s: &mut State| s.empty_too = !s.empty_too);
+    let shown = if s.empty_too { rest } else { vec![] };
+    c.child(col().key("more-categories").w_full().mt(-14.0).child(more).children(shown.into_iter().map(|r| target(s, r, f))))
 }
 
 /// What the Budget leaves of the pay, and where the rest of it goes.
@@ -93,85 +141,163 @@ fn take_home(p: &Plan, plan: &Split, typical: &Split, f: Frame) -> El {
     let inks = [t.accent, t.need, t.planned];
     let names = ["Everyday", "Housing", "Bills"];
     let parts: Vec<(f32, Color)> = plan.parts.iter().zip(inks).map(|(p, ink)| (p.share, ink)).collect();
-    let mut legend = col().w_full().gap(8.0);
+    let mut legend = row().w_full().gap(14.0).flex_wrap().justify_between();
     for ((part, ink), name) in plan.parts.iter().zip(inks).zip(names) {
         legend = legend.child(
             row()
-                .w_full()
-                .gap(10.0)
+                .gap(5.0)
                 .center_y()
-                .child(el().size(10.0, 10.0).radius(5.0).fill(ink))
-                .child(text(name).font(BODY).color(t.ink).w(0.0).grow(1.0).min_w(0.0))
-                .child(figure(format!("part-{name}"), dollars(part.amount, false), BODY_BOLD, t.ink, f)),
+                .child(el().size(9.0, 9.0).radius(4.5).fill(ink))
+                .child(text(name).font(SMALL).color(t.muted))
+                .child(figure(format!("part-{name}"), dollars(part.amount, false), SMALL_BOLD, t.ink, f)),
         );
     }
     let usual = if typical.left < 0 { format!("A typical month runs {} over", dollars(-typical.left, false)) } else { format!("A typical month leaves {}", dollars(typical.left, false)) };
+    let pay = words("open-pay", format!("{} of {} take-home", if over { "over" } else { "left" }, dollars(p.pay.monthly, false)), None, Some(&icons::RIGHT), if over { t.over } else { t.accent })
+        .description("Opens your pay")
+        .on_press(|s: &mut State, tx: &mut Tx| s.open_page(Page::Pay, "", tx));
     col()
         .key("take-home")
         .w_full()
-        .gap(18.0)
-        .child(
-            col()
-                .w_full()
-                .child(total("left", dollars(plan.left.abs(), false), if over { t.over } else { t.ink }, f))
-                .child(
-                    row()
-                        .key("open-pay")
-                        .role("button")
-                        .label(format!("{} of {} take-home. Your pay", if over { "over" } else { "left" }, dollars(p.pay.monthly, false)))
-                        .focusable(true)
-                        .min_h(TOUCH)
-                        .gap(4.0)
-                        .center_y()
-                        .press_scale(motion::PRESS_ROW)
-                        .child(text(format!("{} of {} take-home", if over { "over" } else { "left" }, dollars(p.pay.monthly, false))).font(BODY_BOLD).color(if over { t.over } else { t.accent }).wrap().shrink().min_w(0.0))
-                        .child(icon(&icons::RIGHT, 16.0).color(if over { t.over } else { t.accent }))
-                        .on_press(|s: &mut State, tx: &mut Tx| s.open_page(Page::Pay, "", tx)),
-                ),
-        )
-        .child(split(&parts, 14.0, f))
+        .gap(7.0)
+        .child(row().w_full().gap(8.0).flex_wrap().items_baseline().child(total("left", dollars(plan.left.abs(), false), if over { t.over } else { t.ink }, f)).child(pay.my(-8.0)))
+        .child(split(&parts, 10.0, f))
         .child(legend)
-        .child(text(usual).font(SMALL).color(t.muted).wrap())
+        .child(text(usual).font(FINE).color(t.muted).wrap())
 }
 
-/// A Category: its Target, and what it usually costs filling that up.
-fn target(c: &PlanCategory, span: usize, f: Frame) -> El {
-    let t = f.t;
-    let typical = c.typical.get(span).copied().unwrap_or(0);
-    let name = c.name.clone();
-    let over = c.target.is_some_and(|x| typical > x);
-    let (money, ink) = match c.target {
-        Some(x) => (dollars(x, false), t.ink),
-        None if c.hidden => ("Hidden".into(), t.muted),
-        None => ("No Target".into(), t.muted),
+/// A Category: what it usually costs beside its Target.
+fn target(s: &State, c: &PlanCategory, f: Frame) -> El {
+    let (name, span) = (c.name.clone(), s.span);
+    let months = s.plan.as_ref().and_then(|p| p.spans.get(span)).map_or(3, |x| x.months as usize);
+    let everyone = c.typical.get(span).copied().unwrap_or(0);
+    // One person's part, with everyone's behind it.
+    let (now, all, trend) = match s.theirs() {
+        Some(p) => {
+            let x = p.categories.iter().find(|x| x.name == c.name);
+            (x.and_then(|x| x.typical.get(span).copied()).unwrap_or(0), Some(everyone), None)
+        }
+        None => (everyone, None, Some((c.everyday.as_slice(), months))),
     };
-    let usual = format!("Typically {}", dollars(typical, false));
-    let mut r = col()
-        .key(format!("target-{}", c.name))
-        .role("button")
-        .label(format!("{}, {money}. {usual}", c.name))
-        .focusable(true)
-        .w_full()
-        .min_h(TOUCH)
-        .py(10.0)
-        .gap(7.0)
-        .press_scale(motion::PRESS_ROW)
-        .on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Category, &name, tx))
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .justify_between()
-                .child(text(c.name.clone()).font(BODY).color(t.ink).truncate().shrink().min_w(0.0))
-                .child(figure(format!("target-of-{}", c.name), money, if c.target.is_some() { BODY_BOLD } else { BODY }, ink, f)),
-        );
-    if let Some(x) = c.target.filter(|x| *x > 0) {
-        r = r.child(tiles::bar(typical, x, if over { t.over } else { t.accent }, 6.0, t.border));
+    let x = Against {
+        key: format!("target-{}", c.name),
+        name: &c.name,
+        mark: (glyphs::of(&c.name), f.t.tag(c.tag)),
+        word: "Typically",
+        figures: format!("plan-{}", c.name),
+        now,
+        target: c.target,
+        beside: None,
+        none: if c.hidden { "Hidden" } else { "–" },
+        all,
+        on: false,
+        trend,
+    };
+    against(&x, f).on_press(move |s: &mut State, tx: &mut Tx| s.open_category(&name, tx))
+}
+
+/// The web's colours for shares, in order; the last is the rest.
+const MIX: [u32; 9] = [0x2f7fc1, 0xd1497f, 0xd39a2a, 0x1f9a78, 0x7d5cf0, 0xe0663f, 0x3db3c9, 0x9b7a2a, 0x6c9a3a];
+
+/// Everyday spending as shares: a typical month's over the Targets', so one that would shrink or grow is plain.
+fn mix(all: &[Slice], f: Frame) -> Option<El> {
+    let t = f.t;
+    if all.len() < 2 || all.iter().all(|x| x.target == 0) || all.iter().all(|x| x.typical == 0) {
+        return None;
     }
-    if typical != 0 {
-        r = r.child(text(usual).font(SMALL).color(if over { t.over } else { t.muted }));
+    let ink = |i: usize, x: &Slice| Color::srgb(if x.name == "Everything else" { 0x8a8f93 } else { MIX[i % MIX.len()] });
+    let bar = |name: &'static str, share: fn(&Slice) -> f32| {
+        let parts: Vec<(f32, Color)> = all.iter().enumerate().map(|(i, x)| (share(x), ink(i, x))).collect();
+        row().w_full().gap(10.0).center_y().child(text(name).font(FINE).color(t.muted).w(50.0)).child(col().w(0.0).grow(1.0).child(split(&parts, 16.0, f)))
+    };
+    let keys = all.iter().enumerate().map(|(i, x)| {
+        let (a, b) = ((x.typical_share * 100.0).round() as i64, (x.target_share * 100.0).round() as i64);
+        let moved = match b - a {
+            0 => (String::new(), t.muted),
+            n if n > 0 => (format!("+{n}"), t.accent),
+            n => (format!("−{}", -n), t.nice),
+        };
+        row()
+            .role("group")
+            .label(format!("{}, {a}% of a typical month, {b}% of Targets", x.name))
+            .w(0.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .min_h(24.0)
+            .gap(6.0)
+            .center_y()
+            .child(el().size(9.0, 9.0).radius(2.5).fill(ink(i, x)))
+            .child(text(x.name.clone()).font(SMALL).color(t.ink).truncate().w(0.0).grow(1.0).min_w(0.0))
+            .child(text(if a == b { format!("{a}%") } else { format!("{a} to {b}%") }).font(SMALL).color(t.muted))
+            .children((!moved.0.is_empty()).then(|| text(moved.0).font(SMALL_BOLD).color(moved.1)))
+    });
+    let inside = col().w_full().pt(10.0).gap(6.0).child(bar("Typical", |x| x.typical_share)).child(bar("Targets", |x| x.target_share)).child(super::parts::pairs(keys.collect(), 18.0, f).pt(4.0));
+    Some(col().key("mix").w_full().child(super::parts::heading("Everyday shares", None, f)).child(inside))
+}
+
+/// Figures a month to a row, the newest first: the last six until the rest are asked for.
+fn table(names: &[&'static str], all: Vec<(String, Vec<(String, Color)>)>, every: bool, f: Frame) -> El {
+    let t = f.t;
+    let n = all.len();
+    let longest = all.iter().flat_map(|x| &x.1).map(|c| super::parts::wide(&c.0, SMALL_BOLD.size) * 1.08 + 12.0).fold(0.0, f32::max);
+    let wide = longest.max(if f.tight() { 62.0 } else { 78.0 });
+    // Each column as wide as its longest figure, while the months still fit beside them.
+    let columns = !f.narrow() && wide * names.len() as f32 + 76.0 <= f.width - 2.0 * space::EDGE;
+    let mut head = row().w_full().a11y_hidden().child(el().w(0.0).grow(1.0));
+    for name in names {
+        head = head.child(row().w(wide).justify_end().child(text(*name).font(FINE).color(t.muted)));
     }
-    r
+    let lines = all.into_iter().take(if every || n <= 7 { n } else { 6 }).map(|(month, cells)| {
+        let said = cells.iter().zip(names).filter(|(c, _)| !c.0.is_empty()).map(|(c, n)| format!("{n} {}", c.0)).collect::<Vec<_>>().join(", ");
+        let mut r = row().role("group").label(format!("{month}. {said}")).w_full().min_h(32.0).center_y();
+        if !columns {
+            // No room for columns: each figure says what it is.
+            let mut under = row().w_full().gap(12.0).flex_wrap();
+            for ((x, ink), name) in cells.into_iter().zip(names).filter(|(c, _)| !c.0.is_empty()) {
+                under = under.child(text(format!("{name} {x}")).font(SMALL).color(ink));
+            }
+            return r.child(col().w_full().py(5.0).child(text(month).font(SMALL_BOLD).color(t.ink)).child(under));
+        }
+        r = r.child(text(month).font(SMALL).color(t.ink).truncate().w(0.0).grow(1.0).min_w(0.0));
+        for (x, ink) in cells {
+            r = r.child(row().w(wide).justify_end().child(text(x).font(SMALL_BOLD).color(ink)));
+        }
+        r
+    });
+    let more = (n > 7).then(|| super::tiles::more("all-months", every, f).on_press(|s: &mut State| s.looks.months = !s.looks.months));
+    col().key("by-month").w_full().children(columns.then_some(head)).child(rows(lines, f)).children(more)
+}
+
+/// The Stores behind a Category, each to put elsewhere for good, or to give a Tag of its own.
+fn stores(s: &State, name: &str, f: Frame) -> Option<El> {
+    let t = f.t;
+    let Some(x) = s.stores_in(name) else {
+        return s.unseen().map(|code| super::explore::missed(code, f));
+    };
+    // A rule just changed says more than the list, until that's here again.
+    let rule = |x: &StoreIn| s.rules.iter().flat_map(|r| &r.rules).find(|r| r.store.eq_ignore_ascii_case(&x.store) && r.source.as_ref() == Some(&x.source)).cloned();
+    let list: Vec<_> = x.stores.iter().map(|x| (x, rule(x))).filter(|(_, r)| r.as_ref().and_then(|r| r.category.as_ref()).is_none_or(|c| c == name)).collect();
+    if list.is_empty() && x.moved == 0 {
+        return None;
+    }
+    let n = list.len();
+    let shown = if s.looks.stores || n <= 6 { n } else { 5 };
+    let lines = list.into_iter().take(shown).map(|(x, r)| {
+        let tag = r.as_ref().map_or(x.tag, |r| r.tag);
+        let times = if x.purchases == 1 { "1 purchase".to_string() } else { format!("{} purchases", x.purchases) };
+        let mut under = vec![times];
+        if x.source != name {
+            under.push(if x.source == crate::demo::UNSORTED { "by your rule".into() } else { format!("{} to your bank", x.source) });
+        }
+        under.extend(tag.map(|t| t.word().to_string()));
+        let (under, amount) = (under.join(" · "), dollars(x.amount, false));
+        let (to, from) = (StoreIn { tag, ..x.clone() }, name.to_string());
+        thing(Thing::Rule, x.store.clone()).under(under.clone(), tag.map_or(t.muted, |x| t.tag(x))).amount(amount.clone(), t.ink, f).build(Some(format!("in-{}-{}", x.store, x.source)), format!("{}, {amount}, {under}", x.store), f).description("Changes where it goes").on_press(move |s: &mut State| s.open_store(&to, &from))
+    });
+    let end = text(if x.months == 1 { "1 month".into() } else { format!("{} months", x.months) }).font(FINE).color(t.muted);
+    let more = (n > 6).then(|| super::tiles::more("all-stores", s.looks.stores, f).on_press(|s: &mut State| s.looks.stores = !s.looks.stores));
+    let moved = (x.moved > 0).then(|| text(format!("And {} moved here one at a time", if x.moved == 1 { "1 purchase".into() } else { format!("{} purchases", x.moved) })).font(SMALL).color(t.muted).wrap().pt(6.0));
+    Some(part("Stores", Some(end), lines, f).children(more).children(moved))
 }
 
 // ------------------------------------------------------------ A Category
@@ -206,36 +332,43 @@ fn picked_line(month: String, amount: String, ink: Color, f: Frame) -> El {
         .child(text(amount).font(BODY_BOLD).color(ink))
 }
 
+/// A page's figure, what it is, and what changes it, on one line.
+pub fn headed(key: &'static str, value: String, what: &str, ink: Color, change: Option<El>, f: Frame) -> El {
+    // A long figure in large text has its line to itself.
+    let long = change.is_some() && super::parts::wide(&value, super::parts::hero(&value, f).size) * 1.08 + 145.0 > f.width - 2.0 * space::EDGE;
+    if long {
+        return col().w_full().child(total(key, value, ink, f)).child(row().w_full().gap(10.0).center_y().justify_between().child(text(what.to_string()).font(SMALL).color(f.t.muted).wrap().shrink().min_w(0.0)).children(change));
+    }
+    let said = row().gap(8.0).flex_wrap().items_baseline().w(0.0).grow(1.0).min_w(0.0).child(total(key, value, ink, f)).child(text(what.to_string()).font(SMALL).color(f.t.muted).wrap().shrink().min_w(0.0));
+    row().w_full().gap(10.0).center_y().child(said).children(change)
+}
+
 pub fn category(s: &State, f: Frame) -> El {
     let t = f.t;
-    let (Some(p), Some(c)) = (&s.plan, s.plan_category(&s.looking)) else { return page("category-page", el(), col(), f) };
+    let (Some(p), Some(c)) = (&s.plan, s.plan_category(&s.looking)) else { return page("category-page", String::new(), None, el(), col(), f) };
     let typical = c.typical.get(s.span).copied().unwrap_or(0);
-    let mut top = col().w_full().gap(2.0).child(text(c.name.clone()).role("heading").font(TITLE).color(t.ink).wrap());
-    let change = action("change-target", if c.target.is_some() { "Change Target" } else { "Set a Target" }, f).on_press(|s: &mut State| {
+    let change = tool("change-target", if c.target.is_some() { "Change" } else { "Set a Target" }, None, f).label(if c.target.is_some() { "Change Target" } else { "Set a Target" }).on_press(|s: &mut State| {
         let name = s.looking.clone();
         s.target_form(&name);
     });
-    if let Some(x) = c.target {
-        top = top.child(total("target", dollars(x, x % 100 != 0), t.ink, f)).child(
-            row().w_full().flex_wrap().justify_between().center_y().child(text("a month").font(BODY).color(t.muted)).child(change),
-        );
-    } else {
-        top = top.child(change);
-    }
-    let mut inside = col().gap(32.0).child(top);
+    let top = match c.target {
+        Some(x) => headed("target", dollars(x, x % 100 != 0), "Target a month", t.ink, Some(change), f),
+        None => row().w_full().justify_between().center_y().child(text("No Target").font(BODY).color(t.muted)).child(change),
+    };
+    let mut inside = col().gap(space::PAGE_PARTS).child(top);
 
     if c.all.iter().any(|x| *x != 0) {
         let last = c.everyday.len().saturating_sub(1);
         let at = s.picked.unwrap_or(last).min(last);
         let (everyday, all) = (c.everyday[at], c.all[at]);
         let over = c.target.is_some_and(|x| everyday > x);
-        let shown = c.everyday.iter().zip(&c.all).map(|(e, a)| Bar { parts: vec![(*e, if c.target.is_some_and(|x| *e > x) { t.over } else { t.accent }), (*a - *e, t.planned)] }).collect();
+        let shown = c.everyday.iter().zip(&c.all).zip(&p.months).map(|((e, a), m)| Bar { month: m.clone(), parts: vec![(*e, if c.target.is_some_and(|x| *e > x) { t.over } else { t.accent }), (*a - *e, t.planned)] }).collect();
         let (from, to) = (p.months.first().map_or("", |m| month_name(m)), p.months.last().map_or("", |m| month_name(m)));
         let mut h = col()
             .w_full()
             .gap(12.0)
             .child(picked_line(month_title(&p.months[at], &p.today), dollars(everyday, false), if over { t.over } else { t.ink }, f))
-            .child(bars("months-chart", format!("{} by month, {from} to {to}", c.name), shown, c.target.map(|x| (x, t.ink)), at, 132.0, f));
+            .child(bars("months-chart", format!("{} by month, {from} to {to}", c.name), shown, c.target.map(|x| (x, t.ink)), at, 96.0, f));
         // A bill kept out of the Target is the violet part.
         if all != everyday {
             h = h.child(text(format!("and {} in planned bills", dollars(all - everyday, false))).font(SMALL).color(t.planned).wrap());
@@ -245,45 +378,73 @@ pub fn category(s: &State, f: Frame) -> El {
             let share = (c.target.unwrap_or(typical) as f64 / p.pay.monthly as f64 * 100.0).round();
             said += &format!(", and {} {share}% of your pay", if c.target.is_some() { "the Target is" } else { "that's" });
         }
+        if let Some(x) = c.target.filter(|x| *x != typical) {
+            let by = dollars((typical - x).abs(), false);
+            said += &format!(". It's usually {by} {} the Target", if typical > x { "over" } else { "under" });
+        }
         inside = inside.child(h.child(text(said).font(SMALL).color(t.muted).wrap()));
     }
-    if c.targets.len() > 1 {
-        let mut list = col().w_full().gap(12.0).child(heading("Targets", f));
-        for x in c.targets.iter().rev() {
-            list = list.child(
-                row()
-                    .w_full()
-                    .gap(12.0)
-                    .justify_between()
-                    .child(text(format!("From {}", month_title(&x.starts_month, &p.today))).font(BODY).color(t.muted).shrink().min_w(0.0))
-                    .child(text(dollars(x.amount, x.amount % 100 != 0)).font(BODY_BOLD).color(t.ink)),
-            );
+    inside = inside.children(stores(s, &c.name, f));
+    if c.all.iter().any(|x| *x != 0) {
+        let bills = c.everyday.iter().zip(&c.all).any(|(e, a)| e != a);
+        let mut names = vec!["Spent"];
+        if bills {
+            names.push("Bills");
         }
-        inside = inside.child(list);
+        if !c.targets.is_empty() {
+            names.push("Target");
+        }
+        let all = (0..p.months.len()).rev().map(|i| {
+            let (e, a, m) = (c.everyday[i], c.all[i], &p.months[i]);
+            // The Target there was then.
+            let target = c.targets.iter().rev().find(|x| x.starts_month <= *m).map(|x| x.amount);
+            let mut cells = vec![(dollars(e, false), if target.is_some_and(|x| e > x) { t.over } else { t.ink })];
+            if bills {
+                cells.push((if a == e { String::new() } else { dollars(a - e, false) }, t.planned));
+            }
+            if !c.targets.is_empty() {
+                cells.push((target.map_or(String::new(), |x| dollars(x, false)), t.muted));
+            }
+            (month_title(m, &p.today), cells)
+        });
+        inside = inside.child(col().w_full().child(super::parts::heading("Months", None, f)).child(table(&names, all.collect(), s.looks.months, f)));
+    }
+    if c.targets.len() > 1 {
+        let lines = c.targets.iter().rev().map(|x| {
+            row()
+                .w_full()
+                .min_h(36.0)
+                .gap(12.0)
+                .center_y()
+                .justify_between()
+                .child(text(format!("From {}", month_title(&x.starts_month, &p.today))).font(BODY).color(t.muted).shrink().min_w(0.0))
+                .child(text(dollars(x.amount, x.amount % 100 != 0)).font(BODY_BOLD).color(t.ink))
+        });
+        inside = inside.child(part("Targets", None, lines, f));
     }
     inside = inside.child(
         col()
             .w_full()
-            .gap(14.0)
+            .gap(6.0)
             .child(choose("tag", &tags(&t), c.tag, |s, x, tx| kind(s, Some(x), None, tx), f))
             .child(choose("group", &groups(&t), c.housing, |s, x, tx| kind(s, None, Some(x), tx), f)),
     );
     let name = c.name.clone();
-    let mut more = col().w_full().child(action("see-purchases", "See its purchases", f).on_press(move |s: &mut State, tx: &mut Tx| s.show_category(&name, tx)));
+    let mut more = vec![act("see-purchases", "See its purchases", f).on_press(move |s: &mut State, tx: &mut Tx| s.show_category(&name, tx))];
+    let mut edit = el();
     if c.name != crate::demo::UNSORTED {
         let (name, hidden) = (c.name.clone(), c.hidden);
-        more = more
-            .child(action("rename", "Rename", f).on_press(|s: &mut State| {
-                let name = s.looking.clone();
-                s.category_form(Some(&name));
-            }))
-            .child(action("hide", if hidden { "Show" } else { "Hide" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(Edit::Hide { name: name.clone(), hidden: !hidden }, tx)));
+        edit = tool("rename", "Rename", None, f).on_press(|s: &mut State| {
+            let name = s.looking.clone();
+            s.category_form(Some(&name));
+        });
+        more.push(now("hide", if hidden { "Show" } else { "Hide" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(Edit::Hide { name: name.clone(), hidden: !hidden }, tx)));
         if c.unused {
             let drop = Edit::Drop { name: c.name.clone(), tag: c.tag, housing: c.housing };
-            more = more.child(danger("delete", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)));
+            more.push(danger("delete", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)));
         }
     }
-    page("category-page", el(), inside.child(more), f)
+    page("category-page", c.name.clone(), Some(super::parts::mark((glyphs::of(&c.name), t.tag(c.tag)), 22.0)), edit, inside.child(above(rows(more, f), f)), f)
 }
 
 // ------------------------------------------------------------ Bills
@@ -291,97 +452,165 @@ pub fn category(s: &State, f: Frame) -> El {
 fn bills(p: &Plan, s: &State, f: Frame) -> El {
     let t = f.t;
     let mut c = col().key("the-bills");
-    if !p.bills.is_empty() && !p.forecast.is_empty() {
-        let at = s.picked.unwrap_or(0).min(p.forecast.len() - 1);
-        let m = &p.forecast[at];
-        let shown = p.forecast.iter().map(|m| Bar { parts: vec![(m.everyday + m.housing, t.accent), (m.planned, t.planned)] }).collect();
-        let mut h = col()
-            .w_full()
-            .gap(12.0)
-            .child(picked_line(month_title(&m.month, &p.today), dollars(m.everyday + m.housing + m.planned, false), t.ink, f))
-            .child(bars("ahead-chart", "The next 12 months: Targets, and the bills on top".into(), shown, None, at, 132.0, f));
-        // Its bills under it; the room stays when it has none, so the page doesn't jump under a finger.
-        let mut due = col().w_full().min_h(24.0).gap(6.0);
-        if m.bills.is_empty() {
-            due = due.child(text("Only your Targets").font(SMALL).color(t.muted));
-        }
-        for b in &m.bills {
-            due = due.child(
-                row()
-                    .w_full()
-                    .gap(12.0)
-                    .justify_between()
-                    .child(text(format!("{}{}", b.name, if b.paid { ", paid" } else { "" })).font(SMALL).color(t.planned).truncate().shrink().min_w(0.0))
-                    .child(text(dollars(b.amount, false)).font(SMALL).color(t.planned)),
-            );
-        }
-        h = h.child(due);
-        c = c.child(h);
-    }
-    for x in &p.suggestions {
-        let start = Bill { name: x.store.clone(), category: x.category.clone(), store: Some(x.store.clone()), amount: x.amount, cadence: x.cadence, anchor: x.next_due.clone(), ..Bill::new(&p.today) };
-        c = c.child(
-            card(format!("idea-{}", x.store), Thing::Bill, f)
-                .pt(16.0)
-                .pb(6.0)
-                .gap(4.0)
-                .child(text(format!("Is {} a bill?", x.store)).font(BODY_BOLD).color(t.ink).wrap())
-                .child(text(format!("{} {}, next about {}", dollars(x.amount, false), x.cadence.words().to_lowercase(), day(&x.next_due))).font(SMALL).color(t.muted).wrap())
-                .child(action(format!("plan-{}", x.store), "Plan for it", f).on_press(move |s: &mut State| s.bill_form(Some(start.clone())))),
-        );
-    }
-    for (status, name) in [(Status::Late, "Late"), (Status::Soon, "Coming up"), (Status::Later, "Later"), (Status::Paused, "Paused")] {
-        let rows: Vec<&BillLine> = p.bills.iter().filter(|b| b.status == status).collect();
-        if rows.is_empty() {
-            continue;
-        }
-        let mut list = col().key(name).w_full().gap(4.0).child(heading(name, f));
-        for b in rows {
-            list = list.child(line(b, p, f));
-        }
-        c = c.child(list);
-    }
-    let mut end = col().w_full().gap(4.0);
-    if p.set_aside > 0 {
-        end = end.child(text(format!("{} a month covers the ones that aren't monthly", dollars(p.set_aside, false))).font(SMALL).color(t.muted).wrap());
-    }
     if p.bills.is_empty() {
-        end = end.child(text("Add a bill and it's here before it's due.").font(BODY).color(t.muted).wrap());
+        c = c.child(text("Add a bill and it's here before it's due.").font(BODY).color(t.muted).wrap());
+    } else {
+        let all = p.by_cadence.clone().unwrap_or_else(|| crate::bills::groups(&p.bills));
+        let (now, other) = if s.by_date { ("By date", "how often") } else { ("How often", "date") };
+        let order = words("bills-order", now, Some(&icons::ORDER), None, t.accent).label(format!("In order of: {now}")).description(format!("Changes to {other}")).on_press(|s: &mut State, tx: &mut Tx| s.turn_bills(tx));
+        let sum = headed("bills-monthly", dollars(all.monthly, false), &format!("a month · {} a year", dollars(all.yearly, false)), t.ink, Some(order), f);
+        c = c.child(col().w_full().gap(8.0).child(sum).children(ahead(p, s, f)));
+        c = if s.by_date { c.children(by_date(p, s, f)) } else { c.children(all.groups.iter().map(|g| group(g, p, f))) };
     }
-    c.child(end.child(action("new-bill", "New bill", f).on_press(|s: &mut State| s.bill_form(None))))
+    if !p.suggestions.is_empty() {
+        let ideas = p.suggestions.iter().map(|x| {
+            let start = Bill { name: x.store.clone(), category: x.category.clone(), store: Some(x.store.clone()), amount: x.amount, cadence: x.cadence, anchor: x.next_due.clone(), ..Bill::new(&p.today) };
+            let words = col()
+                .w(0.0)
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(text(format!("Is {} a bill?", x.store)).font(BODY_BOLD).color(t.ink).wrap())
+                .child(text(format!("{} {}, next about {}", dollars(x.amount, false), x.cadence.words().to_lowercase(), day(&x.next_due, &p.today))).font(SMALL).color(t.muted).wrap())
+                // What it's known by.
+                .children((!x.charges.is_empty()).then(|| text(x.charges.iter().map(|c| format!("{} {}", day(&c.date, &p.today), dollars(c.amount, false))).collect::<Vec<_>>().join(", ")).font(FINE).color(t.muted).wrap()));
+            row().key(format!("idea-{}", x.store)).w_full().min_h(TOUCH).py(4.0).gap(10.0).center_y().child(words).child(tool(format!("plan-{}", x.store), "Plan for it", None, f).on_press(move |s: &mut State| s.bill_form(Some(start.clone()))))
+        });
+        c = c.child(above(rows(ideas, f), f));
+    }
+    c
 }
 
-fn line(b: &BillLine, p: &Plan, f: Frame) -> El {
+/// A year of bills: what's paid every month, and on it what isn't, so the heavy months and why are plain.
+fn ahead(p: &Plan, s: &State, f: Frame) -> Option<El> {
     let t = f.t;
-    let late = b.status == Status::Late;
-    let when = match &b.next {
-        Some(d) => format!("{}, {}", day(d), away(d, &p.today)),
-        None => b.plan.cadence.words().into(),
+    let months: Vec<_> = p.by_month.iter().filter(|m| m.month >= p.month).collect();
+    if months.iter().all(|m| m.monthly + m.rest == 0) {
+        return None;
+    }
+    let at = s.picked.unwrap_or(0).min(months.len() - 1);
+    let m = months[at];
+    let shown = months.iter().map(|m| Bar { month: m.month.clone(), parts: vec![(m.monthly, t.muted), (m.rest, t.planned)] }).collect();
+    let said = months.iter().map(|m| format!("{} {}", month_name(&format!("{}-01", m.month)), dollars(m.monthly + m.rest, false))).collect::<Vec<_>>().join(", ");
+    // The chart's two colours are named by what the month has of each.
+    let part = |name: String, amount: i64, ink: Color| row().max_w_full().gap(5.0).center_y().child(el().size(8.0, 8.0).radius(4.0).fill(ink)).child(text(name).font(SMALL).color(t.muted).truncate().shrink().min_w(0.0)).child(text(dollars(amount, false)).font(SMALL_BOLD).color(t.ink));
+    let mut has = row().w_full().min_h(40.0).gap(12.0).flex_wrap();
+    if m.monthly > 0 {
+        has = has.child(part("Monthly".into(), m.monthly, t.muted));
+    }
+    for d in &m.bills {
+        if let Some(b) = p.bills.iter().find(|b| b.plan.id == d.plan).filter(|b| b.plan.cadence != Cadence::Monthly) {
+            has = has.child(part(b.plan.name.clone(), d.amount, t.planned));
+        }
+    }
+    let read = row().key("picked").role("status").w_full().gap(8.0).items_baseline().child(text(month_title(&m.month, &p.today)).font(BODY_BOLD).color(t.ink)).child(text(dollars(m.monthly + m.rest, false)).font(BODY).color(t.ink));
+    Some(col().key("ahead").w_full().gap(6.0).child(read).child(has.my(-2.0)).child(bars("ahead-chart", said, shown, None, at, 74.0, f)))
+}
+
+/// How a bill's row reads beside its name: overdue only when nothing explains why it isn't paid.
+fn state(b: &BillLine, today: &str, t: &Theme) -> Option<(String, Color)> {
+    match (&b.unpaid, b.status) {
+        (_, Status::Paused) => Some(("paused".into(), t.muted)),
+        // Too long ago for a payment to match by itself.
+        (u, _) if b.next.is_none() && b.over(today).is_some() => Some((
+            match (b.over(today), u) {
+                (Some(true), _) => "paid",
+                (_, Some(Unpaid::Maybe { .. })) => "looks paid",
+                _ => "no payment found",
+            }
+            .into(),
+            t.muted,
+        )),
+        (Some(Unpaid::Late), _) => Some(("overdue".into(), t.over)),
+        (Some(Unpaid::Maybe { .. }), _) => Some(("looks paid".into(), t.muted)),
+        (Some(_), _) => Some(("due".into(), t.muted)),
+        _ => None,
+    }
+}
+
+/// The bills paid as often as each other: what they come to, then when each is.
+fn group(g: &BillGroup, p: &Plan, f: Frame) -> El {
+    let t = f.t;
+    let sum = match g.cadence {
+        Cadence::Monthly | Cadence::Once => dollars(g.total, false),
+        _ => format!("{} · {} a month", dollars(g.total, false), dollars(g.monthly, false)),
     };
-    let id = b.plan.id.clone();
-    let said = format!("{}, {}, {when}", b.plan.name, dollars(b.plan.amount, false));
-    thing(Thing::Bill, b.plan.name.clone())
-        .quiet(b.status == Status::Paused)
-        .under(when, if late { t.over } else { t.muted })
-        .amount(dollars(b.plan.amount, false), t.ink, f)
-        .build(Some(format!("bill-{}", b.plan.id)), said, f)
-        .on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Bill, &id, tx))
+    let all: Vec<(&BillLine, String)> = g.plans.iter().filter_map(|id| p.bills.iter().find(|b| b.plan.id == *id)).map(|b| (b, b.said(&p.today))).collect();
+    // As wide as its longest, so names line up.
+    let w = dates_w(all.iter().map(|x| x.1.as_str()));
+    let lines = all.into_iter().map(|(b, when)| {
+        let (id, state) = (b.plan.id.clone(), state(b, &p.today, &t));
+        let quiet = !b.plan.active || b.over(&p.today) == Some(true);
+        let said = format!("{}, {}, {}{}", b.plan.name, dollars(b.plan.amount, false), when, state.as_ref().map_or(String::new(), |s| format!(", {}", s.0)));
+        let r = thing(Thing::Bill, b.plan.name.clone()).quiet(quiet).amount(dollars(b.plan.amount, false), if quiet { t.muted } else { t.ink }, f);
+        // Two or more dates have no room beside a name in large text.
+        let r = match (f.tight() && w > 100.0, state) {
+            (true, state) => r.under(state.map_or(when.clone(), |s| format!("{when} · {}", s.0)), t.planned),
+            (_, Some((words, ink))) => r.due_in(&when, t.planned, w).under(words, ink),
+            _ => r.due_in(&when, t.planned, w),
+        };
+        r.build(Some(format!("bill-{id}")), said, f).on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Bill, &id, tx))
+    });
+    part(g.cadence.group(), Some(text(sum).font(SMALL).color(t.muted)), lines, f).key(format!("bills-{}", g.cadence.group()))
+}
+
+/// Every due date in order, under its month.
+fn by_date(p: &Plan, s: &State, f: Frame) -> Vec<El> {
+    let t = f.t;
+    let n = if s.looks.months { p.by_month.len() } else { 3 };
+    let mut out: Vec<El> = p.by_month.iter().take(n).filter(|m| !m.bills.is_empty()).map(|m| {
+        let lines = m.bills.iter().filter_map(|d| Some((d, p.bills.iter().find(|b| b.plan.id == d.plan)?))).map(|(d, b)| {
+            let paid = d.paid.is_some();
+            let state = if paid { Some(("paid".to_string(), t.muted)) } else if b.next.as_ref() == Some(&d.due) {
+                state(b, &p.today, &t)
+            } else {
+                // Too long ago for a payment to match now.
+                (d.due.as_str() < p.today.as_str()).then(|| ("no payment found".into(), t.muted))
+            };
+            let (id, when) = (d.plan.clone(), day_named(&d.due));
+            let said = format!("{}, {}, {when}{}", b.plan.name, dollars(d.amount, false), state.as_ref().map_or(String::new(), |s| format!(", {}", s.0)));
+            let r = thing(Thing::Bill, b.plan.name.clone()).quiet(paid).due(&when, if paid { t.muted } else { t.planned }).amount(dollars(d.amount, false), if paid { t.muted } else { t.ink }, f);
+            let r = match state {
+                Some((words, ink)) => r.under(words, ink),
+                None => r,
+            };
+            r.build(Some(format!("due-{id}-{}", d.due)), said, f).on_press(move |s: &mut State, tx: &mut Tx| s.open_page(Page::Bill, &id, tx))
+        });
+        // A year ahead is this month's name again.
+        let again = p.by_month.iter().any(|x| x.month < m.month && x.month.get(5..) == m.month.get(5..));
+        let name = if again { format!("{} {}", month_name(&m.month), &m.month[..4]) } else { month_title(&m.month, &p.today) };
+        part(&name, Some(text(dollars(m.monthly + m.rest, false)).font(SMALL).color(t.muted)), lines, f).key(format!("due-{}", m.month))
+    }).collect();
+    if p.by_month.len() > 3 {
+        out.push(super::tiles::more("bills-months", s.looks.months, f).mt(-10.0).on_press(|s: &mut State| s.looks.months = !s.looks.months));
+    }
+    out
 }
 
 pub fn bill(s: &State, f: Frame) -> El {
     let t = f.t;
     let found = s.plan.as_ref().and_then(|p| Some((p, p.bills.iter().find(|b| b.plan.id == s.looking)?)));
-    let Some((p, b)) = found else { return page("bill-page", el(), col(), f) };
+    let Some((p, b)) = found else { return page("bill-page", String::new(), None, el(), col(), f) };
     let plan = b.plan.clone();
     let edit = {
         let plan = plan.clone();
-        action("edit-bill", "Edit", f).on_press(move |s: &mut State| s.bill_form(Some(plan.clone())))
+        tool("edit-bill", "Edit", None, f).on_press(move |s: &mut State| s.bill_form(Some(plan.clone())))
     };
     let next = match (&b.next, b.status) {
         (_, Status::Paused) => ("Paused".to_string(), t.muted),
-        (Some(d), Status::Late) => (format!("Due {}, no payment yet", day(d)), t.over),
-        (Some(d), _) => (format!("Due {}, {}", day(d), away(d, &p.today)), t.ink),
-        (None, _) => ("Nothing more due".into(), t.muted),
+        (Some(d), _) if d.as_str() < p.today.as_str() => match &b.unpaid {
+            Some(Unpaid::Late) => (format!("Overdue since {}: no payment found", day(d, &p.today)), t.over),
+            Some(Unpaid::Behind { account, last }) => (format!("Due {}. {} has nothing since {}, so it may be paid", day(d, &p.today), s.account(account).map_or(account.as_str(), |a| a.shown()), day(last, &p.today)), t.ink),
+            Some(Unpaid::Maybe { charge }) => (format!("Due {}. {} on {} looks like it, {}", day(d, &p.today), charge.store, day(&charge.date, &p.today), dollars(charge.amount, charge.amount % 100 != 0)), t.ink),
+            _ => (format!("Due {}, not posted yet", day(d, &p.today)), t.ink),
+        },
+        (Some(d), _) => (format!("Due {}, {}", day(d, &p.today), away(d, &p.today)), t.ink),
+        (None, _) => match (b.over(&p.today), &b.unpaid) {
+            (Some(true), _) => ("Paid".into(), t.muted),
+            (Some(false), Some(Unpaid::Maybe { charge })) => (format!("Was due {}. {} on {} looks like it, {}", b.said(&p.today), charge.store, day(&charge.date, &p.today), dollars(charge.amount, charge.amount % 100 != 0)), t.ink),
+            (Some(false), _) => (format!("Was due {}. No payment found", b.said(&p.today)), t.ink),
+            _ => ("Nothing more due".into(), t.muted),
+        },
     };
     let counts = if b.in_target {
         format!("Part of the {} Target", plan.category)
@@ -392,53 +621,52 @@ pub fn bill(s: &State, f: Frame) -> El {
     };
     let top = col()
         .w_full()
-        .gap(2.0)
-        .child(text(plan.name.clone()).role("heading").font(TITLE).color(t.ink).wrap())
-        .child(total("bill-amount", dollars(plan.amount, plan.amount % 100 != 0), t.ink, f))
-        .child(text(plan.cadence.words()).font(BODY).color(t.muted))
-        .child(text(next.0).font(BODY_BOLD).color(next.1).wrap().mt(14.0))
-        .child(text(counts).font(BODY).color(t.muted).wrap());
-    let mut inside = col().gap(32.0).child(top);
-    inside = inside.child(
-        col().w_full().gap(12.0).child(fact("Category", plan.category.clone(), f)).child(fact("Paid to", plan.store.clone().unwrap_or_else(|| "Any Store, by amount".into()), f)),
-    );
+        .gap(3.0)
+        .child(headed("bill-amount", dollars(plan.amount, plan.amount % 100 != 0), &plan.cadence.words().to_lowercase(), t.ink, None, f))
+        .child(text(next.0).font(BODY_BOLD).color(next.1).wrap())
+        .child(text(counts).font(SMALL).color(t.muted).wrap());
+    // One tap, and it's known by that from now on.
+    let yes = matches!(b.unpaid, Some(Unpaid::Maybe { .. })).then(|| {
+        let id = plan.id.clone();
+        tool("paid-by", "Yes, that's it", None, f).on_press(move |s: &mut State, tx: &mut Tx| s.paid_by(&id, tx))
+    });
+    let mut inside = col().gap(space::PAGE_PARTS).child(top.children(yes));
+    inside = inside.child(above(rows([fact("Category", plan.category.clone(), f), fact("Paid to", plan.store.clone().unwrap_or_else(|| "Any Store, by amount".into()), f)], f), f));
     if plan.active && !b.paid.is_empty() {
-        let mut list = col().w_full().gap(12.0).child(heading("Payments", f));
-        for x in b.paid.iter().take(12) {
+        let mut list = vec![];
+        // Back to the first payment known: before that, there's nothing it was ever matched to.
+        let known = b.paid.iter().rposition(|x| x.date.is_some() || x.waiting).map_or(0, |i| i + 1);
+        for x in b.paid.iter().take(known.min(12)) {
             let (said, ink) = match (&x.date, x.amount) {
-                (Some(d), Some(a)) => (format!("{} on {}", dollars(a, a % 100 != 0), day(d)), t.ink),
+                (Some(d), Some(a)) => (format!("{} on {}", dollars(a, a % 100 != 0), day(d, &p.today)), t.ink),
                 _ if x.waiting => ("Waiting".into(), t.muted),
-                _ => ("None found".into(), t.over),
+                _ => ("None found".into(), t.muted),
             };
-            let year = if x.due.get(..4) == p.today.get(..4) { String::new() } else { format!(", {}", x.due.get(..4).unwrap_or("")) };
-            list = list.child(row().w_full().gap(12.0).justify_between().child(text(format!("Due {}{year}", day(&x.due))).font(BODY).color(t.muted)).child(text(said).font(BODY).color(ink).truncate().shrink().min_w(0.0)));
+            list.push(row().w_full().min_h(36.0).py(5.0).gap(12.0).center_y().justify_between().child(text(format!("Due {}", day(&x.due, &p.today))).font(BODY).color(t.muted)).child(text(said).font(BODY).color(ink).wrap().shrink().min_w(0.0)));
         }
-        inside = inside.child(list);
+        if !list.is_empty() {
+            inside = inside.child(part("Payments", None, list, f));
+        }
     }
     let (pause, drop) = (Edit::Bill { to: Some(Bill { active: !plan.active, ..plan.clone() }), was: Some(plan.clone()) }, Edit::Bill { to: None, was: Some(plan.clone()) });
-    let more = col()
-        .w_full()
-        .child(action("pause-bill", if plan.active { "Pause" } else { "Resume" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(pause.clone(), tx)))
-        .child(danger("delete-bill", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)));
-    page("bill-page", edit, inside.child(more), f)
+    let more = [
+        now("pause-bill", if plan.active { "Pause" } else { "Resume" }, f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(pause.clone(), tx)),
+        danger("delete-bill", "Delete", f).on_press(move |s: &mut State, tx: &mut Tx| s.edit(drop.clone(), tx)),
+    ];
+    page("bill-page", plan.name.clone(), None, edit, inside.child(above(rows(more, f), f)), f)
 }
 
 // ------------------------------------------------------------ Pay
 
 pub fn pay(s: &State, f: Frame) -> El {
     let t = f.t;
-    let Some(p) = &s.plan else { return page("pay-page", el(), col(), f) };
-    let top = col()
-        .w_full()
-        .gap(2.0)
-        .child(text("Take-home pay").role("heading").font(TITLE).color(t.ink).wrap())
-        .child(total("pay-monthly", dollars(p.pay.monthly, false), t.ink, f))
-        .child(text("a month, averaged over the year").font(BODY).color(t.muted).wrap());
-    let mut list = col().w_full();
+    let Some(p) = &s.plan else { return page("pay-page", String::new(), None, el(), col(), f) };
+    let top = headed("pay-monthly", dollars(p.pay.monthly, false), "a month, over the year", t.ink, None, f);
+    let mut list = vec![];
     for x in &p.pay.schedules {
         let (one, n) = (x.schedule.clone(), &x.schedule);
-        let words = format!("{}, next {}", n.cadence.words(), day(&x.next));
-        list = list.child(
+        let words = format!("{}, next {}", n.cadence.words(), day(&x.next, &p.today));
+        list.push(
             thing(Thing::Pay, n.name.clone())
                 .under(words.clone(), t.muted)
                 .amount(dollars(n.amount, n.amount % 100 != 0), t.ink, f)
@@ -446,21 +674,63 @@ pub fn pay(s: &State, f: Frame) -> El {
                 .on_press(move |s: &mut State| s.pay_form(Some(one.clone()))),
         );
     }
-    let mut inside = col().gap(32.0).child(top);
+    let mut inside = col().gap(space::PAGE_PARTS).child(top);
+    let mut by_month = None;
     if p.pay.monthly > 0 && !p.pay.months.is_empty() {
         let last = p.pay.months.len() - 1;
         let at = s.picked.unwrap_or(last).min(last);
         let m = &p.pay.months[at];
-        let shown = p.pay.months.iter().map(|m| Bar { parts: vec![(m.spent, if m.left < 0 { t.over } else { t.accent })] }).collect();
+        let shown = p.pay.months.iter().map(|m| Bar { month: m.month.clone(), parts: vec![(m.spent, if m.left < 0 { t.over } else { t.accent })] }).collect();
         let left = if m.left < 0 { format!("{} over", dollars(-m.left, false)) } else { format!("{} left", dollars(m.left, false)) };
         inside = inside.child(
             col()
                 .w_full()
                 .gap(12.0)
                 .child(picked_line(month_title(&m.month, &p.today), left, if m.left < 0 { t.over } else { t.accent }, f))
-                .child(bars("pay-chart", "What each month spent, against the pay".into(), shown, Some((p.pay.monthly, t.ink)), at, 132.0, f))
+                .child(bars("pay-chart", "What each month spent, against the pay".into(), shown, Some((p.pay.monthly, t.ink)), at, 96.0, f))
                 .child(text(format!("{} came in, {} went out", dollars(m.received, false), dollars(m.spent, false))).font(SMALL).color(t.muted).wrap()),
         );
+        let all = p.pay.months.iter().rev().map(|m| (month_title(&m.month, &p.today), vec![(dollars(m.received, false), t.muted), (dollars(m.spent, false), t.ink), (dollars(m.left, false), if m.left < 0 { t.over } else { t.accent })]));
+        by_month = Some(col().w_full().child(super::parts::heading("Months", None, f)).child(table(&["Pay", "Spent", "Left"], all.collect(), s.looks.months, f)));
     }
-    page("pay-page", el(), inside.child(list.child(action("new-pay", "Add pay", f).on_press(|s: &mut State| s.pay_form(None)))), f)
+    if !list.is_empty() {
+        inside = inside.child(part("Paydays", None, list, f));
+    }
+    inside = inside.children(by_month);
+    page("pay-page", "Take-home pay".into(), None, tool("new-pay", "Add pay", None, f).on_press(|s: &mut State| s.pay_form(None)), inside, f)
+}
+
+#[cfg(test)]
+mod one_off_tests {
+    use super::*;
+
+    fn one_off(anchor: &str, paid: bool) -> (State, String) {
+        let mut s = State::demo();
+        let p = s.plan.as_mut().unwrap();
+        p.today = "2026-12-31".into();
+        let b = p.bills.iter_mut().find(|b| b.plan.cadence == Cadence::Once).unwrap();
+        (b.plan.anchor, b.next, b.unpaid) = (anchor.into(), None, None);
+        b.paid = vec![crate::model::Due { due: anchor.into(), date: paid.then(|| anchor.into()), amount: paid.then_some(100), waiting: false }];
+        let id = b.plan.id.clone();
+        (s, id)
+    }
+
+    #[test]
+    fn a_one_off_gone_by_is_never_still_to_come() {
+        for (paid, words) in [(false, "no payment found"), (true, "paid")] {
+            let (s, id) = one_off("2026-11-27", paid);
+            let p = s.plan.as_ref().unwrap();
+            let b = p.bills.iter().find(|b| b.plan.id == id).unwrap();
+            assert_eq!(state(b, &p.today, &crate::ui::theme::theme(true)).unwrap().0, words);
+        }
+    }
+
+    #[test]
+    fn a_one_offs_year_is_there_only_when_its_needed() {
+        for (anchor, said) in [("2026-11-27", "Nov 27"), ("2027-11-27", "Nov 27"), ("2028-11-27", "Nov 27 ’28"), ("2025-11-27", "Nov 27 ’25")] {
+            let (s, id) = one_off(anchor, false);
+            let p = s.plan.as_ref().unwrap();
+            assert_eq!(p.bills.iter().find(|b| b.plan.id == id).unwrap().said(&p.today), said);
+        }
+    }
 }

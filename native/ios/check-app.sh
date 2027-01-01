@@ -42,6 +42,7 @@ if otool -L "$exe" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/Syst
 codesign -d --entitlements - --xml "$app" 2>/dev/null > "$tmp/ent"
 ent() { plutil -extract "$1" raw -o - "$tmp/ent" 2>/dev/null || true; }
 [ "$(ent 'com\.apple\.developer\.associated-domains.0')" = webcredentials:budgy.bid ] && ok "associated domain" || no "associated domain missing: sign-in would use the fallback"
+[ "$(ent 'com\.apple\.developer\.associated-domains.1')" = applinks:budgy.bid ] && ok "invitation links" || no "invitation links would open in the browser"
 
 # Every "required reason" API the binary calls must be declared.
 privacy="$app/PrivacyInfo.xcprivacy"

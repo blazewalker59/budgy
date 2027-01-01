@@ -4,12 +4,12 @@ use rune::{El, TextEdit, Tx, col, el, icon, row, text};
 
 use super::accounts::{chip, paint};
 use super::forms::{calendar, fact, field, head, money, save};
-use super::parts::{action, choose, danger, main_action};
+use super::parts::{action, choice, choose, danger, main_action, rows};
 use super::theme::{motion, *};
 use super::{Frame, TOUCH, icons, tiles};
 use crate::accounts::{AccountForm, BalanceForm, COLORS, MoneyForm, Part};
 use crate::demo::UNSORTED;
-use crate::model::{Kind, Use, day, day_year};
+use crate::model::{Kind, Use, day};
 use crate::plan::Form;
 use crate::state::State;
 
@@ -59,6 +59,18 @@ pub fn inside(s: &State, form: &Form, f: Frame) -> Option<(&'static str, El)> {
                 .child(danger("delete-label", "Delete", f).on_press(|s: &mut State, tx: &mut Tx| s.delete_label(tx)));
             ("Label", c)
         }
+        Form::Name { it, every } => ("Where it goes", super::worth::name_sheet(s, it, *every, f)),
+        Form::Starting { account, n } => (
+            "Remove",
+            col()
+                .key("sure-starting")
+                .w_full()
+                .gap(12.0)
+                .child(head(format!("Remove {n} purchase{} from {account}?", if *n == 1 { "" } else { "s" }), f))
+                .child(text("They came with the first import. Their Categories and notes go too, and this can't be undone.").font(BODY).color(t.muted).wrap())
+                .child(main_action("sure-remove", "Remove", true, true, f).on_press(|s: &mut State, tx: &mut Tx| s.delete_account(tx)))
+                .child(row().w_full().justify_center().child(action("keep-starting", "Keep them", f).on_press(|s: &mut State| s.form = None))),
+        ),
         Form::Sure { account } => (
             "Delete",
             col()
@@ -90,7 +102,7 @@ fn balance(s: &State, b: &BalanceForm, f: Frame) -> El {
     let title = text(s.account(&b.account).map_or(b.account.clone(), |a| a.shown().to_string())).role("heading").font(HEAD).color(t.ink).wrap();
     let c = col().key("balance-form").w_full().gap(14.0).child(title).child(text(what).font(SMALL).color(t.muted)).child(money(&b.amount, what, balance_of, f).key("balance-money"));
     if b.old {
-        return c.child(text(day_year(&b.date, &s.today)).font(BODY_BOLD).color(t.ink)).child(save(s, f)).child(danger("delete-balance", "Delete", f).on_press(|s: &mut State, tx: &mut Tx| s.delete_balance(tx)));
+        return c.child(text(day(&b.date, &s.today)).font(BODY_BOLD).color(t.ink)).child(save(s, f)).child(danger("delete-balance", "Delete", f).on_press(|s: &mut State, tx: &mut Tx| s.delete_balance(tx)));
     }
     let open = |s: &mut State, tx: &mut Tx| {
         tx.blur();
@@ -98,7 +110,7 @@ fn balance(s: &State, b: &BalanceForm, f: Frame) -> El {
             b.picking = true;
         }
     };
-    c.child(fact("balance-on", "As of", if b.date == s.today { "Today".into() } else { day_year(&b.date, &s.today) }, f).on_press(open)).child(save(s, f))
+    c.child(fact("balance-on", "As of", if b.date == s.today { "Today".into() } else { day(&b.date, &s.today) }, f).on_press(open)).child(save(s, f))
 }
 
 /// The ten colours a label can have.
@@ -120,24 +132,6 @@ fn colors(now: &str, pick: impl Fn(&mut State, String) + Copy + 'static, f: Fram
     r
 }
 
-/// One of a list, ticked if it's the one.
-fn choice(key: String, name: String, on: bool, f: Frame) -> El {
-    let t = f.t;
-    row()
-        .key(key)
-        .role("radio")
-        .label(name.clone())
-        .checked(on)
-        .focusable(true)
-        .w_full()
-        .min_h(50.0)
-        .gap(12.0)
-        .center_y()
-        .justify_between()
-        .child(text(name).font(if on { BODY_BOLD } else { BODY }).color(if on { t.accent } else { t.ink }).truncate().shrink().min_w(0.0))
-        .children(on.then(|| icon(&icons::CHECK, 18.0).color(t.accent)))
-}
-
 fn set(s: &mut State, tx: &mut Tx, f: impl FnOnce(&mut AccountForm)) {
     tx.blur();
     if let Some(a) = s.form.as_mut().and_then(account_of) {
@@ -152,71 +146,66 @@ fn account(s: &State, a: &AccountForm, f: Frame) -> El {
     let all = s.accounts.as_ref();
     match a.part {
         Part::Kind => {
-            let mut c = col().key("account-kind").role("radiogroup").w_full().child(head("Kind".into(), f));
-            for k in Kind::ALL {
-                c = c.child(choice(format!("kind-{}", k.words()), k.words().into(), a.now.kind == k, f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |a| a.now.kind = k)));
-            }
-            c.child(back())
+            let list = Kind::ALL.into_iter().map(|k| choice(format!("kind-{}", k.words()), k.words().into(), None, a.now.kind == k, f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |a| a.now.kind = k)));
+            col().key("account-kind").role("radiogroup").w_full().child(head("Kind".into(), f)).child(rows(list, f)).child(back())
         }
         Part::Owner => {
-            let mut c = col().key("account-owner").role("radiogroup").w_full().child(head("Whose".into(), f));
-            for o in all.iter().flat_map(|a| &a.owners) {
+            let list = all.iter().flat_map(|a| &a.owners).map(|o| {
                 let to = o.clone();
-                c = c.child(choice(format!("owner-{o}"), o.clone(), a.now.owner == *o, f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |a| a.now.owner = to.clone())));
-            }
-            c.child(field("owner-new", "Someone else", &a.typed, "Someone else", |x| account_of(x).map(|a| &mut a.typed), f).on_submit(|s: &mut State, tx: &mut Tx| {
+                choice(format!("owner-{o}"), o.clone(), None, a.now.owner == *o, f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |a| a.now.owner = to.clone()))
+            });
+            let new = field("owner-new", "Someone else", &a.typed, "Someone else", |x| account_of(x).map(|a| &mut a.typed), f).on_submit(|s: &mut State, tx: &mut Tx| {
                 set(s, tx, |a| {
                     let name = a.typed.text.trim().chars().take(40).collect::<String>();
                     if !name.is_empty() {
                         (a.now.owner, a.typed) = (name, TextEdit::new(""));
                     }
                 });
-            }))
-            .child(back())
+            });
+            col().key("account-owner").role("radiogroup").w_full().child(head("Whose".into(), f)).child(rows(list, f)).child(new).child(back())
         }
         Part::Against => {
-            let mut c = col().key("account-against").role("radiogroup").w_full().child(head("Against".into(), f)).child(choice("against-none".into(), "Nothing".into(), a.now.secured_by.is_none(), f).on_press(|s: &mut State, tx: &mut Tx| set(s, tx, |a| a.now.secured_by = None)));
-            for h in all.iter().flat_map(|a| &a.accounts).filter(|x| x.is.kind == Kind::Property && !x.is.closed) {
+            let none = choice("against-none".into(), "Nothing".into(), None, a.now.secured_by.is_none(), f).on_press(|s: &mut State, tx: &mut Tx| set(s, tx, |a| a.now.secured_by = None));
+            let homes = all.iter().flat_map(|a| &a.accounts).filter(|x| x.is.kind == Kind::Property && !x.is.closed).map(|h| {
                 let to = h.name.clone();
-                c = c.child(choice(format!("against-{}", h.name), h.name.clone(), a.now.secured_by.as_ref() == Some(&h.name), f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |a| a.now.secured_by = Some(to.clone()))));
-            }
-            c.child(back())
+                choice(format!("against-{}", h.name), h.name.clone(), None, a.now.secured_by.as_ref() == Some(&h.name), f).on_press(move |s: &mut State, tx: &mut Tx| set(s, tx, |a| a.now.secured_by = Some(to.clone())))
+            });
+            col().key("account-against").role("radiogroup").w_full().child(head("Against".into(), f)).child(rows(std::iter::once(none).chain(homes), f)).child(back())
         }
         Part::Label => {
-            let mut c = col().key("account-label").w_full().gap(4.0).child(head("Label".into(), f)).child(choice("label-none".into(), "None".into(), a.now.label.is_none(), f).on_press(|s: &mut State| s.choose_label(None)));
-            for l in all.iter().flat_map(|a| &a.labels) {
+            let none = choice("label-none".into(), "None".into(), None, a.now.label.is_none(), f).on_press(|s: &mut State| s.choose_label(None));
+            let list = all.iter().flat_map(|a| &a.labels).map(|l| {
                 let (to, old, on) = (l.name.clone(), l.clone(), a.now.label.as_ref() == Some(&l.name));
-                c = c.child(
-                    row()
-                        .w_full()
-                        .center_y()
-                        .gap(12.0)
-                        .child(
-                            row()
-                                .key(format!("label-{}", l.name))
-                                .role("radio")
-                                .label(l.name.clone())
-                                .checked(on)
-                                .focusable(true)
-                                .w(0.0)
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .min_h(50.0)
-                                .gap(10.0)
-                                .center_y()
-                                .child(chip(s, &l.name, f))
-                                .children(on.then(|| icon(&icons::CHECK, 18.0).color(t.accent)))
-                                .on_press(move |s: &mut State| s.choose_label(Some(to.clone()))),
-                        )
-                        .child(action(format!("edit-label-{}", l.name), "Edit", f).on_press(move |s: &mut State| s.form = Some(Form::Label { name: TextEdit::new(old.name.clone()), color: old.color.clone(), was: old.clone() }))),
-                );
-            }
+                let one = row()
+                    .key(format!("label-{}", l.name))
+                    .role("radio")
+                    .label(l.name.clone())
+                    .checked(on)
+                    .focusable(true)
+                    .w(0.0)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .min_h(TOUCH)
+                    .gap(10.0)
+                    .center_y()
+                    .child(chip(s, &l.name, f))
+                    .children(on.then(|| icon(&icons::CHECK, 18.0).color(t.accent)))
+                    .on_press(move |s: &mut State| s.choose_label(Some(to.clone())));
+                let edit = action(format!("edit-label-{}", l.name), "Edit", f).on_press(move |s: &mut State| s.form = Some(Form::Label { name: TextEdit::new(old.name.clone()), color: old.color.clone(), was: old.clone() }));
+                row().w_full().center_y().gap(12.0).child(one).child(edit)
+            });
             let pick = |s: &mut State, c: String| {
                 if let Some(a) = s.form.as_mut().and_then(account_of) {
                     a.color = c;
                 }
             };
-            c = c.child(field("label-new", "New label", &a.typed, "New label", |x| account_of(x).map(|a| &mut a.typed), f).on_submit(|s: &mut State, tx: &mut Tx| s.make_label(tx)));
+            let mut c = col()
+                .key("account-label")
+                .w_full()
+                .gap(4.0)
+                .child(head("Label".into(), f))
+                .child(rows(std::iter::once(none).chain(list), f))
+                .child(field("label-new", "New label", &a.typed, "New label", |x| account_of(x).map(|a| &mut a.typed), f).on_submit(|s: &mut State, tx: &mut Tx| s.make_label(tx)));
             if !a.typed.text.trim().is_empty() {
                 c = c.child(colors(&a.color, pick, f)).child(action("add-label", "Add it", f).on_press(|s: &mut State, tx: &mut Tx| s.make_label(tx)));
             }
@@ -235,12 +224,12 @@ fn account(s: &State, a: &AccountForm, f: Frame) -> El {
             if a.is_new() {
                 c = c.child(field("account-name", "Name", &a.name, "Name", |x| account_of(x).map(|a| &mut a.name), f)).child(money(&a.amount, if a.now.kind.debt() { "What's owed today" } else { "Balance today" }, |x| account_of(x).map(|a| &mut a.amount), f));
             }
-            let mut facts = col().w_full().child(fact("account-kind", "Kind", a.now.kind.words().into(), f).on_press(open(Part::Kind))).child(fact("account-owner", "Whose", a.now.owner.clone(), f).on_press(open(Part::Owner)));
+            let mut facts = vec![fact("account-kind", "Kind", a.now.kind.words().into(), f).on_press(open(Part::Kind)), fact("account-owner", "Whose", a.now.owner.clone(), f).on_press(open(Part::Owner))];
             if a.now.kind == Kind::Loan {
-                facts = facts.child(fact("account-against", "Against", a.now.secured_by.clone().unwrap_or_else(|| "Nothing".into()), f).on_press(open(Part::Against)));
+                facts.push(fact("account-against", "Against", a.now.secured_by.clone().unwrap_or_else(|| "Nothing".into()), f).on_press(open(Part::Against)));
             }
-            facts = facts.child(fact("account-label", "Label", a.now.label.clone().unwrap_or_else(|| "None".into()), f).on_press(open(Part::Label)));
-            c = c.child(facts).child(field("account-bank", "Bank", &a.institution, "Bank", |x| account_of(x).map(|a| &mut a.institution), f));
+            facts.push(fact("account-label", "Label", a.now.label.clone().unwrap_or_else(|| "None".into()), f).on_press(open(Part::Label)));
+            c = c.child(rows(facts, f)).child(field("account-bank", "Bank", &a.institution, "Bank", |x| account_of(x).map(|a| &mut a.institution), f));
             if !a.is_new() {
                 c = c.child(field("account-shown", "Shown as", &a.shown, "Shown as", |x| account_of(x).map(|a| &mut a.shown), f));
             }
@@ -252,7 +241,7 @@ fn account(s: &State, a: &AccountForm, f: Frame) -> El {
 fn filing(s: &State, m: &MoneyForm, f: Frame) -> El {
     let t = f.t;
     let Some(x) = s.accounts.as_ref().and_then(|a| a.money_in.items.iter().find(|x| x.id == m.id)) else { return el() };
-    let title = col().w_full().gap(3.0).child(head(x.store.clone(), f)).child(text(format!("{} · {}", day(&x.date), x.account)).font(SMALL).color(t.muted).wrap());
+    let title = col().w_full().gap(3.0).child(head(x.store.clone(), f)).child(text(format!("{} · {}", day(&x.date, &s.today), x.account)).font(SMALL).color(t.muted).wrap());
     let mut c = col().key("money-form").w_full().gap(16.0).child(title);
     if !m.quick {
         let uses = [(Use::Offset, "Pays us back", t.accent), (Use::Income, "Income", t.accent), (Use::Transfer, "Transfer", t.accent), (Use::Review, "Not sure", t.accent)];
@@ -268,7 +257,7 @@ fn filing(s: &State, m: &MoneyForm, f: Frame) -> El {
         let mut names = tiles::all(s, &[]);
         names.retain(|n| n != UNSORTED);
         let quick = m.quick;
-        let grid = tiles::grid(s, &names, m.to.category.as_deref(), f, |name| {
+        let grid = tiles::grid(s, &names, m.to.category.as_deref(), None, f, |name| {
             move |s: &mut State, tx: &mut Tx| {
                 if let Some(m) = s.form.as_mut().and_then(money_of) {
                     m.to.category = Some(name.clone());
@@ -276,7 +265,7 @@ fn filing(s: &State, m: &MoneyForm, f: Frame) -> El {
                 if quick { s.save_form(tx) } else { tx.haptic(rune::Haptic::Selection) }
             }
         });
-        c = c.child(money(&m.amount, "How much comes off", |x| money_of(x).map(|m| &mut m.amount), f)).child(text("Comes off").font(SMALL).color(t.muted)).child(grid);
+        c = c.child(money(&m.amount, "How much comes off", |x| money_of(x).map(|m| &mut m.amount), f)).child(text("Comes off").font(SMALL_BOLD).color(t.muted)).child(grid);
     }
     if !m.quick {
         c = c.child(field("money-note", "Note", &m.note, "Note", |x| money_of(x).map(|m| &mut m.note), f).max_len(200)).child(save(s, f));

@@ -28,6 +28,8 @@ impl Tag {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
+    #[serde(default)]
+    pub person: Option<String>,
     pub month: String,
     pub today: String,
     pub months: Vec<String>,
@@ -41,6 +43,176 @@ pub struct Overview {
     pub coming_up: Vec<Coming>,
     pub behind: Vec<Behind>,
     pub to_sort: ToSort,
+    pub rings: Rings,
+    pub flow: Flow,
+    /// Days pay lands in the month.
+    pub paydays: Vec<String>,
+    /// Bills due in the month, paid or not.
+    pub due: Vec<MonthDue>,
+}
+
+/// The Stores behind a Category, over the Plan's months.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryStores {
+    pub months: u32,
+    /// Purchases moved there one at a time, which aren't in `stores`.
+    pub moved: u32,
+    pub stores: Vec<StoreIn>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StoreIn {
+    pub store: String,
+    /// What the bank calls its purchases.
+    pub source: String,
+    pub amount: i64,
+    pub purchases: u32,
+    /// Where its own rule puts it, if it has one.
+    pub rule: Option<String>,
+    pub tag: Option<Tag>,
+}
+
+/// What Spending's charts are over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Period {
+    #[serde(rename = "month")]
+    Month,
+    #[default]
+    #[serde(rename = "3")]
+    Three,
+    #[serde(rename = "6")]
+    Six,
+    #[serde(rename = "12")]
+    Twelve,
+}
+
+impl Period {
+    pub const ALL: [(Period, &'static str, &'static str); 4] = [(Period::Month, "Month", "month"), (Period::Three, "3 mo", "3"), (Period::Six, "6 mo", "6"), (Period::Twelve, "12 mo", "12")];
+
+    /// As the server has it.
+    pub fn id(self) -> &'static str {
+        Period::ALL[self as usize].2
+    }
+}
+
+/// Spending through a filter, a month on average, against everyone's and the Targets.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Spend {
+    pub months: Vec<String>,
+    /// Every month there is to choose.
+    pub every: Vec<String>,
+    /// A filter is on: `selected` is its part of the `total`.
+    pub selecting: bool,
+    pub totals: Shares,
+    /// Purchases in all of the period.
+    pub count: u32,
+    /// How many there are at other times, when there's none in it.
+    pub elsewhere: u32,
+    pub categories: Vec<CategoryShare>,
+    pub sources: Vec<SourceShare>,
+    /// Over all of the period, not a month.
+    pub stores: Vec<StoreCount>,
+    pub trend: Vec<MonthShare>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shares {
+    pub total: i64,
+    pub selected: i64,
+    pub target: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryShare {
+    pub name: String,
+    pub tag: Tag,
+    pub total: i64,
+    pub selected: i64,
+    pub target: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SourceShare {
+    pub account: String,
+    pub amount: i64,
+    pub selected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StoreCount {
+    pub store: String,
+    pub amount: i64,
+    pub purchases: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MonthShare {
+    pub month: String,
+    pub total: i64,
+    pub selected: i64,
+}
+
+/// Where it went, as two rings: Tags outside, their Categories inside.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rings {
+    pub total: i64,
+    pub tags: Vec<RingTag>,
+    pub slices: Vec<RingSlice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RingTag {
+    pub tag: Tag,
+    pub value: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RingSlice {
+    pub name: String,
+    pub tag: Tag,
+    pub value: i64,
+    /// The web's, "#2f7fc1".
+    pub color: String,
+    /// The Categories in it: itself, or the small ones together.
+    pub holds: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Flow {
+    pub nodes: Vec<FlowNode>,
+    pub links: Vec<FlowLink>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlowNode {
+    pub id: String,
+    pub column: usize,
+    pub value: i64,
+    pub label: String,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlowLink {
+    pub from: String,
+    pub to: String,
+    pub value: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MonthDue {
+    pub plan: String,
+    pub name: String,
+    pub category: String,
+    pub due: String,
+    pub amount: i64,
+    pub paid: Option<DuePaid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DuePaid {
+    pub amount: i64,
+    pub date: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -60,6 +232,16 @@ pub struct Pace {
     pub today: Option<i64>,
     pub usual: Option<Vec<f64>>,
     pub vs_usual: Option<f64>,
+    /// What most of the months before had spent by each day.
+    pub low: Option<Vec<f64>>,
+    pub high: Option<Vec<f64>>,
+    /// How many months that's from.
+    pub months: u32,
+    pub target: i64,
+    /// Over the Budget's even pace, or under it, by today.
+    pub over_pace: i64,
+    /// Each day's step of shade, 0 to 5.
+    pub levels: Vec<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -72,6 +254,16 @@ pub struct CategoryRow {
     pub purchases: u32,
     pub planned_paid: i64,
     pub planned_left: i64,
+    /// What it's made of, biggest first.
+    pub stores: Vec<CategoryStore>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryStore {
+    pub store: String,
+    pub amount: i64,
+    /// Its purchases.
+    pub ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -85,6 +277,19 @@ pub struct StoreRow {
 pub struct Bills {
     pub paid: i64,
     pub expected: i64,
+    pub lines: Vec<MonthBill>,
+}
+
+/// A bill or Housing in the month: `status` is "paid", "due", or "usual" when it only usually posts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MonthBill {
+    pub name: String,
+    pub amount: i64,
+    pub date: Option<String>,
+    pub status: String,
+    /// Paid so far, with about this much more usually still to come.
+    #[serde(default)]
+    pub more: Option<DuePaid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,6 +297,8 @@ pub struct Pay {
     pub amount: i64,
     pub left: i64,
     pub next: Option<String>,
+    #[serde(default)]
+    pub paychecks: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -217,6 +424,12 @@ pub struct Plan {
     pub spans: Vec<Span>,
     pub categories: Vec<PlanCategory>,
     pub bills: Vec<BillLine>,
+    /// Bills by how often they're paid; None from a copy kept before there was such a thing.
+    #[serde(default)]
+    pub by_cadence: Option<BillGroups>,
+    /// Every due date of a year, and any of last month's that's still open.
+    #[serde(default)]
+    pub by_month: Vec<BillMonth>,
     pub forecast: Vec<Ahead>,
     pub suggestions: Vec<BillIdea>,
     pub pay: Pays,
@@ -308,6 +521,17 @@ impl Cadence {
         }
     }
 
+    /// Over its group.
+    pub fn group(self) -> &'static str {
+        match self {
+            Cadence::Once => "One-off",
+            Cadence::Monthly => "Monthly",
+            Cadence::Quarterly => "Every 3 months",
+            Cadence::Semiannual => "Twice a year",
+            Cadence::Annual => "Yearly",
+        }
+    }
+
     pub fn months(self) -> i64 {
         match self {
             Cadence::Once => 0,
@@ -359,7 +583,69 @@ pub struct BillLine {
     /// Its share of a month, kept out of Targets.
     pub monthly: i64,
     pub in_target: bool,
+    /// When it's paid, as suits how often: "21st", "Feb 5 · Aug 5".
+    #[serde(default)]
+    pub when: String,
+    /// Past due with no payment: why, as far as can be told.
+    #[serde(default)]
+    pub unpaid: Option<Unpaid>,
     pub paid: Vec<Due>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "lowercase")]
+pub enum Unpaid {
+    /// A charge can take a few days.
+    Posting,
+    /// What usually pays it has nothing since before it was due.
+    Behind { account: String, last: String },
+    /// This looks like it, under another name or Category.
+    Maybe { charge: Payment },
+    Late,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Payment {
+    pub id: String,
+    pub date: String,
+    pub store: String,
+    pub category: String,
+    pub amount: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BillGroups {
+    /// Every bill that repeats, a month and a year.
+    pub monthly: i64,
+    pub yearly: i64,
+    pub groups: Vec<BillGroup>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BillGroup {
+    pub cadence: Cadence,
+    /// Each time they're all paid, and what that is a month.
+    pub total: i64,
+    pub monthly: i64,
+    /// Their ids, in the order of the month or the year.
+    pub plans: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BillMonth {
+    pub month: String,
+    /// Of bills paid every month, and of the rest.
+    pub monthly: i64,
+    pub rest: i64,
+    pub bills: Vec<DueDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DueDate {
+    pub plan: String,
+    pub due: String,
+    pub amount: i64,
+    pub paid: Option<String>,
 }
 
 /// A day a bill was due, and the payment if there was one.
@@ -398,6 +684,15 @@ pub struct BillIdea {
     pub cadence: Cadence,
     pub amount: i64,
     pub next_due: String,
+    /// The last few it's known by.
+    #[serde(default)]
+    pub charges: Vec<Charge>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Charge {
+    pub date: String,
+    pub amount: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -481,6 +776,28 @@ pub struct Accounts {
     pub owners: Vec<String>,
     pub labels: Vec<Label>,
     pub money_in: MoneyIn,
+    /// One purchase that looks to be here twice; None from a copy kept before there was such a thing.
+    #[serde(default)]
+    pub duplicates: Option<Vec<Twin>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Twin {
+    pub key: String,
+    pub account: String,
+    pub amount: i64,
+    pub stays: Copy,
+    pub goes: Copy,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Copy {
+    pub id: String,
+    pub date: String,
+    pub store: String,
+    pub category: String,
+    /// `bank`, `upload` or `starting`.
+    pub from: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -506,6 +823,23 @@ pub struct Time {
     pub net: Vec<i64>,
     pub assets: Vec<i64>,
     pub debts: Vec<i64>,
+    /// Each kind of Account toward net worth, and its Accounts.
+    #[serde(default)]
+    pub groups: Vec<KindLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KindLine {
+    pub title: String,
+    pub debt: bool,
+    pub values: Vec<i64>,
+    pub accounts: Vec<AccountLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccountLine {
+    pub name: String,
+    pub values: Vec<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -604,6 +938,9 @@ pub struct Account {
     pub equity: Option<Equity>,
     pub purchases: u32,
     pub last_purchase: Option<String>,
+    /// From the first bulk import, before its own updates.
+    #[serde(default)]
+    pub starting: u32,
     /// Each month's last Balance, oldest first.
     pub months: Vec<Point>,
     /// The newest Balances, newest first.
@@ -770,6 +1107,17 @@ pub fn serial(d: &str) -> Option<i64> {
     Some(era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468)
 }
 
+/// The day with that number.
+pub fn day_of(n: i64) -> String {
+    let z = n + 719_468;
+    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{:04}-{m:02}-{:02}", yoe + era * 400 + i64::from(m <= 2), doy - (153 * mp + 2) / 5 + 1)
+}
+
 /// `2026-12` moved by `n` months.
 pub fn next_month(month: &str, n: i64) -> String {
     let at = |a: std::ops::Range<usize>| month.get(a).and_then(|x| x.parse::<i64>().ok()).unwrap_or(1);
@@ -826,13 +1174,13 @@ fn parse_money(typed: &str, most: i64) -> Option<i64> {
 
 /// "Today", "Yesterday", or "Wednesday, Dec 16": a day as Spending heads it.
 pub fn day_title(date: &str, today: &str) -> String {
-    let (Some(a), Some(b)) = (serial(date), serial(today)) else { return day(date) };
+    let (Some(a), Some(b)) = (serial(date), serial(today)) else { return day_named(date) };
     match b - a {
         0 => "Today".into(),
         1 => "Yesterday".into(),
         _ => {
             let week = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"];
-            format!("{}, {}", week[a.rem_euclid(7) as usize], day(date))
+            format!("{}, {}", week[a.rem_euclid(7) as usize], day(date, today))
         }
     }
 }
@@ -845,18 +1193,43 @@ pub fn month_name(date: &str) -> &'static str {
     date.get(5..7).and_then(|m| m.parse::<usize>().ok()).and_then(|m| MONTHS.get(m.wrapping_sub(1))).copied().unwrap_or("")
 }
 
-/// "December", or "December 2025" once that's another year.
+/// Whether a date, or a month, reads right without its year: it's within 11 months of today. In January, December is
+/// last month.
+pub fn near(date: &str, today: &str) -> bool {
+    let now = today.get(..7).unwrap_or("");
+    let edge = |n: i64| format!("{}{}", next_month(now, n), if date.len() > 7 { today.get(7..).unwrap_or("") } else { "" });
+    (edge(-11).as_str()..=edge(11).as_str()).contains(&date)
+}
+
+/// "December", or "December 2025" where that could be another.
 pub fn month_title(month: &str, today: &str) -> String {
-    if month.get(..4) == today.get(..4) { month_name(month).into() } else { format!("{} {}", month_name(month), month.get(..4).unwrap_or("")) }
+    if near(month, today) { month_name(month).into() } else { format!("{} {}", month_name(month), month.get(..4).unwrap_or("")) }
 }
 
-/// "Dec 18", or "Dec 18, 2025" once that's another year.
-pub fn day_year(date: &str, today: &str) -> String {
-    if date.get(..4) == today.get(..4) { day(date) } else { format!("{}, {}", day(date), date.get(..4).unwrap_or("")) }
+/// "Dec 18", or "Dec 18 ’25" where that could be another: how every date in the app is written.
+pub fn day(date: &str, today: &str) -> String {
+    if near(date, today) { day_named(date) } else { format!("{} ’{}", day_named(date), date.get(2..4).unwrap_or("")) }
 }
 
-/// "Dec 18" of `2026-12-18`.
-pub fn day(date: &str) -> String {
+/// "Sat".
+pub fn weekday(date: &str) -> &'static str {
+    ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][serial(date).unwrap_or(0).rem_euclid(7) as usize]
+}
+
+impl BillLine {
+    /// When it's paid, as its list says it.
+    pub fn said(&self, today: &str) -> String {
+        if self.plan.cadence == Cadence::Once { day(&self.plan.anchor, today) } else { self.when.clone() }
+    }
+
+    /// A one-off whose day has gone by, and whether it was paid: it isn't still to come.
+    pub fn over(&self, today: &str) -> Option<bool> {
+        (self.plan.cadence == Cadence::Once && self.plan.active && self.plan.anchor.as_str() < today).then(|| self.paid.iter().any(|x| x.date.is_some()))
+    }
+}
+
+/// "Dec 18" of `2026-12-18`, where the month it's in is on screen already.
+pub fn day_named(date: &str) -> String {
     let n = date.get(8..10).and_then(|d| d.parse::<u32>().ok()).unwrap_or(0);
     format!("{} {n}", month_name(date).get(..3).unwrap_or(""))
 }
@@ -876,13 +1249,23 @@ mod tests {
 
     #[test]
     fn dates_read_short() {
-        assert_eq!(day("2026-12-08"), "Dec 8");
+        assert_eq!(day_named("2026-12-08"), "Dec 8");
         assert_eq!(month_name("2026-02"), "February");
         assert_eq!(month_name("nonsense"), "");
         assert_eq!(day_title("2026-12-18", "2026-12-18"), "Today");
         assert_eq!(day_title("2026-12-31", "2027-01-01"), "Yesterday");
         assert_eq!(day_title("2026-12-16", "2026-12-18"), "Wednesday, Dec 16");
-        assert_eq!(day_title("2024-02-29", "2026-12-18"), "Thursday, Feb 29");
+        assert_eq!(day_title("2024-02-29", "2026-12-18"), "Thursday, Feb 29 ’24");
+    }
+
+    #[test]
+    fn a_year_is_said_only_where_it_could_be_another() {
+        let days = |today: &str, all: &[&str]| all.iter().map(|d| day(d, today)).collect::<Vec<_>>().join(", ");
+        assert_eq!(days("2027-01-01", &["2026-12-31", "2026-12-30", "2026-02-01", "2026-01-31", "2025-12-30", "2027-12-01", "2027-12-02"]), "Dec 31, Dec 30, Feb 1, Jan 31 ’26, Dec 30 ’25, Dec 1, Dec 2 ’27");
+        assert_eq!(days("2027-01-31", &["2026-12-31", "2026-02-28", "2026-03-01", "2025-12-31"]), "Dec 31, Feb 28 ’26, Mar 1, Dec 31 ’25");
+        assert_eq!(days("2028-02-29", &["2027-12-31", "2027-03-29", "2027-03-28", "2027-02-28"]), "Dec 31, Mar 29, Mar 28 ’27, Feb 28 ’27");
+        assert_eq!(days("2026-12-31", &["2026-12-30", "2026-02-01", "2026-01-31", "2026-01-30", "2027-01-15"]), "Dec 30, Feb 1, Jan 31, Jan 30 ’26, Jan 15");
+        assert_eq!(["2026-12", "2026-02", "2026-01", "2025-12", "2027-12"].map(|m| month_title(m, "2027-01-01")), ["December", "February", "January 2026", "December 2025", "December"]);
     }
 
     #[test]

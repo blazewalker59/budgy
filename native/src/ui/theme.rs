@@ -1,6 +1,6 @@
 //! Budgy's own colours and type (the web's src/styles.css), light and dark. Each colour has one job.
 
-use rune::{Color, TextStyle};
+use rune::{Color, El, TextStyle};
 
 use crate::model::Tag;
 
@@ -25,6 +25,13 @@ pub struct Theme {
     pub need: Color,
     pub nice: Color,
     pub fluff: Color,
+    /// Around something to fill in, or a choice not taken.
+    pub rim: Color,
+    /// Around a button that isn't the main one.
+    pub outline: Color,
+    /// A raised button: the top of its face, and its edge.
+    pub key_top: Color,
+    pub key_edge: Color,
 }
 
 fn rgb(hex: u32) -> Color {
@@ -50,6 +57,10 @@ pub fn theme(dark: bool) -> Theme {
             need: rgb(0x7fb2f0),
             nice: rgb(0xe9b35a),
             fluff: rgb(0xf08bb7),
+            rim: rgb(0x3f4643),
+            outline: rgb(0x36675a),
+            key_top: rgb(0x162925),
+            key_edge: rgb(0x255146),
         }
     } else {
         Theme {
@@ -69,6 +80,10 @@ pub fn theme(dark: bool) -> Theme {
             need: rgb(0x2f6db5),
             nice: rgb(0xb7791f),
             fluff: rgb(0xc2417a),
+            rim: rgb(0xcdced0),
+            outline: rgb(0x9abeb6),
+            key_top: rgb(0xedf5f2),
+            key_edge: rgb(0xb8d4cc),
         }
     }
 }
@@ -85,14 +100,28 @@ impl Theme {
 
 /// Figures keep their columns, so a change rolls in place.
 const TNUM: &str = "'tnum' 1";
-pub const HERO: TextStyle = TextStyle::new(52.0, 700.0).tracking(-1.6).features(TNUM);
+pub const HERO: TextStyle = TextStyle::new(38.0, 700.0).tracking(-1.2).features(TNUM);
 pub const TITLE: TextStyle = TextStyle::new(28.0, 700.0).tracking(-0.6).features(TNUM);
+/// A screen's own two or so parts, at its top.
+pub const SUBTAB: TextStyle = TextStyle::new(23.0, 700.0).tracking(-0.5);
+pub const SUBTAB_SMALL: TextStyle = TextStyle::new(19.0, 700.0).tracking(-0.4);
 pub const HEAD: TextStyle = TextStyle::new(20.0, 700.0).tracking(-0.3).features(TNUM);
 pub const BODY: TextStyle = TextStyle::new(17.0, 500.0).features(TNUM);
 pub const BODY_BOLD: TextStyle = TextStyle::new(17.0, 600.0).features(TNUM);
-pub const TILE: TextStyle = TextStyle::new(16.0, 600.0);
+pub const TILE: TextStyle = TextStyle::new(16.0, 650.0);
+pub const TILE_SMALL: TextStyle = TextStyle::new(15.0, 650.0).tracking(-0.1);
+pub const WORDS: TextStyle = TextStyle::new(15.0, 600.0);
+pub const WORDS_LIGHT: TextStyle = TextStyle::new(15.0, 500.0);
 pub const SMALL: TextStyle = TextStyle::new(14.0, 500.0).features(TNUM);
+pub const SMALL_BOLD: TextStyle = TextStyle::new(14.0, 650.0).features(TNUM);
+/// Over a column of figures, and beside a bar that's gone over.
+pub const FINE: TextStyle = TextStyle::new(13.0, 500.0).features(TNUM);
+pub const FINE_BOLD: TextStyle = TextStyle::new(13.0, 600.0).features(TNUM);
+/// On a chart: its days and its sums.
+pub const AXIS: TextStyle = TextStyle::new(11.5, 500.0).features(TNUM);
+pub const AXIS_BOLD: TextStyle = TextStyle::new(11.5, 650.0).features(TNUM);
 pub const TAB: TextStyle = TextStyle::new(11.0, 600.0);
+pub const TAB_SMALL: TextStyle = TextStyle::new(9.5, 600.0).tracking(-0.1);
 /// A name or an amount being typed.
 pub const TYPED: TextStyle = TextStyle::new(17.0, 500.0);
 pub const TYPED_MONEY: TextStyle = TextStyle::new(34.0, 700.0).tracking(-0.8);
@@ -100,12 +129,26 @@ pub const TYPED_MONEY: TextStyle = TextStyle::new(34.0, 700.0).tracking(-0.8);
 /// Room around things, in points.
 pub mod space {
     /// From the screen's side to what's on it.
-    pub const EDGE: f32 = 20.0;
-    /// From a card's side to what's in it.
-    pub const CARD: f32 = 16.0;
+    pub const EDGE: f32 = 16.0;
     /// Between a screen's parts, and a page's.
-    pub const PARTS: f32 = 36.0;
-    pub const PAGE_PARTS: f32 = 32.0;
+    pub const PARTS: f32 = 20.0;
+    pub const PAGE_PARTS: f32 = 20.0;
+    /// Columns of figures, at least this wide, so they line up from row to row.
+    pub const NOW: f32 = 62.0;
+    pub const TARGET: f32 = 70.0;
+    pub const COLUMN: f32 = 8.0;
+    /// The days' own column.
+    pub const DATE: f32 = 58.0;
+}
+
+/// The lines that hold the lists together.
+pub mod rule {
+    /// Under a part's name.
+    pub const HEAD: f32 = 1.5;
+    /// Between rows.
+    pub const ROW: f32 = 1.0;
+    /// Under the part of a screen that's showing.
+    pub const TAB: f32 = 3.0;
 }
 
 /// How round each kind of thing is.
@@ -113,14 +156,13 @@ pub mod shape {
     pub const SHEET: f32 = 28.0;
     /// The one that asks for something now, and the bar that says what was done.
     pub const FRONT: f32 = 24.0;
-    pub const CARD: f32 = 22.0;
     pub const MENU: f32 = 18.0;
-    pub const TILE: f32 = 16.0;
-    pub const FIELD: f32 = 16.0;
-    pub const SEARCH: f32 = 14.0;
+    pub const TILE: f32 = 14.0;
+    pub const FIELD: f32 = 12.0;
     /// As round as a finger's height allows.
     pub const PILL: f32 = 22.0;
-    pub const MAIN: f32 = 27.0;
+    pub const MAIN: f32 = 12.0;
+    pub const TOOL: f32 = 10.0;
 }
 
 /// How things move. None bounces: money shouldn't wobble.
@@ -140,8 +182,6 @@ pub mod motion {
 /// What something on screen is. Each kind is drawn in one place, so each can look like itself everywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Thing {
-    Purchase,
-    Category,
     Bill,
     Pay,
     Rule,
@@ -154,26 +194,27 @@ pub enum Thing {
 /// A kind's own look.
 #[derive(Clone, Copy)]
 pub struct Look {
-    /// Its name in a row.
-    pub title: TextStyle,
     /// What stands at a row's end.
     pub end: TextStyle,
-    /// A row's least height.
-    pub row: f32,
-    /// Its colour, in a chart or a fill.
-    pub mark: Color,
-    /// What a card of it stands on.
-    pub ground: Color,
 }
 
 impl Theme {
     pub fn look(&self, thing: Thing) -> Look {
-        let plain = Look { title: BODY_BOLD, end: BODY, row: 60.0, mark: self.accent, ground: self.surface };
         match thing {
-            Thing::Purchase | Thing::Rule | Thing::Pay => Look { row: 64.0, ..plain },
-            Thing::Category => Look { title: BODY, end: BODY_BOLD, row: 44.0, ..plain },
-            Thing::Bill => Look { mark: self.planned, ..plain },
-            Thing::Account | Thing::MoneyIn | Thing::Person | Thing::Phone => plain,
+            Thing::Account | Thing::Bill | Thing::Pay => Look { end: BODY_BOLD },
+            Thing::Rule | Thing::MoneyIn | Thing::Person | Thing::Phone => Look { end: BODY },
         }
+    }
+
+    /// Under something raised: a card, and a button on one.
+    pub fn lift(&self, x: El) -> El {
+        let [near, far] = if self.dark { [0.28, 0.14] } else { [0.06, 0.05] };
+        let ink = if self.dark { Color::BLACK } else { Color::srgb(0x141d18) };
+        x.shadow(1.0, 2.0, ink.alpha(near)).shadow(6.0, 18.0, ink.alpha(far))
+    }
+
+    pub fn key(&self, x: El) -> El {
+        let ink = if self.dark { Color::BLACK.alpha(0.28) } else { Color::srgb(0x152e23).alpha(0.1) };
+        x.shadow(2.0, 2.0, ink)
     }
 }

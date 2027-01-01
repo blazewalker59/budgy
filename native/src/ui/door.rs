@@ -2,7 +2,7 @@
 
 use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 
-use super::theme::{motion, *};
+use super::theme::{motion, shape, *};
 use super::{Frame, icons};
 use crate::live::{Auth, unix_now};
 use crate::state::State;
@@ -35,8 +35,9 @@ pub fn wide(key: &'static str, name: &'static str, main: bool, mark: Option<El>,
         .py(8.0)
         .center()
         .gap(10.0)
-        .radius(18.0)
-        .fill(if main { t.accent } else { t.accent_soft })
+        .radius(shape::MAIN)
+        .fill(if main { t.accent } else { Color::TRANSPARENT })
+        .border(if main { 0.0 } else { 1.0 }, t.outline)
         .press_scale(motion::PRESS_ROW)
         .children(mark)
         .child(text(name).font(BODY_BOLD).color(if main { t.on_accent } else { t.accent }).wrap().shrink().min_w(0.0))
@@ -62,25 +63,32 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
                 // Typing, what's typed has the room.
                 .children((f.keyboard <= f.bottom).then(|| wide("sign-out", "Sign out", false, None, f).mt(8.0).on_press(|s: &mut State| s.sign_out()))),
         ),
-        Auth::In if s.months.is_empty() => Some(
+        Auth::In if s.months.is_empty() => Some({
+            let (title, why) = match (&s.live.trouble, s.live.offline) {
+                (Some(code), _) => ("Budgy had a problem", Some(format!("It isn't your connection. It keeps trying. If it goes on, send this code: {code}"))),
+                (None, true) => ("No connection", Some("Budgy opens once this iPhone is online.".to_string())),
+                _ => ("Getting your budget…", None),
+            };
+            let stuck = why.is_some();
             page()
                 .center()
                 .gap(16.0)
-                .child(text(if s.live.offline { "Can't reach Budgy" } else { "Getting your budget…" }).role("status").font(HEAD).color(t.ink))
-                .children(s.live.offline.then(|| words("It keeps trying.".into())))
-                .children(s.live.offline.then(|| wide("sign-out", "Sign out", false, None, f).on_press(|s: &mut State| s.sign_out()))),
-        ),
+                .child(text(title).role("status").font(HEAD).color(t.ink))
+                .children(why.map(|w| text(w).font(BODY).color(t.muted).align(rune::Align::Center).wrap()))
+                .children(stuck.then(|| wide("try-again", "Try again", true, None, f).on_press(|s: &mut State, tx: &mut Tx| s.try_again(tx))))
+                .children(stuck.then(|| wide("sign-out", "Sign out", false, None, f).on_press(|s: &mut State| s.sign_out())))
+        }),
         Auth::In => None,
         Auth::Out(_) | Auth::Waiting => {
             // What the app is about, in its own terms: a month, and where today is in it.
             let bar = el()
                 .w_full()
-                .h(18.0)
-                .radius(9.0)
+                .h(16.0)
+                .radius(4.0)
                 .fill(t.border)
                 .a11y_hidden()
-                .child(el().absolute(0.0, 0.0).h_full().w_frac(0.56).radius(9.0).fill(t.accent))
-                .child(el().absolute_frac(0.64, 0.0).mt(-6.0).size(3.0, 30.0).radius(1.5).fill(t.ink));
+                .child(el().absolute(0.0, 0.0).h_full().w_frac(0.56).radius(4.0).fill(t.accent))
+                .child(el().absolute_frac(0.64, 0.0).mt(-6.0).size(3.0, 28.0).radius(1.5).fill(t.ink));
             let top = col()
                 .w_full()
                 .gap(22.0)
@@ -92,6 +100,9 @@ pub fn view(s: &State, f: Frame) -> Option<El> {
                     .child(words("Signing you in…".into()).key("waiting").role("status"))
                     .child(wide("sign-in-cancel", "Cancel", false, None, f).on_press(|s: &mut State| s.cancel_sign_in()));
             } else {
+                if s.invitation.is_some() {
+                    foot = foot.child(words("Sign in with the Google account your invitation was sent to.".into()).key("invited").role("status"));
+                }
                 if let Auth::Out(Some(why)) = &s.live.auth {
                     foot = foot.child(text(why.clone()).key("why").role("alert").font(BODY).color(t.over).wrap());
                 }

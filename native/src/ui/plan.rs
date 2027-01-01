@@ -513,6 +513,7 @@ fn state(b: &BillLine, t: &Theme) -> Option<(String, Color)> {
         (_, Status::Paused) => Some(("paused".into(), t.muted)),
         (Some(Unpaid::Late), _) => Some(("overdue".into(), t.over)),
         (Some(Unpaid::Maybe { .. }), _) => Some(("looks paid".into(), t.muted)),
+        (Some(_), _) => Some(("due".into(), t.muted)),
         _ => None,
     }
 }
@@ -553,7 +554,12 @@ fn by_date(p: &Plan, s: &State, f: Frame) -> Vec<El> {
     let mut out: Vec<El> = p.by_month.iter().take(n).filter(|m| !m.bills.is_empty()).map(|m| {
         let lines = m.bills.iter().filter_map(|d| Some((d, p.bills.iter().find(|b| b.plan.id == d.plan)?))).map(|(d, b)| {
             let paid = d.paid.is_some();
-            let state = if paid { Some(("paid".to_string(), t.muted)) } else if b.next.as_ref() == Some(&d.due) { state(b, &t) } else { None };
+            let state = if paid { Some(("paid".to_string(), t.muted)) } else if b.next.as_ref() == Some(&d.due) {
+                state(b, &t)
+            } else {
+                // Too long ago for a payment to match now.
+                (d.due.as_str() < p.today.as_str()).then(|| ("no payment found".into(), t.muted))
+            };
             let (id, when) = (d.plan.clone(), day(&d.due));
             let said = format!("{}, {}, {when}{}", b.plan.name, dollars(d.amount, false), state.as_ref().map_or(String::new(), |s| format!(", {}", s.0)));
             let r = thing(Thing::Bill, b.plan.name.clone()).quiet(paid).due(&when, if paid { t.muted } else { t.planned }).amount(dollars(d.amount, false), if paid { t.muted } else { t.ink }, f);

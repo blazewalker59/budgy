@@ -606,7 +606,7 @@ describe('reads', () => {
           "accounts": "accounts baseline closed groups labels moneyIn owners time today worth",
           "lenses": "lenses",
           "overview": "behind bills categories comingUp due everyday flow housing month months pace pay paydays people person rings stores toSort today",
-          "plan": "bills categories forecast month months pay setAside spans suggestions targets today",
+          "plan": "bills byCadence byMonth categories forecast month months pay setAside spans suggestions targets today",
           "rules": "rules suggestions",
           "sort": "categories stores today",
           "views": "2",

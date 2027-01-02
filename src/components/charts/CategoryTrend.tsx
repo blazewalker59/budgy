@@ -44,8 +44,7 @@ export function CategoryTrend({
             fill: (m) =>
               target !== null && m.everyday > target
                 ? CHART_COLORS.over
-                : CHART_COLORS.accent,
-            fillOpacity: 0.85,
+                : CHART_COLORS.bar,
             radius: 2,
           }),
           barY(
@@ -57,7 +56,6 @@ export function CategoryTrend({
               y2: (m) => (Math.max(m.everyday, 0) + m.planned) / 100,
               key: 'month',
               fill: CHART_COLORS.planned,
-              fillOpacity: 0.85,
               radius: 2,
             },
           ),
@@ -121,7 +119,7 @@ export function CategoryTrend({
   return (
     <ChartCard
       legend={[
-        { label: 'Everyday', color: CHART_COLORS.accent },
+        { label: 'Everyday', color: CHART_COLORS.bar },
         { label: 'Over Target', color: CHART_COLORS.over },
         ...(months.some((m) => m.planned > 0)
           ? [{ label: 'Planned bills', color: CHART_COLORS.planned }]

@@ -62,16 +62,12 @@ export function PaySheet({
 
   return (
     <Sheet title="Take-home pay" onClose={onClose}>
-      <section className="space-y-2 rounded-xl border border-border bg-surface px-3 py-2 text-[13px]">
+      <section className="space-y-2 text-[13px]">
         <p>
-          <span className="text-xl font-extrabold tracking-tight">
+          <span className="text-2xl font-extrabold tracking-tight">
             {dollars(pay.monthly)}
           </span>
-          <span className="text-xs text-muted"> /mo take-home</span>
-        </p>
-        <p className="text-[11px] text-muted">
-          Enter what lands in the bank per paycheck, after taxes. The monthly
-          figure averages the year, so a third paycheck doesn’t change it.
+          <span className="text-xs text-muted"> a month, averaged</span>
         </p>
         <ul className="divide-y divide-border">
           {pay.schedules.map((r) => (
@@ -185,9 +181,9 @@ function PayForm({
               }
             }}
             inputMode="decimal"
-            placeholder="per check"
+            placeholder="after tax"
             aria-label="Take-home per paycheck"
-            className="field w-24 text-right tabular-nums"
+            className="field w-28 text-right tabular-nums"
           />
         </label>
         {!isNew && (
@@ -195,7 +191,7 @@ function PayForm({
             type="button"
             onClick={() => deletePay.mutate({ id: draft.id })}
             aria-label={`Remove ${draft.name}`}
-            className="rounded p-1 text-muted hover:bg-sunken hover:text-over"
+            className="rounded p-1 text-muted hover:bg-accent-soft hover:text-over"
           >
             <Trash2 size={14} aria-hidden />
           </button>
@@ -241,7 +237,7 @@ function PayForm({
           <button
             type="submit"
             disabled={!valid}
-            className="ml-auto inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1 font-semibold text-background disabled:opacity-40"
+            className="btn-main ml-auto px-3 py-1"
           >
             <Plus size={13} aria-hidden /> Add pay
           </button>
@@ -271,23 +267,23 @@ function MonthTable({ months }: { months: Array<IncomeMonth> }) {
   const rows = [...months].reverse()
   const shown = all ? rows : rows.slice(0, 6)
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface text-[13px]">
-      <div className="grid grid-cols-4 gap-x-2 border-b border-border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-        <span>Month</span>
+    <section className="text-[13px]">
+      <div className="grid grid-cols-4 gap-x-2 items-baseline border-b-[1.5px] border-foreground pb-1 text-xs font-semibold text-muted">
+        <h3 className="text-[15px] font-bold text-foreground">Months</h3>
         <span className="text-right">Pay</span>
         <span className="text-right">Spent</span>
         <span className="text-right">Left</span>
       </div>
       <ul className="divide-y divide-border tabular-nums">
         {shown.map((m) => (
-          <li key={m.month} className="grid grid-cols-4 gap-x-2 px-3 py-1">
+          <li key={m.month} className="grid grid-cols-4 gap-x-2 py-1">
             <span>{monthLabel(m.month)}</span>
             <span className="text-right">{dollars(m.received)}</span>
             <span className="text-right">{dollars(m.spent)}</span>
             <span
               className={cn(
                 'text-right font-semibold',
-                m.received < m.spent ? 'text-over' : 'text-accent',
+                m.received < m.spent ? 'text-over' : 'text-good',
               )}
             >
               {signedDollars(m.received - m.spent)}
@@ -299,7 +295,7 @@ function MonthTable({ months }: { months: Array<IncomeMonth> }) {
         <button
           type="button"
           onClick={() => setAll(!all)}
-          className="w-full border-t border-border py-1.5 text-xs font-semibold text-accent"
+          className="w-full border-t border-border py-1.5 text-left text-xs font-semibold text-accent"
         >
           {all ? 'Show fewer' : `Show all ${rows.length}`}
         </button>

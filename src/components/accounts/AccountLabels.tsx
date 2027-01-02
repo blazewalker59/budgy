@@ -71,7 +71,7 @@ export function LabelFields({ account }: { account: Account }) {
         aria-expanded={picking}
         aria-label={label ? `Label: ${label.name}` : 'Label: none'}
         onClick={() => setPicking(!picking)}
-        className="inline-flex min-h-9 items-center gap-1 rounded-full border border-border px-2 font-semibold"
+        className="btn min-h-9 px-2"
       >
         {label ? (
           <LabelChip label={label} />
@@ -130,7 +130,7 @@ function AlsoLabel({ offer, onDone }: { offer: Offer; onDone: () => void }) {
     <div
       role="group"
       aria-label="Label others too"
-      className="flex basis-full flex-wrap items-center gap-x-1.5 rounded-lg bg-sunken px-2 py-1"
+      className="flex basis-full flex-wrap items-center gap-x-1.5 border-t border-border pt-1"
     >
       <button
         type="button"
@@ -138,7 +138,7 @@ function AlsoLabel({ offer, onDone }: { offer: Offer; onDone: () => void }) {
           labelAccounts.mutate({ label: offer.label, accounts: offer.others })
           onDone()
         }}
-        className="min-h-9 rounded-full bg-foreground px-3 font-semibold text-background"
+        className="btn min-h-9 px-3"
       >
         Also label {n} other {n === 1 ? 'account' : 'accounts'} starting with{' '}
         {offer.label}
@@ -185,7 +185,7 @@ function LabelPicker({
 
   if (managing) return <ManageLabels onDone={() => setManaging(false)} />
   return (
-    <div className="basis-full space-y-2 rounded-lg border border-border bg-background/40 p-2">
+    <div className="basis-full space-y-2 border-t border-border pt-2">
       <div
         role="radiogroup"
         aria-label="Label"
@@ -198,7 +198,7 @@ function LabelPicker({
           onClick={() => onChoose(null)}
           className={cn(
             'min-h-9 rounded-full border px-2.5 text-muted',
-            current === null ? 'border-foreground' : 'border-transparent',
+            current === null ? 'border-accent' : 'border-transparent',
           )}
         >
           None
@@ -212,7 +212,7 @@ function LabelPicker({
             onClick={() => onChoose(l.name)}
             className={cn(
               'inline-flex min-h-9 items-center gap-1 rounded-full border px-1.5',
-              current === l.name ? 'border-foreground' : 'border-transparent',
+              current === l.name ? 'border-accent' : 'border-transparent',
             )}
           >
             <LabelChip label={l} className="text-xs" />
@@ -239,7 +239,7 @@ function LabelPicker({
         <button
           type="submit"
           disabled={!trimmed || taken}
-          className="inline-flex min-h-9 items-center gap-1 rounded-full bg-foreground px-3 font-semibold text-background disabled:opacity-40"
+          className="btn min-h-9 px-3"
         >
           <Plus size={13} aria-hidden /> Add
         </button>
@@ -308,7 +308,7 @@ function Swatches({
 function ManageLabels({ onDone }: { onDone: () => void }) {
   const { ix } = useBook()
   return (
-    <div className="basis-full space-y-1 rounded-lg border border-border bg-background/40 p-2">
+    <div className="basis-full space-y-1 border-t border-border pt-2">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold">Labels</h3>
         <button

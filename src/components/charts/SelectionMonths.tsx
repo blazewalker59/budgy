@@ -9,7 +9,7 @@ import { scaleBand } from '@tanstack/charts/scales/band'
 import { scaleLinear } from '@tanstack/charts/scales/linear'
 import { tooltip } from '@tanstack/charts/tooltip'
 import { useMemo } from 'react'
-import { CHART_COLORS, ChartCard } from './ChartCard'
+import { CHART_COLORS, ChartCard, FAINT_BAR } from './ChartCard'
 import type { MonthShare } from '@/lib/model/breakdown'
 import { monthLabel } from '@/lib/model/dates'
 import { dollars } from '@/lib/model/money'
@@ -19,12 +19,15 @@ export function SelectionMonths({
   target,
   selecting,
   label,
+  chosen,
 }: {
   months: Array<MonthShare>
   /** All everyday Targets for a month. */
   target: number
   selecting: boolean
   label: string
+  /** The one month the screen is on, if it's on one. */
+  chosen: string | null
 }) {
   const definition = useMemo(
     () =>
@@ -36,8 +39,11 @@ export function SelectionMonths({
             y1: () => 0,
             y2: (m) => m.total / 100,
             key: 'month',
-            fill: selecting ? CHART_COLORS.muted : CHART_COLORS.accent,
-            fillOpacity: selecting ? 0.3 : 0.8,
+            fill: (m) =>
+              m.month === chosen && !selecting
+                ? CHART_COLORS.accent
+                : CHART_COLORS.bar,
+            fillOpacity: selecting ? 0.35 : 1,
             radius: 2,
           }),
           ...(selecting
@@ -48,8 +54,8 @@ export function SelectionMonths({
                   y1: () => 0,
                   y2: (m) => m.selected / 100,
                   key: 'month',
-                  fill: CHART_COLORS.accent,
-                  fillOpacity: 0.9,
+                  fill: (m) =>
+                    m.month === chosen ? CHART_COLORS.accent : CHART_COLORS.bar,
                   inset: 3,
                   radius: 2,
                 }),
@@ -98,17 +104,17 @@ export function SelectionMonths({
           },
         },
       }),
-    [months, target, selecting, label],
+    [months, target, selecting, label, chosen],
   )
   return (
     <ChartCard
       legend={[
         ...(selecting
           ? [
-              { label, color: CHART_COLORS.accent },
-              { label: 'Everyone', color: CHART_COLORS.muted },
+              { label, color: CHART_COLORS.bar },
+              { label: 'Everyone', color: FAINT_BAR },
             ]
-          : [{ label: 'Everyday', color: CHART_COLORS.accent }]),
+          : [{ label: 'Everyday', color: CHART_COLORS.bar }]),
         ...(target
           ? [
               {

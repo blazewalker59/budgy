@@ -8,7 +8,7 @@
 import type { MixSlice } from '@/lib/model/mix'
 import { EVERYTHING_ELSE } from '@/lib/model/mix'
 import { dollars } from '@/lib/model/money'
-import { MIX_COLORS, MIX_REST } from '@/lib/format'
+import { MIX, REST } from '@/lib/format'
 import { MixChart } from '@/components/charts/lazy'
 
 const pct = (share: number) => `${Math.round(share * 100)}%`
@@ -16,15 +16,10 @@ const pct = (share: number) => `${Math.round(share * 100)}%`
 export function BudgetMix({ slices }: { slices: Array<MixSlice> }) {
   if (!slices.length) return null
   const color = (i: number, name: string) =>
-    name === EVERYTHING_ELSE ? MIX_REST : MIX_COLORS[i % MIX_COLORS.length]
+    name === EVERYTHING_ELSE ? REST : MIX[i % MIX.length]
   return (
-    <section className="@container space-y-1.5 rounded-xl border border-border bg-surface p-3">
-      <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-        Share of everyday spending
-        <span className="ml-1.5 font-normal normal-case tracking-normal">
-          hover or tap a piece
-        </span>
-      </h2>
+    <section className="@container space-y-2">
+      <h2 className="head">Share of everyday</h2>
       <MixChart
         slices={slices}
         colors={slices.map((s, i) => color(i, s.name))}
@@ -52,7 +47,7 @@ export function BudgetMix({ slices }: { slices: Array<MixSlice> }) {
                   shift < 0
                     ? 'text-nice'
                     : shift > 0
-                      ? 'text-accent'
+                      ? 'text-good'
                       : 'text-muted'
                 }`}
               >

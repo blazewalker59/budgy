@@ -24,7 +24,7 @@ export function RemoveStarting({
         <button
           type="button"
           onClick={() => setConfirming(true)}
-          className="min-h-9 rounded-full border border-over/40 px-4 text-[13px] font-semibold text-over hover:bg-over-soft"
+          className="min-h-9 rounded-[10px] px-0 text-[13px] font-semibold text-over hover:underline"
         >
           {account ? `Remove ${what}` : `Remove all ${count.toLocaleString()}`}
         </button>

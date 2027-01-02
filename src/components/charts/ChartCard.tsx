@@ -1,13 +1,13 @@
 /**
- * The frame every chart sits in (src/components/charts), as in sportsline:
- * a surface card, a caption row with a legend on the left and a headline
+ * The frame every chart sits in (src/components/charts): a caption row with a legend on the left and a headline
  * figure on the right, then the chart. Charts are TanStack Charts
  * (@tanstack/charts) rendered as SVG through `Chart` from
  * '@tanstack/charts/react'.
  *
  * Conventions, so the app's charts read as one family:
  * - Colors come from theme tokens (CHART_COLORS, CSS variables), so light
- *   and dark follow; tooltips are themed in styles.css (.ts-chart-tooltip).
+ *   and dark follow: ordinary bars grey, a leading line or the chosen bar
+ *   blue, over its Target red; tooltips are themed in styles.css (.ts-chart-tooltip).
  * - The card sets `color: var(--muted)`, which the library uses for axes,
  *   ticks and grid lines.
  * - Memoize each chart definition (useMemo) on the data it captures.
@@ -26,13 +26,19 @@ export const CHART_COLORS = {
   muted: 'var(--color-muted)',
   foreground: 'var(--color-foreground)',
   border: 'var(--color-border)',
+  bar: 'var(--color-bar)',
+  highlight: 'var(--color-highlight)',
+  payday: 'var(--color-payday)',
   surface: 'var(--color-surface)',
 } as const
+
+/** An ordinary bar behind the one that's meant. */
+export const FAINT_BAR = 'color-mix(in srgb, var(--color-bar) 35%, transparent)'
 
 export interface LegendItem {
   label: string
   color: string
-  shape?: 'box' | 'line' | 'dot'
+  shape?: 'box' | 'line' | 'dot' | 'outline'
 }
 
 export function ChartCard({
@@ -42,7 +48,6 @@ export function ChartCard({
   children,
   className,
   footer,
-  bare,
 }: {
   legend?: ReadonlyArray<LegendItem>
   /** Before the legend: what the chart shows, or a way back. */
@@ -51,24 +56,11 @@ export function ChartCard({
   children: React.ReactNode
   className?: string
   footer?: React.ReactNode
-  /** No card of its own, inside one that already is (Overview's visuals). */
-  bare?: boolean
 }) {
   return (
-    <figure
-      className={cn(
-        'text-muted',
-        !bare && 'rounded-xl border border-border bg-surface px-2 py-2',
-        className,
-      )}
-    >
+    <figure className={cn('min-w-0 text-muted', className)}>
       {(caption || legend.length > 0 || headline) && (
-        <figcaption
-          className={cn(
-            'mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs',
-            !bare && 'px-1',
-          )}
-        >
+        <figcaption className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs">
           <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             {caption}
             {legend.map((l) => (
@@ -82,9 +74,7 @@ export function ChartCard({
         </figcaption>
       )}
       {children}
-      {footer && (
-        <div className={cn('mt-1 text-xs', !bare && 'px-1')}>{footer}</div>
-      )}
+      {footer && <div className="mt-1 text-xs">{footer}</div>}
     </figure>
   )
 }
@@ -108,7 +98,11 @@ export function LegendSwatch({
             ? 'size-2 rounded-full'
             : 'size-2 rounded-sm',
       )}
-      style={{ background: color }}
+      style={
+        shape === 'outline'
+          ? { border: `1px solid ${color}` }
+          : { background: color }
+      }
     />
   )
 }

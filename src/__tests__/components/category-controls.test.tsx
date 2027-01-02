@@ -72,7 +72,6 @@ describe('CategoryControls', () => {
         ),
       },
     })
-    expect(screen.getByText(/Its purchases still count/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Show Kids' }))
     await vi.waitFor(() =>
       expect(setCategoryHidden).toHaveBeenCalledWith({

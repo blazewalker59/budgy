@@ -19,7 +19,7 @@ export function LedgerSaveError() {
   return (
     <div
       role="alert"
-      className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-over/40 bg-over-soft px-3 py-2 text-[13px]"
+      className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-over px-3 py-2 text-[13px]"
     >
       <p>{message}</p>
       <button

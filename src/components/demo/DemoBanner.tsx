@@ -30,7 +30,7 @@ export function DemoBanner({ demo }: { demo: DemoContext }) {
     <div
       role="region"
       aria-label="Demo"
-      className="sticky top-0 z-30 flex h-10 items-center gap-3 overflow-x-auto whitespace-nowrap bg-amber-300 px-3 text-xs text-black"
+      className="sticky top-0 z-30 flex h-10 items-center gap-3 overflow-x-auto whitespace-nowrap bg-foreground px-3 text-xs text-background"
     >
       <strong className="font-extrabold">
         Demo: acting as {demo.persona.name}
@@ -67,7 +67,7 @@ export function DemoBanner({ demo }: { demo: DemoContext }) {
       <span aria-hidden>·</span>
       <SampleDownloads compact />
       {(reset.isError || exit.isError) && (
-        <span role="alert" className="font-semibold text-red-800">
+        <span role="alert" className="font-semibold underline">
           {(reset.error ?? exit.error)?.message}
         </span>
       )}

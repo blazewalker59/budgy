@@ -116,11 +116,11 @@ export function Sheet({
         type="button"
         aria-label={`Close ${title.toLowerCase()}`}
         onClick={dismiss}
-        className="animate-in fade-in absolute inset-0 touch-none bg-black/40 transition-opacity duration-200"
+        className="animate-in fade-in absolute inset-0 touch-none bg-scrim transition-opacity duration-200"
         style={{ opacity: leaving ? 0 : Math.max(0.2, 1 - drag / 400) }}
       />
       <div
-        className="animate-in slide-in-from-bottom relative mx-auto flex max-h-[calc(100dvh-max(env(safe-area-inset-top),1.5rem))] w-full max-w-xl flex-col rounded-t-3xl bg-background pb-[env(safe-area-inset-bottom)] shadow-2xl duration-300"
+        className="animate-in slide-in-from-bottom relative mx-auto flex max-h-[calc(100dvh-max(env(safe-area-inset-top),1.5rem))] w-full max-w-xl flex-col rounded-t-3xl border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] duration-300"
         style={{
           transform: leaving ? 'translateY(100%)' : `translateY(${drag}px)`,
           transition: dragging
@@ -136,7 +136,7 @@ export function Sheet({
           onTouchCancel={onTouchEnd}
         >
           <div className="flex justify-center pt-2 pb-1" aria-hidden="true">
-            <span className="h-1.5 w-10 rounded-full bg-muted/40" />
+            <span className="h-1.5 w-10 rounded-full bg-faint" />
           </div>
           <div className="flex items-center gap-3 border-b border-border px-4 pb-3">
             <span className="min-w-0 flex-1 text-base font-bold">
@@ -146,7 +146,7 @@ export function Sheet({
               ref={close}
               type="button"
               onClick={dismiss}
-              className="min-h-11 rounded-full bg-sunken px-4 text-[13px] font-semibold"
+              className="btn min-h-11 px-4 text-[13px]"
             >
               Done
             </button>

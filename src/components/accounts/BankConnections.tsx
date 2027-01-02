@@ -90,8 +90,8 @@ export function BankConnections({
   const moneyIn = sync.data?.reduce((n, r) => n + (r.moneyIn ?? 0), 0) ?? 0
 
   return (
-    <section className="rounded-xl border border-border bg-surface text-xs">
-      <div className="flex items-center gap-2 p-3">
+    <section className="border-b border-border text-xs">
+      <div className="flex items-center gap-2 pb-2">
         <button
           type="button"
           aria-expanded={open}
@@ -103,7 +103,7 @@ export function BankConnections({
             <span className="block text-sm font-bold">Bank connections</span>
             <span className="block truncate text-muted">
               {!all.length
-                ? 'Connect SimpleFIN Bridge to sync banks automatically'
+                ? 'None yet'
                 : `SimpleFIN · ${linked} of ${banks.length} linked`}
             </span>
             {/* Its own line, so a narrow phone never cuts off what's wrong. */}
@@ -126,7 +126,7 @@ export function BankConnections({
             type="button"
             disabled={sync.isPending}
             onClick={() => sync.mutate()}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-border px-3 font-semibold disabled:opacity-50"
+            className="btn min-h-11 shrink-0 px-3"
           >
             <RefreshCw
               size={14}
@@ -139,14 +139,14 @@ export function BankConnections({
       </div>
 
       {(sync.data || sync.isError) && (
-        <div role="status" className="space-y-0.5 px-3 pb-3">
+        <div role="status" className="space-y-0.5 pb-3">
           {sync.isError ? (
             <p className="text-over">{sync.error.message}</p>
           ) : (
-            <p className="text-accent">
+            <p className="text-good">
               Synced {sync.data!.length - failed.length} of {sync.data!.length}{' '}
               linked accounts.
-              {moneyIn > 0 && ` ${moneyIn} new money in to see under Money in.`}
+              {moneyIn > 0 && ` ${moneyIn} new under Money in.`}
             </p>
           )}
           {failed.map((r) => (
@@ -158,22 +158,7 @@ export function BankConnections({
       )}
 
       {open && (
-        <div className="space-y-3 border-t border-border p-3">
-          {!all.length && (
-            <ul className="list-disc space-y-0.5 pl-4 text-muted">
-              <li>
-                SimpleFIN Bridge reads your banks. Your logins stay there.
-              </li>
-              <li>
-                Add the accounts it finds here at once, or link each one from
-                its Budgy account below.
-              </li>
-              <li>
-                Cards and bank accounts bring in purchases and balances. Others
-                bring in just the balance.
-              </li>
-            </ul>
-          )}
+        <div className="space-y-3 border-t border-border py-3">
           {connections.isError && (
             <p role="alert" className="text-over">
               {connections.error.message}
@@ -199,7 +184,7 @@ export function BankConnections({
             <button
               type="button"
               onClick={() => setAdding(true)}
-              className="min-h-11 rounded-full border border-border px-3 font-semibold"
+              className="btn min-h-11 px-3"
             >
               {all.length ? 'Add another connection' : 'Connect SimpleFIN'}
             </button>
@@ -218,9 +203,8 @@ export const SIMPLEFIN_BRIDGE = 'https://bridge.simplefin.org/'
 export function SimplefinNote() {
   return (
     <p className="text-muted">
-      SimpleFIN Bridge is a separate service, about $1.50 a month or $15 a year,
-      for up to 25 banks. It can’t reach every card (Apple Card, for one). For
-      those, upload an export instead.
+      SimpleFIN Bridge: about $1.50 a month or $15 a year for up to 25 banks.
+      Not Apple Card.
     </p>
   )
 }
@@ -283,24 +267,15 @@ function ConnectForm({
           className="field w-full font-mono"
         />
       </label>
-      <p className="text-muted">
-        Each setup token works once. Accounts aren’t synced until you link them.
-        Linking one brings in up to 6 months of its history, where the bank
-        allows.
-      </p>
       <div className="flex gap-2">
         <button
           type="submit"
           disabled={!setupToken.trim() || !name.trim() || connect.isPending}
-          className="min-h-11 rounded-full bg-foreground px-4 font-semibold text-background disabled:opacity-50"
+          className="btn-main min-h-11 px-4"
         >
           {connect.isPending ? 'Connecting…' : 'Connect'}
         </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="min-h-11 rounded-full border border-border px-4 font-semibold"
-        >
+        <button type="button" onClick={onCancel} className="btn min-h-11 px-4">
           Cancel
         </button>
       </div>
@@ -344,7 +319,7 @@ function ConnectionRow({
       : null)
 
   return (
-    <div className="space-y-1.5 rounded-lg bg-background p-2.5">
+    <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate font-semibold">{connection.name}</p>
@@ -364,7 +339,7 @@ function ConnectionRow({
             aria-label={`Refresh accounts for ${connection.name}`}
             disabled={discover.isPending}
             onClick={() => discover.mutate()}
-            className="flex size-11 items-center justify-center rounded-full text-muted hover:bg-sunken hover:text-foreground disabled:opacity-50"
+            className="flex size-11 items-center justify-center rounded-full text-muted hover:bg-accent-soft hover:text-foreground disabled:opacity-50"
           >
             <RefreshCw
               size={14}
@@ -412,7 +387,7 @@ function ConnectionRow({
           <button
             type="button"
             onClick={() => setReconnecting(true)}
-            className="min-h-11 rounded-full bg-foreground px-4 font-semibold text-background"
+            className="btn-main min-h-11 px-4"
           >
             Reconnect
           </button>
@@ -432,7 +407,7 @@ function ConnectionRow({
       )}
       {!connection.accounts.length ? (
         <p className="text-muted">
-          No accounts yet. Connect banks in SimpleFIN Bridge, then refresh.
+          No accounts yet. Add banks in SimpleFIN Bridge, then refresh.
         </p>
       ) : unlinked.length ? (
         <div className="space-y-0.5">
@@ -444,7 +419,7 @@ function ConnectionRow({
           <ul className="list-disc pl-4 text-muted">
             {unlinked.map((a) => (
               <li key={a.providerId}>
-                {a.name} <span className="opacity-70">· {a.institution}</span>
+                {a.name} · {a.institution}
               </li>
             ))}
           </ul>
@@ -474,17 +449,17 @@ function BankTroubles({
         {banks.map((bank) => (
           <li
             key={bank.institution}
-            className="rounded-md border-l-2 border-nice bg-surface px-2.5 py-1.5"
+            className="border-l-2 border-nice px-2.5 py-0.5"
           >
             <p className="font-semibold">{bank.institution}</p>
             <p>{TROUBLE_TEXT[bank.trouble]}</p>
             <p className="text-muted">
               {bank.affects.length
                 ? `Waiting: ${bank.affects.join(', ')}`
-                : 'None of your Budgy accounts use it yet.'}
+                : 'No account here uses it'}
             </p>
             {bank.said.length > 0 && (
-              <p className="text-muted opacity-80">
+              <p className="text-muted">
                 SimpleFIN says: {bank.said.map(sentence).join(' ')}
               </p>
             )}
@@ -544,8 +519,7 @@ function ReconnectForm({
         >
           SimpleFIN Bridge
         </a>
-        , create a new setup token and paste it here. Linked accounts stay
-        linked.
+        , create a new setup token and paste it here.
       </p>
       <label className="block space-y-1 font-semibold">
         New setup token
@@ -562,15 +536,11 @@ function ReconnectForm({
         <button
           type="submit"
           disabled={!setupToken.trim() || reconnect.isPending}
-          className="min-h-11 rounded-full bg-foreground px-4 font-semibold text-background disabled:opacity-50"
+          className="btn-main min-h-11 px-4"
         >
           {reconnect.isPending ? 'Reconnecting…' : 'Reconnect'}
         </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="min-h-11 rounded-full border border-border px-4 font-semibold"
-        >
+        <button type="button" onClick={onCancel} className="btn min-h-11 px-4">
           Cancel
         </button>
       </div>
@@ -594,13 +564,13 @@ export function AddFound({ banks }: { banks: Array<BankAccount> }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="min-h-11 rounded-full bg-foreground px-4 font-semibold text-background"
+        className="btn-main mr-2 min-h-11 px-4"
       >
         Add these accounts ({unlinked.length})
       </button>
     )
   return (
-    <div className="space-y-2 rounded-lg bg-background p-2.5">
+    <div className="space-y-2 border-t border-border pt-2">
       <p className="font-semibold">Add these accounts</p>
       <AddBankAccounts
         // A fresh list each time it opens, from what's unlinked now.
@@ -687,11 +657,6 @@ export function BankLink({ account }: { account: Account }) {
           ]}
         />
       </label>
-      <p className="text-muted">
-        {['credit', 'checking', 'savings'].includes(account.kind)
-          ? 'Purchases and the balance come in on each sync.'
-          : 'Its balance is recorded on each sync.'}
-      </p>
       {link.isError && (
         <p role="alert" className="text-over">
           {link.error.message}

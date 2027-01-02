@@ -8,13 +8,14 @@ import {
 } from '@tanstack/react-router'
 import appCss from '../styles.css?url'
 import type { QueryClient } from '@tanstack/react-query'
-import { THEME_BOOT, THEME_COLOR_BOOT } from '@/lib/theme'
+import { THEME_BOOT, THEME_COLOR_BOOT, THEME_COLOR_META } from '@/lib/theme'
 import { useLedgerQuery, useSession } from '@/lib/ledger/useLedger'
 import { BookProvider } from '@/lib/ledger/book'
 import { AppShell } from '@/components/layout/AppShell'
 import { NotAllowed, SignIn } from '@/components/layout/SignIn'
 import { useServiceWorker } from '@/lib/pwa'
 import { Onboarding } from '@/components/households/Onboarding'
+import { Mark } from '@/components/shared/Mark'
 import { DemoBanner } from '@/components/demo/DemoBanner'
 
 interface MyRouterContext {
@@ -30,7 +31,6 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         content: 'width=device-width, initial-scale=1, viewport-fit=cover',
       },
       { title: 'Budgy' },
-      { name: 'theme-color', content: '#f6f5f1' },
       { name: 'apple-mobile-web-app-capable', content: 'yes' },
       { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
       { name: 'apple-mobile-web-app-title', content: 'Budgy' },
@@ -114,7 +114,7 @@ function Crashed({ error }: { error: unknown }) {
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="min-h-11 rounded-full bg-foreground px-5 text-sm font-semibold text-background"
+        className="btn-main min-h-11 px-5 text-sm"
       >
         Reload
       </button>
@@ -125,13 +125,9 @@ function Crashed({ error }: { error: unknown }) {
 function Splash() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background">
-      <img
-        src="/favicon.svg"
-        alt="Budgy"
-        width={44}
-        height={44}
-        className="animate-pulse"
-      />
+      <span role="img" aria-label="Budgy" className="animate-pulse">
+        <Mark size={48} />
+      </span>
     </div>
   )
 }
@@ -151,6 +147,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
           dangerouslySetInnerHTML={{ __html: THEME_BOOT }}
         />
         <HeadContent />
+        {THEME_COLOR_META.map((m) => (
+          <meta key={m.media} {...m} />
+        ))}
         <script
           nonce={nonce}
           suppressHydrationWarning

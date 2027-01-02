@@ -25,7 +25,7 @@ import { monthLabel, monthRange, shiftMonth } from '@/lib/model/dates'
 import { dollars } from '@/lib/model/money'
 import { cn } from '@/lib/utils'
 import { LensBar } from '@/components/lens/LensBar'
-import { Segmented, Stat } from '@/components/shared/Layout'
+import { Section, Segmented, Stat } from '@/components/shared/Layout'
 import { TxnList } from '@/components/shared/TxnList'
 import {
   PlanChart,
@@ -185,11 +185,7 @@ export function SpendingScreen({ search }: { search: SpendingSearch }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-lg font-extrabold tracking-tight">Spending</h1>
-        {lens.from ? (
-          <span className="text-xs text-muted">
-            The lens’s dates set the period
-          </span>
-        ) : (
+        {!lens.from && (
           <div className="flex items-center gap-2">
             <Segmented
               label="Period"
@@ -218,9 +214,8 @@ export function SpendingScreen({ search }: { search: SpendingSearch }) {
       <LensBar page="/spending" />
 
       {elsewhere > 0 && (
-        <p className="flex flex-wrap items-center gap-2 rounded-xl border border-nice/40 bg-surface px-3 py-2 text-xs">
-          Nothing in this period. The lens finds {elsewhere} purchase
-          {elsewhere === 1 ? '' : 's'} at other times.
+        <p className="flex flex-wrap items-center gap-2 text-[13px]">
+          {elsewhere} purchase{elsewhere === 1 ? '' : 's'} at other times.
           {period !== '12' && (
             <button
               type="button"
@@ -233,9 +228,9 @@ export function SpendingScreen({ search }: { search: SpendingSearch }) {
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-x-4 gap-y-2 sm:grid-cols-4">
         <Stat
-          label={selecting ? 'In the lens' : 'Everyone'}
+          label={selecting ? 'Filtered' : 'Everyone'}
           value={`${dollars(t.selected)}${per}`}
           detail={selecting ? `${share}% of everyday spending` : periodLabel}
         />
@@ -261,7 +256,7 @@ export function SpendingScreen({ search }: { search: SpendingSearch }) {
         />
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start">
+      <div className="grid gap-x-8 gap-y-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start">
         <PlanChart
           categories={b.categories}
           selecting={selecting}
@@ -271,7 +266,7 @@ export function SpendingScreen({ search }: { search: SpendingSearch }) {
             show(toggleFilter(lens, { type: 'category', value: c }))
           }
         />
-        <div className="space-y-3">
+        <div className="space-y-5">
           <SourceChart
             sources={b.sources}
             perMonth={perMonth}
@@ -293,22 +288,18 @@ export function SpendingScreen({ search }: { search: SpendingSearch }) {
             target={t.target}
             selecting={selecting}
             label={label}
+            chosen={perMonth ? null : months[0]}
           />
         </div>
       </div>
 
-      <section>
-        <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-muted">
-          Purchases
-          <span className="ml-2 font-normal normal-case tracking-normal">
-            {txns.length} · {dollars(listTotal)} · tap a store or account to
-            filter
-          </span>
-        </h2>
-        <div className="overflow-hidden rounded-xl border border-border bg-surface">
-          <TxnList txns={txns} limit={100} onPick={add} />
-        </div>
-      </section>
+      <Section
+        title="Purchases"
+        note={`${txns.length} · ${dollars(listTotal)}`}
+        className="pt-2"
+      >
+        <TxnList txns={txns} limit={100} onPick={add} />
+      </Section>
     </div>
   )
 }
@@ -325,13 +316,7 @@ function Stores({
 }) {
   const most = Math.max(1, stores[0].amount)
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <h2 className="border-b border-border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-        Stores
-        <span className="ml-1.5 font-normal normal-case tracking-normal">
-          tap one to filter
-        </span>
-      </h2>
+    <Section title="Stores">
       <ul className="divide-y divide-border text-[13px]">
         {stores.map((s) => {
           const on = isOn(s.store)
@@ -342,8 +327,8 @@ function Stores({
                 aria-pressed={on}
                 onClick={() => onToggle(s.store)}
                 className={cn(
-                  'grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-1 text-left hover:bg-sunken/50',
-                  on && 'bg-accent-soft',
+                  'row grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 py-1 text-left',
+                  on && 'text-accent',
                 )}
               >
                 <span className="truncate font-semibold">{s.store}</span>
@@ -351,9 +336,12 @@ function Stores({
                   <span className="text-xs text-muted">{s.count}× </span>
                   <span className="font-semibold">{dollars(s.amount)}</span>
                 </span>
-                <span className="col-span-2 mt-0.5 h-1 overflow-hidden rounded-full bg-sunken">
+                <span className="col-span-2 mt-0.5 h-1 overflow-hidden rounded-full bg-border">
                   <span
-                    className="block h-full rounded-full bg-accent"
+                    className={cn(
+                      'block h-full rounded-full',
+                      on ? 'bg-accent' : 'bg-bar',
+                    )}
                     style={{
                       width: `${Math.max(2, (Math.max(0, s.amount) / most) * 100)}%`,
                     }}
@@ -364,6 +352,6 @@ function Stores({
           )
         })}
       </ul>
-    </section>
+    </Section>
   )
 }

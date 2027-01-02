@@ -63,7 +63,7 @@ export function PlanSheet({
           <PlanForm plan={plan} onDone={() => setEditing(false)} />
         ) : (
           <>
-            <section className="space-y-1 rounded-xl border border-border bg-surface p-3">
+            <section className="space-y-1">
               <p className="flex items-baseline justify-between gap-2">
                 <span className="text-2xl font-extrabold tracking-tight tabular-nums">
                   {dollars(plan.amount)}
@@ -74,11 +74,7 @@ export function PlanSheet({
               </p>
               <p className="text-[13px]">
                 {line.status === 'paused' ? (
-                  <span className="text-muted">
-                    {over
-                      ? 'Done.'
-                      : 'Paused. It isn’t budgeted or matched to payments.'}
-                  </span>
+                  <span className="text-muted">{over ? 'Done' : 'Paused'}</span>
                 ) : due ? (
                   <>
                     <span className="text-muted">
@@ -98,7 +94,7 @@ export function PlanSheet({
                     </span>
                   </>
                 ) : (
-                  <span className="text-muted">Nothing more due.</span>
+                  <span className="text-muted">Nothing more due</span>
                 )}
               </p>
               {why?.why === 'behind' && (
@@ -109,25 +105,9 @@ export function PlanSheet({
               {why?.why === 'maybe' && (
                 <LooksPaid plan={plan} charge={why.charge} />
               )}
-              <p className={cn('text-xs text-muted', !plan.active && 'hidden')}>
-                {isSetAside(plan) ? (
-                  <>
-                    Kept out of targets, budgeted on its due dates.
-                    {aside > 0 && (
-                      <>
-                        {' '}
-                        Set aside{' '}
-                        <strong className="text-planned">
-                          {dollars(aside)} a month
-                        </strong>
-                        .
-                      </>
-                    )}
-                  </>
-                ) : (
-                  `Counts toward the ${plan.category} target.`
-                )}
-              </p>
+              {plan.active && isSetAside(plan) && aside > 0 && (
+                <p className="text-xs text-muted">{dollars(aside)} a month</p>
+              )}
             </section>
 
             <Settings plan={plan} onEdit={() => setEditing(true)} />
@@ -166,7 +146,7 @@ function LooksPaid({
   const move = useMoveTxn()
   const filed = charge.category !== UNCATEGORIZED
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg bg-sunken px-3 py-2 text-[13px]">
+    <div className="flex items-center justify-between gap-3 border-t border-border pt-2 text-[13px]">
       <p className="min-w-0">
         <strong>{charge.store}</strong> {dollars(charge.amount)}{' '}
         <span className="text-muted">
@@ -182,9 +162,9 @@ function LooksPaid({
           if (category !== plan.category || charge.store !== plan.store)
             save.mutate({ ...plan, category, store: charge.store })
         }}
-        className="min-h-9 shrink-0 rounded-full bg-foreground px-3 text-xs font-semibold text-background"
+        className="btn min-h-9 shrink-0 px-3 text-xs"
       >
-        Yes, that’s it
+        This paid it
       </button>
     </div>
   )
@@ -193,25 +173,23 @@ function LooksPaid({
 function Settings({ plan, onEdit }: { plan: Plan; onEdit: () => void }) {
   const rows: Array<[string, string]> = [
     ['Category', plan.category],
-    ['Paid to', plan.store ?? 'Any store, matched by amount'],
+    ['Paid to', plan.store ?? 'Any store'],
   ]
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface text-[13px]">
-      <div className="flex items-center justify-between border-b border-border px-3 py-1.5">
-        <h2 className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-          Settings
-        </h2>
+    <section className="text-[13px]">
+      <div className="head">
+        <h2>Settings</h2>
         <button
           type="button"
           onClick={onEdit}
-          className="min-h-9 px-1 font-semibold text-accent"
+          className="text-[13px] font-semibold text-accent"
         >
           Edit
         </button>
       </div>
       <dl className="divide-y divide-border">
         {rows.map(([k, v]) => (
-          <div key={k} className="flex justify-between gap-3 px-3 py-2">
+          <div key={k} className="flex justify-between gap-3 py-2">
             <dt className="text-muted">{k}</dt>
             <dd className="min-w-0 truncate text-right font-medium">{v}</dd>
           </div>
@@ -226,17 +204,15 @@ function History({ past, today }: { past: Array<Occurrence>; today: string }) {
   const [all, setAll] = useState(false)
   const shown = all ? past : past.slice(0, RECENT)
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface text-[13px]">
-      <h2 className="border-b border-border px-3 py-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase">
-        History
-      </h2>
+    <section className="text-[13px]">
+      <h2 className="head">Payments</h2>
       <ul className="divide-y divide-border">
         {shown.map((o) => {
           const waiting = isOpen(o, today)
           return (
             <li
               key={o.due}
-              className="flex items-baseline justify-between gap-3 px-3 py-2"
+              className="flex items-baseline justify-between gap-3 py-2"
             >
               <span className="text-muted">
                 Due {dayLabel(o.due)} ’{o.due.slice(2, 4)}
@@ -252,23 +228,19 @@ function History({ past, today }: { past: Array<Occurrence>; today: string }) {
                 </span>
               ) : (
                 <span className="text-xs text-muted">
-                  {waiting ? 'Waiting for it' : 'No payment found'}
+                  {waiting ? 'Waiting' : 'No payment found'}
                 </span>
               )}
             </li>
           )
         })}
-        {!past.length && (
-          <li className="px-3 py-2 text-muted">
-            Nothing due yet. Payments show here as they come in.
-          </li>
-        )}
+        {!past.length && <li className="py-2 text-muted">None yet</li>}
       </ul>
       {past.length > RECENT && (
         <button
           type="button"
           onClick={() => setAll(!all)}
-          className="w-full border-t border-border py-1.5 text-xs font-semibold text-accent"
+          className="w-full border-t border-border py-1.5 text-left text-xs font-semibold text-accent"
         >
           {all ? 'Show fewer' : `Show all ${past.length}`}
         </button>
@@ -294,7 +266,7 @@ function Manage({
     return (
       <ConfirmPanel
         question={`Delete ${plan.name}?`}
-        detail="Its payments stay in Spending, counted as everyday spending."
+        detail="Its payments stay in Spending."
         action="Delete"
         onConfirm={() => {
           remove.mutate({ id: plan.id })
@@ -308,7 +280,7 @@ function Manage({
       <button
         type="button"
         onClick={() => save.mutate({ ...plan, active: !plan.active })}
-        className="min-h-9 rounded-full bg-sunken px-4 text-[13px] font-semibold"
+        className="btn min-h-9 px-4 text-[13px]"
       >
         {isPast(plan, today)
           ? plan.active
@@ -321,7 +293,7 @@ function Manage({
       <button
         type="button"
         onClick={() => setConfirming(true)}
-        className="min-h-9 rounded-full border border-over/40 px-4 text-[13px] font-semibold text-over hover:bg-over-soft"
+        className="min-h-9 rounded-[10px] px-4 text-[13px] font-semibold text-over hover:bg-over-soft"
       >
         Delete
       </button>

@@ -42,7 +42,7 @@ export function ImportRules() {
       await setImportRules({ data: parsed })
       await queryClient.invalidateQueries({ queryKey: RULES_KEY })
       setDraft(null)
-      setStatus('Saved. New uploads will use these rules.')
+      setStatus('Saved')
     } catch (error) {
       setStatus(
         error instanceof Error ? error.message : 'Couldn’t save. Try again.',
@@ -56,22 +56,13 @@ export function ImportRules() {
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="text-sm font-bold uppercase tracking-wide text-muted"
+        className="head w-full text-left"
       >
-        Import rules {open ? '▾' : '▸'}
+        Import rules
+        <span className="text-xs text-muted">{open ? '▾' : '▸'}</span>
       </button>
-      <div className="mb-1 space-y-0.5 text-xs text-muted">
-        <p>How future uploads are named and categorized.</p>
-        <ul className="list-disc pl-4">
-          <li>Stores that go by another name</li>
-          <li>Hardware stores and other home upkeep</li>
-          <li>Descriptions that aren’t upkeep</li>
-          <li>The category that splits into mortgage and utilities</li>
-          <li>Rows that aren’t spending</li>
-        </ul>
-      </div>
       {open && (
-        <div className="space-y-2">
+        <div className="space-y-2 pt-2">
           <textarea
             value={text}
             onChange={(e) => {
@@ -88,7 +79,7 @@ export function ImportRules() {
               type="button"
               disabled={draft === null}
               onClick={() => void save()}
-              className="rounded-full bg-foreground px-3 py-1 text-xs font-semibold text-background disabled:opacity-40"
+              className="btn-main px-3 py-1 text-xs"
             >
               Save rules
             </button>

@@ -1,7 +1,7 @@
 /**
  * Each everyday Category against the plan: the outline is its Target, the
- * gray bar what the whole Household spends, and the colored bar the part
- * that comes from the Selection (a person, a card). Hover or tap for the
+ * bar what's spent (red past it). With a Selection (a person, a card) the
+ * solid bar is its part and the faint one everyone's. Hover or tap for the
  * numbers; selecting a Category filters the purchases.
  */
 
@@ -11,7 +11,7 @@ import { scaleBand } from '@tanstack/charts/scales/band'
 import { scaleLinear } from '@tanstack/charts/scales/linear'
 import { tooltip } from '@tanstack/charts/tooltip'
 import { useMemo } from 'react'
-import { CHART_COLORS, ChartCard } from './ChartCard'
+import { CHART_COLORS, ChartCard, FAINT_BAR } from './ChartCard'
 import type { CategoryShare } from '@/lib/model/breakdown'
 import { dollars } from '@/lib/model/money'
 
@@ -70,9 +70,7 @@ export function PlanChart({
             x2: (c) => (c.target ?? 0) / 100,
             key: 'name',
             fill: 'transparent',
-            stroke: CHART_COLORS.foreground,
-            strokeOpacity: 0.55,
-            strokeDasharray: '3 2',
+            stroke: CHART_COLORS.muted,
             strokeWidth: 1,
             radius: 2,
           },
@@ -85,8 +83,8 @@ export function PlanChart({
                 x1: () => 0,
                 x2: (c) => c.total / 100,
                 key: 'name',
-                fill: CHART_COLORS.muted,
-                fillOpacity: 0.3,
+                fill: CHART_COLORS.bar,
+                fillOpacity: 0.35,
                 inset: 3,
                 radius: 2,
               }),
@@ -101,8 +99,9 @@ export function PlanChart({
           fill: (c) =>
             !selecting && c.target !== null && c.total > c.target
               ? CHART_COLORS.over
-              : CHART_COLORS.accent,
-          fillOpacity: 0.85,
+              : c.name === active
+                ? CHART_COLORS.accent
+                : CHART_COLORS.bar,
           inset: 3,
           radius: 2,
         }),
@@ -140,20 +139,16 @@ export function PlanChart({
       legend={[
         ...(selecting
           ? [
-              { label, color: CHART_COLORS.accent },
-              { label: 'Everyone', color: CHART_COLORS.muted },
+              { label, color: CHART_COLORS.bar },
+              { label: 'Everyone', color: FAINT_BAR },
             ]
-          : [
-              { label: 'Spent', color: CHART_COLORS.accent },
-              { label: 'Over Target', color: CHART_COLORS.over },
-            ]),
+          : [{ label: 'Over Target', color: CHART_COLORS.over }]),
         {
           label: 'Target',
-          color: CHART_COLORS.foreground,
-          shape: 'line' as const,
+          color: CHART_COLORS.muted,
+          shape: 'outline' as const,
         },
       ]}
-      headline={<span>Tap a category to see its purchases</span>}
     >
       <Chart
         definition={definition}

@@ -27,7 +27,7 @@ const NARROW = 520
 const NARROW_LABEL = 13
 
 const COLOR: Record<FlowKind, string> = {
-  pay: CHART_COLORS.accent,
+  pay: CHART_COLORS.bar,
   left: CHART_COLORS.accent,
   beyond: CHART_COLORS.over,
   housing: 'var(--color-need)',
@@ -35,6 +35,53 @@ const COLOR: Record<FlowKind, string> = {
   everyday: CHART_COLORS.foreground,
   rest: CHART_COLORS.muted,
   ...TAG_FILL,
+}
+
+/** A stream takes what it ends in, but what's left is only grey. */
+const STREAM: Record<FlowKind, string> = { ...COLOR, left: CHART_COLORS.bar }
+
+/** Room a narrow chart's name and amount take, one over the other. */
+const LABEL_HEIGHT = 27
+/** From a bar to the words moved away from it. */
+const LEADER = 14
+
+interface Place {
+  key: string
+  x: number
+  /** The bar's own middle, and where its words go. */
+  from: number
+  y: number
+}
+
+/**
+ * Where each bar's words go: beside it, or as far from it as the words
+ * above need, and never past the chart's ends.
+ */
+export function placeLabels(
+  bars: ReadonlyArray<{ key: string; x: number; y: number }>,
+  height: number,
+  room = LABEL_HEIGHT,
+): Array<Place> {
+  const columns = new Map<number, Array<Place>>()
+  for (const b of bars) {
+    const column = columns.get(b.x) ?? []
+    column.push({ ...b, from: b.y })
+    columns.set(b.x, column)
+  }
+  for (const column of columns.values()) {
+    column.sort((a, b) => a.from - b.from)
+    let free = room / 2
+    for (const p of column) {
+      p.y = Math.max(p.y, free)
+      free = p.y + room
+    }
+    free = height - room / 2
+    for (const p of [...column].reverse()) {
+      p.y = Math.min(p.y, free)
+      free = p.y - room
+    }
+  }
+  return [...columns.values()].flat()
 }
 
 /** The flow in words, for screen readers. */
@@ -50,12 +97,10 @@ function flowSummary(nodes: Array<MoneyNode>): string {
 export function FlowChart({
   view,
   takeHome,
-  bare,
 }: {
   view: MonthView
   /** Take-home landing this month; null under a Lens. */
   takeHome: number | null
-  bare?: boolean
 }) {
   const flows = useMemo(
     () => ({
@@ -70,7 +115,7 @@ export function FlowChart({
         ({ width }) => {
           const narrow = width < NARROW
           const flow: MoneyFlow = narrow ? flows.compact : flows.full
-          const labelWidth = narrow ? 92 : Math.min(150, width * 0.22)
+          const labelWidth = narrow ? 104 : Math.min(150, width * 0.22)
           const kindOf = new Map(flow.nodes.map((n) => [n.id, n.kind]))
           const label = (l: string) =>
             narrow && l.length > NARROW_LABEL
@@ -92,61 +137,96 @@ export function FlowChart({
                 nodeWidth: 10,
                 nodePadding: 8,
                 inset: { top: 4, bottom: 4, left: 0, right: labelWidth },
-                marks: ({ nodes, links }) => [
-                  link(links, {
-                    id: 'streams',
-                    x1: 'x1',
-                    y1: 'y1',
-                    x2: 'x2',
-                    y2: 'y2',
-                    key: 'key',
-                    stroke: (l) =>
-                      COLOR[kindOf.get((l.data as FlowLink).to) ?? 'everyday'],
-                    strokeOpacity: 0.3,
-                    strokeWidth: (l) => Math.max(1, l.width),
-                    lineCap: 'butt',
-                    curve: d3Curve(curveBumpX),
-                  }),
-                  rect(nodes, {
-                    id: 'bars',
-                    x1: 'x0',
-                    x2: 'x1',
-                    y1: 'y0',
-                    y2: 'y1',
-                    key: 'key',
-                    color: (n) => n.data.kind,
-                    radius: 2,
-                    inset: 0,
-                  }),
-                  text(nodes, {
-                    id: 'names',
-                    x: (n) => n.x1 + 6,
-                    y: (n) => (narrow ? n.y - 6 : n.y),
-                    text: (n) =>
-                      narrow
-                        ? label(n.data.label)
-                        : `${n.data.label} ${compactDollars(n.value)}`,
-                    key: 'key',
-                    anchor: 'start',
-                    fill: CHART_COLORS.foreground,
-                    fontSize: 11,
-                    fontWeight: 600,
-                  }),
-                  ...(narrow
-                    ? [
-                        text(nodes, {
-                          id: 'amounts',
-                          x: (n) => n.x1 + 6,
-                          y: (n) => n.y + 7,
-                          text: (n) => compactDollars(n.value),
-                          key: 'key',
-                          anchor: 'start',
-                          fill: CHART_COLORS.muted,
-                          fontSize: 11,
-                        }),
-                      ]
-                    : []),
-                ],
+                marks: ({ nodes, links }) => {
+                  const nodeOf = new Map(nodes.map((n) => [String(n.key), n]))
+                  const places = placeLabels(
+                    nodes.map((n) => ({ key: String(n.key), x: n.x1, y: n.y })),
+                    HEIGHT,
+                  )
+                  const moved = (p: Place) => Math.abs(p.y - p.from) > 1
+                  const wordsAt = (p: Place) =>
+                    p.x + (moved(p) ? LEADER + 4 : 6)
+                  const at = (p: Place) => nodeOf.get(p.key)!
+                  return [
+                    link(links, {
+                      id: 'streams',
+                      x1: 'x1',
+                      y1: 'y1',
+                      x2: 'x2',
+                      y2: 'y2',
+                      key: 'key',
+                      stroke: (l) =>
+                        STREAM[
+                          kindOf.get((l.data as FlowLink).to) ?? 'everyday'
+                        ],
+                      strokeOpacity: 0.3,
+                      strokeWidth: (l) => Math.max(1, l.width),
+                      lineCap: 'butt',
+                      curve: d3Curve(curveBumpX),
+                    }),
+                    rect(nodes, {
+                      id: 'bars',
+                      x1: 'x0',
+                      x2: 'x1',
+                      y1: 'y0',
+                      y2: 'y1',
+                      key: 'key',
+                      color: (n) => n.data.kind,
+                      radius: 2,
+                      inset: 0,
+                    }),
+                    ...(narrow
+                      ? [
+                          link(places.filter(moved), {
+                            id: 'leaders',
+                            x1: 'x',
+                            y1: 'from',
+                            x2: (p) => p.x + LEADER,
+                            y2: 'y',
+                            key: 'key',
+                            stroke: (p) => STREAM[at(p).data.kind],
+                            strokeOpacity: 0.5,
+                            strokeWidth: 1,
+                            curve: d3Curve(curveBumpX),
+                          }),
+                          text(places, {
+                            id: 'names',
+                            x: wordsAt,
+                            y: (p) => p.y - 6,
+                            text: (p) => label(at(p).data.label),
+                            key: 'key',
+                            anchor: 'start',
+                            fill: CHART_COLORS.foreground,
+                            fontSize: 11,
+                            fontWeight: 600,
+                          }),
+                          text(places, {
+                            id: 'amounts',
+                            x: wordsAt,
+                            y: (p) => p.y + 7,
+                            text: (p) => compactDollars(at(p).value),
+                            key: 'key',
+                            anchor: 'start',
+                            fill: CHART_COLORS.muted,
+                            fontSize: 11,
+                          }),
+                        ]
+                      : [
+                          text(nodes, {
+                            id: 'names',
+                            x: (n) => n.x1 + 6,
+                            y: 'y',
+                            text: (n) =>
+                              `${n.data.label} ${compactDollars(n.value)}`,
+                            key: 'key',
+                            anchor: 'start',
+                            fill: CHART_COLORS.foreground,
+                            fontSize: 11,
+                            fontWeight: 600,
+                          }),
+                        ]),
+                  ]
+                },
               }),
             ],
             scales: { x: null, y: null },
@@ -203,10 +283,6 @@ export function FlowChart({
 
   return (
     <ChartCard
-      bare={bare}
-      caption={
-        takeHome === null ? 'Where the spending went' : 'Where the money went'
-      }
       headline={
         takeHome !== null && (
           <>
@@ -225,7 +301,6 @@ export function FlowChart({
               {TAG_LABELS[tag]}
             </span>
           ))}
-          <span>Hover or tap a stream for its amount.</span>
         </span>
       }
     >

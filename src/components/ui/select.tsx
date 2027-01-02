@@ -29,7 +29,7 @@ function SelectValue({
 
 /** The trigger's look, shared with the touch screen's sheet trigger. */
 export const triggerClass =
-  'inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-md border border-border bg-surface px-2 text-left text-[13px] text-foreground whitespace-nowrap transition-[border-color,box-shadow] outline-none hover:border-muted/50 focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/20 data-[state=open]:border-accent data-[state=open]:ring-[3px] data-[state=open]:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted data-[edited]:border-planned pointer-coarse:min-h-9 pointer-coarse:text-[15px]'
+  'inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-md border border-rim bg-surface px-2 text-left text-[13px] text-foreground whitespace-nowrap transition-[border-color,box-shadow] outline-none hover:border-muted focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/20 data-[state=open]:border-accent data-[state=open]:ring-[3px] data-[state=open]:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted data-[edited]:border-accent pointer-coarse:min-h-9 pointer-coarse:text-[15px]'
 
 function SelectTrigger({
   className,
@@ -66,7 +66,7 @@ function SelectContent({
       <SelectPrimitive.Content
         data-slot="select-content"
         className={cn(
-          'relative z-50 max-h-[min(22rem,var(--radix-select-content-available-height))] min-w-[8rem] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-surface text-foreground shadow-[var(--glass-shadow)] data-[side=bottom]:slide-in-from-top-1 data-[side=top]:slide-in-from-bottom-1 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+          'relative z-50 max-h-[min(22rem,var(--radix-select-content-available-height))] min-w-[8rem] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-surface text-foreground shadow-[var(--shadow-soft)] data-[side=bottom]:slide-in-from-top-1 data-[side=top]:slide-in-from-bottom-1 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
           position === 'popper' &&
             'data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1',
           className,
@@ -99,7 +99,7 @@ function SelectLabel({
     <SelectPrimitive.Label
       data-slot="select-label"
       className={cn(
-        'px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted uppercase',
+        'px-2 pt-2 pb-1 text-xs font-semibold text-muted',
         className,
       )}
       {...props}

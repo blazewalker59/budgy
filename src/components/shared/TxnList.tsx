@@ -44,7 +44,7 @@ export function TxnList({
   )
   const shown = all ? sorted : sorted.slice(0, limit)
   if (!txns.length)
-    return <p className="px-3 py-2 text-xs text-muted">No purchases.</p>
+    return <p className="py-2 text-xs text-muted">No purchases.</p>
   return (
     <div className="@container divide-y divide-border">
       {shown.map((t) => (
@@ -54,7 +54,7 @@ export function TxnList({
         <button
           type="button"
           onClick={() => setAll(true)}
-          className="w-full px-3 py-1.5 text-xs font-semibold text-accent"
+          className="w-full py-1.5 text-left text-xs font-semibold text-accent"
         >
           Show all {txns.length}
         </button>
@@ -80,7 +80,7 @@ function TxnRow({
   const category = categoryOf(ix, txn)
   const owner = ownerOf(ix, txn)
   return (
-    <div className="grid grid-cols-2 items-center gap-x-2 gap-y-1 px-3 py-1.5 text-[13px] @2xl:grid-cols-[3rem_minmax(0,1fr)_5.5rem_9.5rem_minmax(0,0.8fr)]">
+    <div className="grid grid-cols-2 items-center gap-x-2 gap-y-1 py-1.5 text-[13px] @2xl:grid-cols-[3rem_minmax(0,1fr)_5.5rem_9.5rem_minmax(0,0.8fr)]">
       <span className="hidden text-xs text-muted @2xl:block">
         {dayLabel(txn.date)}
       </span>
@@ -99,12 +99,12 @@ function TxnRow({
             txn.store
           )}
           {txn.category && (
-            <span className="ml-1.5 rounded bg-planned-soft px-1 text-[10px] font-semibold text-planned">
+            <span className="ml-1.5 rounded bg-accent-soft px-1 text-[10px] font-semibold text-muted">
               moved
             </span>
           )}
           {plannedIds.has(txn.id) && (
-            <span className="ml-1.5 rounded bg-planned-soft px-1 text-[10px] font-semibold text-planned">
+            <span className="ml-1.5 rounded bg-accent-soft px-1 text-[10px] font-semibold text-planned">
               planned
             </span>
           )}
@@ -132,7 +132,7 @@ function TxnRow({
         </p>
       </div>
       <span
-        className={`text-right font-semibold tabular-nums ${txn.amount < 0 ? 'text-accent' : ''}`}
+        className={`text-right font-semibold tabular-nums ${txn.amount < 0 ? 'text-good' : ''}`}
       >
         {txn.amount < 0 ? `+${money(-txn.amount)}` : money(txn.amount)}
       </span>
@@ -206,18 +206,18 @@ function AlwaysFile({
     <div className="col-span-full flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-accent-soft px-2 py-1 text-xs">
       <span>
         Always put <strong>{store}</strong> in <strong>{category}</strong>?
-        <span className="text-muted">
-          {' '}
-          {others
-            ? `Also changes ${others} other ${others === 1 ? 'purchase' : 'purchases'} and future uploads.`
-            : 'Future uploads too.'}
-        </span>
+        {others > 0 && (
+          <span className="text-muted">
+            {' '}
+            {others} more {others === 1 ? 'purchase' : 'purchases'} will move.
+          </span>
+        )}
       </span>
       <span className="ml-auto flex gap-1">
         <button
           type="button"
           onClick={onAlways}
-          className="rounded-full bg-foreground px-2 py-0.5 font-semibold text-background"
+          className="btn-main px-2 py-0.5"
         >
           Always
         </button>

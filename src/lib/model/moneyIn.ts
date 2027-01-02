@@ -11,7 +11,7 @@ export const MONEY_IN_LABELS: Record<MoneyInUse, string> = {
   review: 'To review',
   income: 'Income',
   transfer: 'Transfer',
-  offset: 'Offset',
+  offset: 'Pays us back',
 }
 
 /** One incoming row, before it's saved. */

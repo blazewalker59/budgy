@@ -81,7 +81,7 @@ export function CategorySheet({
       <CategoryTrend months={trend} target={target} typical={typical} />
 
       {income > 0 && (
-        <p className="px-1 text-xs text-muted">
+        <p className="text-xs text-muted">
           Of take-home pay: typical{' '}
           <strong className="text-foreground">
             {percentOf(typical, income)}%
@@ -123,7 +123,7 @@ function Settings({
   }
   const history = ix.targets.get(name) ?? []
   return (
-    <section className="space-y-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-[13px]">
+    <section className="space-y-2 text-[13px]">
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 text-xs text-muted">
           Tag
@@ -155,7 +155,7 @@ function Settings({
                 (t) => `${dollars(t.amount)} from ${monthLabel(t.startsMonth)}`,
               )
               .join(' → ')
-          : 'No Target yet. Set one on the Budget.'}
+          : 'No Target yet'}
       </p>
       <CategoryControls
         name={name}
@@ -216,14 +216,13 @@ function Stores({ name, months }: { name: string; months: Array<string> }) {
   if (!stores.list.length) return null
   return (
     <section>
-      <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
-        Stores · {monthLabel(months[0])} –{' '}
-        {monthLabel(months[months.length - 1])}
-        <span className="ml-1 font-normal normal-case tracking-normal">
-          tap one to change its category
+      <h3 className="head">
+        Stores
+        <span className="text-xs font-normal text-muted">
+          {monthLabel(months[0])} – {monthLabel(months[months.length - 1])}
         </span>
       </h3>
-      <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface text-[13px]">
+      <ul className="divide-y divide-border text-[13px]">
         {shown.map((s) => {
           const rule = ruleFor(ix, s)
           const open = editing === s.key
@@ -233,17 +232,17 @@ function Stores({ name, months }: { name: string; months: Array<string> }) {
                 type="button"
                 aria-expanded={open}
                 onClick={() => setEditing(open ? null : s.key)}
-                className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left"
+                className="row flex w-full items-center justify-between gap-2 py-1.5 text-left"
               >
                 <span className="min-w-0 truncate">
                   {s.store} <span className="text-muted">· {s.count}×</span>
                   {s.sourceCategory !== name && (
-                    <span className="ml-1 rounded bg-planned-soft px-1 text-[10px] text-planned">
+                    <span className="ml-1 rounded bg-accent-soft px-1 text-[10px] text-muted">
                       from {s.sourceCategory}
                     </span>
                   )}
                   {rule?.tag && (
-                    <span className="ml-1 rounded bg-sunken px-1 text-[10px] text-muted">
+                    <span className="ml-1 rounded bg-accent-soft px-1 text-[10px] text-muted">
                       {rule.tag}
                     </span>
                   )}
@@ -256,7 +255,7 @@ function Stores({ name, months }: { name: string; months: Array<string> }) {
                 </span>
               </button>
               {open && (
-                <div className="flex items-center gap-2 bg-background/60 px-3 pb-2 pt-1">
+                <div className="flex items-center gap-2 pb-2 pt-1">
                   <CategorySelect
                     label={`Category for ${s.store}`}
                     value={name}
@@ -293,7 +292,7 @@ function Stores({ name, months }: { name: string; months: Array<string> }) {
             <button
               type="button"
               onClick={() => setAll(true)}
-              className="w-full px-3 py-1.5 text-left text-xs font-semibold text-accent"
+              className="w-full py-1.5 text-left text-xs font-semibold text-accent"
             >
               Show {stores.list.length - shown.length} more stores
             </button>
@@ -324,16 +323,16 @@ function MonthTable({
   const shown = all ? newest : newest.slice(0, 6)
   return (
     <div>
-      <section className="overflow-hidden rounded-xl border border-border bg-surface">
+      <section>
         <table className="w-full text-[13px] tabular-nums">
           <thead>
-            <tr className="border-b border-border text-left text-[11px] uppercase tracking-wide text-muted">
-              <th className="py-1.5 pl-3 font-semibold">Month</th>
-              <th className="px-2 py-1.5 text-right font-semibold">Everyday</th>
-              <th className="px-2 py-1.5 text-right font-semibold">Planned</th>
-              <th className="py-1.5 pl-2 pr-3 text-right font-semibold">
-                vs Target
+            <tr className="border-b-[1.5px] border-foreground text-left text-xs text-muted">
+              <th className="pb-1 text-[15px] font-bold text-foreground">
+                Months
               </th>
+              <th className="px-2 pb-1 text-right font-semibold">Everyday</th>
+              <th className="px-2 pb-1 text-right font-semibold">Planned</th>
+              <th className="pb-1 pl-2 text-right font-semibold">vs Target</th>
             </tr>
           </thead>
           <tbody>
@@ -344,7 +343,7 @@ function MonthTable({
                   key={m.month}
                   className="border-b border-border last:border-0"
                 >
-                  <td className="py-1 pl-3">{monthLabel(m.month)}</td>
+                  <td className="py-1">{monthLabel(m.month)}</td>
                   <td className="px-2 py-1 text-right font-semibold">
                     {dollars(m.everyday)}
                   </td>
@@ -353,7 +352,7 @@ function MonthTable({
                   </td>
                   <td
                     className={cn(
-                      'py-1 pl-2 pr-3 text-right',
+                      'py-1 pl-2 text-right',
                       t !== null && m.everyday > t ? 'text-over' : 'text-muted',
                     )}
                   >

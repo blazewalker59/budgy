@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { MIX_COLORS, ownerColor } from '@/lib/format'
+import { MIX, ownerColor } from '@/lib/format'
 
 describe('ownerColor', () => {
   it('picks a stable palette color for every name', () => {
     for (const name of ['Joint', 'Blaze', 'Alex', 'Sam', 'Riley']) {
-      expect(MIX_COLORS).toContain(ownerColor(name))
+      expect(MIX).toContain(ownerColor(name))
       expect(ownerColor(name)).toBe(ownerColor(name))
     }
     expect(

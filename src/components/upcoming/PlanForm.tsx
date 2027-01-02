@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react'
 import type { Plan } from '@/lib/model/types'
 import { useBook } from '@/lib/ledger/book'
 import { useSavePlan } from '@/lib/ledger/useLedger'
-import { setAside as isSetAside } from '@/lib/model/plans'
 import { parseDollars } from '@/lib/model/money'
 import { CADENCES, CADENCE_LABELS } from '@/lib/model/types'
 import { CategorySelect } from '@/components/shared/CategorySelect'
@@ -26,7 +25,7 @@ export function PlanForm({ plan, onDone }: { plan: Plan; onDone: () => void }) {
   const valid = draft.name.trim() && cents && cents > 0
   return (
     <form
-      className="mb-1 grid gap-3 rounded-xl border-2 border-planned/40 bg-surface p-3 sm:grid-cols-2"
+      className="mb-1 grid gap-3 rounded-2xl border border-border bg-surface p-4 sm:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault()
         if (!valid) return
@@ -77,11 +76,6 @@ export function PlanForm({ plan, onDone }: { plan: Plan; onDone: () => void }) {
             label: CADENCE_LABELS[c],
           }))}
         />
-        <span className="mt-1 block text-xs text-muted">
-          {isSetAside(draft)
-            ? 'Kept out of targets, budgeted on its due dates.'
-            : 'Counts toward the category’s target.'}
-        </span>
       </Field>
       <Field label="Next due">
         <input
@@ -100,7 +94,7 @@ export function PlanForm({ plan, onDone }: { plan: Plan; onDone: () => void }) {
           onChange={(e) =>
             setDraft({ ...draft, store: e.target.value || null })
           }
-          placeholder="Any store, matched by amount"
+          placeholder="Any store"
           className="field w-full"
         />
         <datalist id="plan-stores">
@@ -120,7 +114,7 @@ export function PlanForm({ plan, onDone }: { plan: Plan; onDone: () => void }) {
         <button
           type="submit"
           disabled={!valid}
-          className="min-h-9 rounded-full bg-foreground px-4 text-xs font-semibold text-background disabled:opacity-40"
+          className="btn-main min-h-9 px-4 text-xs"
         >
           Save
         </button>

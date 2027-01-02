@@ -29,12 +29,8 @@ describe('Signed-out home', () => {
     expect(screen.getByText('Plan for what’s coming')).toBeTruthy()
     expect(screen.getByText('Track balances')).toBeTruthy()
     expect(screen.getByText('Share it')).toBeTruthy()
-    expect(screen.getByText(/Invite-only for now/)).toBeTruthy()
-    expect(
-      screen.getByText(/SimpleFIN Bridge to sync them automatically/),
-    ).toBeTruthy()
+    expect(screen.getByText(/Invite-only/)).toBeTruthy()
     expect(screen.getByText('Example data')).toBeTruthy()
-    expect(screen.getByText(/not a real Household/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /create account/i })).toBeNull()
     expect(mocks.social).not.toHaveBeenCalled()
   })
@@ -65,7 +61,7 @@ describe('Signed-out home', () => {
     expect(
       screen.getByRole('heading', { name: 'Join your Household' }),
     ).toBeTruthy()
-    expect(screen.getByText(/confirm before joining/)).toBeTruthy()
+    expect(screen.getByText(/your invitation was sent to/)).toBeTruthy()
     expect(screen.queryByText('Example data')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
     await waitFor(() =>

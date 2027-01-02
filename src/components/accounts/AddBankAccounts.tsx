@@ -31,8 +31,8 @@ interface Row {
 }
 
 const ACTIONS: ReadonlyArray<{ value: Action; label: string }> = [
-  { value: 'new', label: 'Add' },
-  { value: 'link', label: 'Link' },
+  { value: 'new', label: 'Add new' },
+  { value: 'link', label: 'Link to one here' },
   { value: 'skip', label: 'Skip' },
 ]
 
@@ -124,12 +124,7 @@ export function AddBankAccounts({
     (a) => !a.closed && !feeding.includes(a.name),
   )
 
-  if (!banks.length)
-    return (
-      <p className="text-xs text-muted">
-        Every bank account SimpleFIN found is linked.
-      </p>
-    )
+  if (!banks.length) return <p className="text-xs text-muted">All linked</p>
 
   return (
     <form
@@ -139,20 +134,13 @@ export function AddBankAccounts({
         if (choices.length && !problem) save.mutate(choices)
       }}
     >
-      <p className="text-muted">
-        Check each one. <strong>Add</strong> makes a new account here,{' '}
-        <strong>Link</strong> feeds one you already have.
-      </p>
-      <ul className="space-y-2">
+      <ul className="divide-y divide-border border-y border-border">
         {banks.map((b) => {
           const key = keyOf(b)
           const r = rows[key] as Row | undefined
           if (!r) return null
           return (
-            <li
-              key={key}
-              className="space-y-1.5 rounded-lg border border-border bg-background p-2"
-            >
+            <li key={key} className="space-y-1.5 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="min-w-0 font-semibold">
                   {b.name}{' '}
@@ -223,15 +211,15 @@ export function AddBankAccounts({
       <button
         type="submit"
         disabled={!choices.length || !!problem || save.isPending}
-        className="min-h-11 rounded-full bg-foreground px-4 font-semibold text-background disabled:opacity-50"
+        className="btn-main min-h-11 px-4"
       >
         {save.isPending
           ? 'Adding…'
           : `Add ${choices.length} ${choices.length === 1 ? 'account' : 'accounts'}`}
       </button>
       {save.isSuccess && (
-        <p role="status" className="text-accent">
-          Done. They’ll sync from now on.
+        <p role="status" className="text-good">
+          Added
         </p>
       )}
     </form>

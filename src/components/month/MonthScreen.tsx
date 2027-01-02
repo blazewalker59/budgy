@@ -24,11 +24,10 @@ import { monthBills, monthPay } from '@/lib/model/bills'
 import { addDays, dayLabel, monthLabel } from '@/lib/model/dates'
 import { dueKey, unpaidNow } from '@/lib/model/unpaid'
 import { dollars } from '@/lib/model/money'
-import { TAG_LABELS } from '@/lib/model/types'
-import { TAG_BG } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Bar } from '@/components/shared/Bar'
 import { BillMark } from '@/components/shared/BillMark'
+import { CategoryIcon } from '@/components/shared/Glyph'
 import { MonthPicker } from '@/components/shared/Pickers'
 import { LensBar } from '@/components/lens/LensBar'
 import { Section, Stat } from '@/components/shared/Layout'
@@ -132,14 +131,7 @@ export function MonthScreen({
           />
           <GapChip gaps={gaps} month={month} />
         </div>
-        <LensBar
-          page="/"
-          note={
-            lens.from
-              ? 'Overview shows one month. Dates apply on Spending.'
-              : undefined
-          }
-        />
+        <LensBar page="/" />
       </div>
 
       {!filtered && <SetupChecklist />}
@@ -162,14 +154,14 @@ export function MonthScreen({
             person
               ? `${person}’s everyday`
               : filtered
-                ? 'Everyday, in the lens'
+                ? 'Everyday, filtered'
                 : 'Everyday'
           }
         />
 
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-start">
-          <div className="space-y-3">
-            <Section title="Everyday" hint="planned bills counted separately">
+        <div className="grid gap-x-8 gap-y-5 pt-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-start">
+          <div className="space-y-5">
+            <Section title="Everyday">
               <CategoryRows
                 rows={filtered ? spentIn(view.everyday) : view.everyday}
                 lens={lens}
@@ -189,7 +181,7 @@ export function MonthScreen({
               </Section>
             )}
           </div>
-          <div className="space-y-3">
+          <div className="space-y-5">
             {isCurrent && !filtered && soon.length > 0 && (
               <ComingUp items={soon} today={book.today} open={open} />
             )}
@@ -235,7 +227,7 @@ function Headline({
   const left = t.target - t.spent
   return (
     <div className="space-y-2">
-      <div className="grid gap-2 sm:grid-cols-2 sm:items-start">
+      <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2 sm:items-start">
         <Stat
           label={label}
           value={dollars(t.spent)}
@@ -256,9 +248,9 @@ function Headline({
               {(() => {
                 const onPace = Math.round(t.target * view.elapsed)
                 const diff = t.spent - onPace
-                return `On pace: ${dollars(onPace)} by today, ${
-                  diff > 0 ? `${dollars(diff)} over` : `${dollars(-diff)} under`
-                }`
+                return diff > 0
+                  ? `${dollars(diff)} over the ${dollars(onPace)} even pace`
+                  : `${dollars(-diff)} under the ${dollars(onPace)} even pace`
               })()}
             </p>
           )}
@@ -292,9 +284,9 @@ function Bills({
   const coming = bills.expected - bills.paid
   const shown = all ? bills.lines : bills.lines.slice(0, 6)
   return (
-    <div className="min-w-0 space-y-1 rounded-xl border border-border bg-surface px-3 py-2">
+    <div className="min-w-0 space-y-1 py-1">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-muted">
+        <p className="truncate text-xs font-semibold text-muted">
           Bills this month
         </p>
         <p className="shrink-0 text-xs text-muted tabular-nums">
@@ -306,7 +298,7 @@ function Bills({
         </p>
       </div>
       {bills.expected > 0 && (
-        <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
+        <div className="h-1.5 overflow-hidden rounded-full bg-border">
           <div
             className="h-full rounded-full bg-planned"
             style={{ width: `${(bills.paid / bills.expected) * 100}%` }}
@@ -327,7 +319,7 @@ function Bills({
               {b.status === 'paid' ? (
                 <Check
                   size={13}
-                  className="shrink-0 text-accent"
+                  className="shrink-0 text-planned"
                   aria-label="Paid"
                 />
               ) : (
@@ -386,21 +378,19 @@ function TakeHomeLine({
 }) {
   const left = pay.amount - spent - (isCurrent ? coming : 0)
   return (
-    <p className="flex flex-wrap items-baseline gap-x-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs text-muted tabular-nums">
-      <span className="font-semibold uppercase tracking-wide text-[11px]">
-        Take-home
-      </span>
+    <p className="flex flex-wrap items-baseline gap-x-1.5 border-t border-border pt-2 text-xs text-muted tabular-nums">
+      <span className="font-semibold">Take-home</span>
       <span>
         {dollars(pay.amount)} ({pay.paychecks} paycheck
         {pay.paychecks === 1 ? '' : 's'})
       </span>
       <span>·</span>
       <span
-        className={cn('font-semibold', left < 0 ? 'text-over' : 'text-accent')}
+        className={cn('font-semibold', left < 0 ? 'text-over' : 'text-good')}
       >
         {left < 0 ? `${dollars(-left)} short` : `${dollars(left)} left`}
       </span>
-      {isCurrent && coming > 0 && <span>after bills still due</span>}
+      {isCurrent && coming > 0 && <span>after bills</span>}
       {isCurrent && pay.next && (
         <>
           <span>·</span>
@@ -429,7 +419,7 @@ function GapChip({ gaps, month }: { gaps: Array<Gap>; month: string }) {
   if (!gaps.length || dismissed) return null
   return (
     <div>
-      <span className="inline-flex items-center rounded-full border border-border bg-sunken text-xs font-semibold text-nice">
+      <span className="inline-flex items-center rounded-full border border-rim text-xs font-semibold text-nice">
         <button
           type="button"
           onClick={() => setOpen(!open)}
@@ -459,15 +449,14 @@ function GapChip({ gaps, month }: { gaps: Array<Gap>; month: string }) {
       </span>
       {open && (
         <div className="absolute inset-x-0 top-full z-20 mt-1 space-y-1 rounded-xl sm:left-auto sm:w-72 border border-border bg-surface p-2.5 text-xs shadow-lg">
-          <p className="text-muted">
-            No recent purchases on these accounts. This month may look low.
-          </p>
           <ul className="space-y-0.5">
             {gaps.map((g) => (
               <li key={g.account}>
                 <strong>{g.account}</strong>{' '}
                 <span className="text-muted">
-                  last {g.last ? dayLabel(g.last) : 'never'}
+                  {g.last
+                    ? `last purchase ${dayLabel(g.last)}`
+                    : 'no purchases'}
                 </span>
               </li>
             ))}
@@ -503,16 +492,15 @@ function CategoryRows({
   const [open, setOpen] = useState<string | null>(null)
   if (!rows.length)
     return (
-      <p className="px-3 py-3 text-sm text-muted">
+      <p className="py-3 text-sm text-muted">
         {!isEmpty(lens) ? (
-          'Nothing in the lens this month. See more months on Spending.'
+          'Nothing this month.'
         ) : setupOpen ? (
           <>
             Nothing here yet.{' '}
             <Link to="/setup" className="font-semibold text-accent">
               Finish setup
-            </Link>{' '}
-            to bring in your spending.
+            </Link>
           </>
         ) : (
           'Nothing spent.'
@@ -530,17 +518,14 @@ function CategoryRows({
               type="button"
               aria-expanded={isOpen}
               onClick={() => setOpen(isOpen ? null : r.name)}
-              className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-1.5 text-left text-[13px] hover:bg-sunken/50 sm:grid-cols-[10.5rem_minmax(0,1fr)_8rem]"
+              className="grid w-full grid-cols-[minmax(0,1fr)_auto] row items-center gap-x-3 gap-y-1 py-1.5 text-left text-[13px] sm:grid-cols-[10.5rem_minmax(0,1fr)_8rem]"
             >
               <span className="flex min-w-0 items-center gap-1.5">
-                <span
-                  className={cn('size-2 shrink-0 rounded-full', TAG_BG[r.tag])}
-                  title={TAG_LABELS[r.tag]}
-                />
+                <CategoryIcon name={r.name} tag={r.tag} />
                 <span className="truncate font-semibold">{r.name}</span>
                 {r.planned.length > 0 && (
                   <span
-                    className="shrink-0 rounded bg-planned-soft px-1 text-[10px] font-semibold text-planned"
+                    className="shrink-0 rounded bg-accent-soft px-1 text-[10px] font-semibold text-planned"
                     title={
                       r.plannedLeft
                         ? `${dollars(r.plannedLeft)} planned, still to come`
@@ -576,11 +561,11 @@ function CategoryRows({
               </span>
             </button>
             {isOpen && (
-              <div className="border-t border-border bg-background/50">
+              <div className="border-t border-border pl-5">
                 {r.planned.map((o) => (
                   <p
                     key={`${o.plan.id}-${o.due}`}
-                    className="flex justify-between gap-2 border-b border-border px-3 py-1 text-xs"
+                    className="flex justify-between gap-2 border-b border-border py-1 text-xs"
                   >
                     <span className="truncate">
                       <span className="font-semibold text-planned">
@@ -606,7 +591,7 @@ function CategoryRows({
                     period: 'month',
                     month,
                   }}
-                  className="block border-t border-border px-3 py-1.5 text-xs font-semibold text-accent"
+                  className="block border-t border-border py-1.5 text-xs font-semibold text-accent"
                 >
                   {r.name} in Spending →
                 </Link>
@@ -638,8 +623,8 @@ function Stores({
   const share = (s: StoreMonth) =>
     total > 0 ? Math.round((s.amount / total) * 100) : 0
   return (
-    <Section title="Where it went" hint={monthLabel(month)} bare>
-      <div className="grid grid-cols-3 gap-2">
+    <Section title="Where it went" note={monthLabel(month)}>
+      <div className="mt-2 grid grid-cols-3 gap-2">
         {top.map((s) => (
           <button
             key={s.store}
@@ -648,7 +633,7 @@ function Stores({
             onClick={() => setOpen(open === s.store ? null : s.store)}
             className={cn(
               'min-w-0 rounded-xl border border-border bg-surface px-2.5 py-2 text-left',
-              open === s.store && 'ring-2 ring-accent',
+              open === s.store && 'border-accent',
             )}
           >
             <p className="truncate text-xs font-semibold text-muted">
@@ -664,19 +649,19 @@ function Stores({
         ))}
       </div>
       {opened && (
-        <div className="mt-2 overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="mt-1">
           <TxnList txns={opened.txns} onPick={onPick} />
         </div>
       )}
       {rest.length > 0 && (
-        <ul className="mt-2 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface text-[13px]">
+        <ul className="mt-1 divide-y divide-border text-[13px]">
           {rest.map((s) => (
             <li key={s.store}>
               <button
                 type="button"
                 aria-expanded={open === s.store}
                 onClick={() => setOpen(open === s.store ? null : s.store)}
-                className="flex w-full items-center justify-between gap-2 px-3 py-1 text-left hover:bg-sunken/50"
+                className="row flex w-full items-center justify-between gap-2 py-1 text-left"
               >
                 <span className="truncate">{s.store}</span>
                 <span className="shrink-0 tabular-nums">
@@ -685,7 +670,7 @@ function Stores({
                 </span>
               </button>
               {open === s.store && (
-                <div className="border-t border-border bg-background/50">
+                <div className="border-t border-border pl-4">
                   <TxnList txns={s.txns} onPick={onPick} />
                 </div>
               )}
@@ -731,7 +716,7 @@ function CopySummary({ view, owner }: { view: MonthView; owner?: string }) {
             setTimeout(() => setCopied(false), 2000)
           })
         }
-        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium"
+        className="btn px-3 py-1 text-xs"
       >
         <Copy size={13} aria-hidden /> {copied ? 'Copied' : 'Copy summary'}
       </button>

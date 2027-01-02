@@ -25,8 +25,8 @@ import { incomeSplit, takeHome } from '@/lib/model/pay'
 import { monthlySetAside } from '@/lib/model/plans'
 import { monthLabel, monthRange, shiftMonth } from '@/lib/model/dates'
 import { dollars, parseDollars, signedDollars } from '@/lib/model/money'
-import { TAG_BG } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { CategoryIcon } from '@/components/shared/Glyph'
 import { Segmented, Stat } from '@/components/shared/Layout'
 import { TrendSpark } from '@/components/charts/lazy'
 import { Dropdown } from '@/components/shared/Dropdown'
@@ -158,9 +158,9 @@ export function BudgetScreen({ owner }: { owner?: string }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-extrabold tracking-tight">
-          {owner ? `Budget, ${owner}’s spending` : 'Budget'}
-        </h2>
+        <p className="text-[13px] font-semibold">
+          {owner && `${owner}’s spending`}
+        </p>
         <Dropdown
           value={from}
           onChange={setFrom}
@@ -172,20 +172,20 @@ export function BudgetScreen({ owner }: { owner?: string }) {
         />
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
-        <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-2">
+      <div className="grid gap-x-8 gap-y-5 lg:grid-cols-2 lg:items-start">
+        <div className="space-y-5">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-4">
             <Stat
               label="Targets"
               value={dollars(totalTarget)}
-              detail="per month"
+              detail="a month"
             />
             <Stat
               label={owner ? `${owner}’s typical` : 'Typical'}
               value={dollars(totalTypical)}
               detail={
                 owner
-                  ? `${totalTarget ? Math.round((totalTypical / totalTarget) * 100) : 0}% of household Targets`
+                  ? `${totalTarget ? Math.round((totalTypical / totalTarget) * 100) : 0}% of Targets`
                   : totalTypical > totalTarget
                     ? `${dollars(totalTypical - totalTarget)} over`
                     : `${dollars(totalTarget - totalTypical)} under`
@@ -194,19 +194,10 @@ export function BudgetScreen({ owner }: { owner?: string }) {
                 owner ? undefined : totalTypical > totalTarget ? 'over' : 'good'
               }
             />
-            <Stat
-              label="Planned"
-              value={dollars(setAside)}
-              detail="set aside / mo"
-            />
+            <Stat label="Bills" value={dollars(setAside)} detail="a month" />
           </div>
 
-          {owner ? (
-            <p className="rounded-xl border border-dashed border-border px-3 py-2 text-xs text-muted">
-              Typical is {owner}’s spending. Targets and take-home are the
-              household’s. Clear the person filter to see take-home pay.
-            </p>
-          ) : (
+          {!owner && (
             <IncomePlan
               pay={pay}
               typical={typicalSplit}
@@ -217,13 +208,13 @@ export function BudgetScreen({ owner }: { owner?: string }) {
           <BudgetMix slices={mix} />
         </div>
 
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <p className="min-w-0 text-[11px] text-muted">
-              Typical = {windowLabel} average, without set-aside bills
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <p className="min-w-0 text-xs text-muted">
+              {windowLabel} average
               {gaps.length > 0 && (
                 <span
-                  className="ml-1 inline-flex items-center gap-0.5 text-nice"
+                  className="ml-2 inline-flex items-center gap-1 text-nice"
                   title={gaps
                     .map(
                       (g) =>
@@ -294,14 +285,16 @@ function CategoryList({
   onOpen: (name: string) => void
 }) {
   return (
-    <section className="@container overflow-hidden rounded-xl border border-border bg-surface">
+    <section className="@container">
       <div
         className={cn(
           ROW_GRID,
-          'border-b border-border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted',
+          'border-b-[1.5px] border-foreground pb-1 text-xs font-semibold text-muted',
         )}
       >
-        <span className="[grid-area:name]">{title}</span>
+        <h2 className="text-[15px] font-bold text-foreground [grid-area:name]">
+          {title}
+        </h2>
         <span className="hidden [grid-area:tag] @2xl:block">Tag</span>
         <span className="hidden text-right [grid-area:spark] @min-[30rem]:block">
           Trend
@@ -314,7 +307,7 @@ function CategoryList({
         </span>
         <span
           className="text-right [grid-area:diff]"
-          title="Target minus typical. Amber means a cut."
+          title="Target minus typical"
         >
           ±
         </span>
@@ -365,15 +358,13 @@ function CategoryRow({
   const target = targetFor(ix, name, from)
   const typical = h?.typical ?? 0
   return (
-    <li className={cn(ROW_GRID, 'px-3 py-1.5 text-[13px]')}>
+    <li className={cn(ROW_GRID, 'py-1.5 text-[13px]')}>
       <button
         type="button"
         onClick={onOpen}
         className="flex min-w-0 items-center gap-1.5 text-left font-semibold [grid-area:name]"
       >
-        <span
-          className={cn('size-2 shrink-0 rounded-full', TAG_BG[category.tag])}
-        />
+        <CategoryIcon name={name} tag={category.tag} />
         <span className="truncate" title={name}>
           {name}
         </span>
@@ -392,7 +383,7 @@ function CategoryRow({
         onClick={onOpen}
         aria-label={`${name} by month`}
         title="See by month"
-        className="w-20 rounded hover:bg-sunken [grid-area:spark] @min-[30rem]:ml-auto"
+        className="w-20 rounded hover:bg-accent-soft [grid-area:spark] @min-[30rem]:ml-auto"
       >
         {trend && (
           <TrendSpark values={trend.monthly} target={target} highlight={span} />
@@ -468,7 +459,7 @@ function AddCategory() {
   const [group, setGroup] = useState<Group>('everyday')
   return (
     <form
-      className="flex flex-wrap items-center gap-1.5 rounded-xl border border-dashed border-border p-2"
+      className="flex flex-wrap items-center gap-1.5"
       onSubmit={(e) => {
         e.preventDefault()
         const n = name.trim()
@@ -495,10 +486,7 @@ function AddCategory() {
           { value: 'housing', label: 'Housing' },
         ]}
       />
-      <button
-        type="submit"
-        className="inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1 text-xs font-semibold text-background"
-      >
+      <button type="submit" className="btn px-3 py-1 text-xs">
         <Plus size={13} aria-hidden /> Add
       </button>
     </form>

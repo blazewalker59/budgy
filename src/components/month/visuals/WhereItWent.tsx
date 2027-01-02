@@ -12,7 +12,7 @@ import type { RingSlice } from '@/lib/model/rings'
 import { everydayRings } from '@/lib/model/rings'
 import { TAG_LABELS } from '@/lib/model/types'
 import { dollars } from '@/lib/model/money'
-import { MIX_COLORS, MIX_REST, TAG_FILL } from '@/lib/format'
+import { MIX, REST, TAG_FILL } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ChartCard, LegendSwatch } from '@/components/charts/ChartCard'
 import { SpendingDonut } from '@/components/charts/lazy'
@@ -34,7 +34,7 @@ const isOver = (c: TagPart | null) =>
   !!c && c.target !== null && c.of.spent > c.target
 
 export function WhereItWent({ view }: { view: MonthView }) {
-  const rings = useMemo(() => everydayRings(view, MIX_COLORS.length), [view])
+  const rings = useMemo(() => everydayRings(view, MIX.length), [view])
   /** The slice tapped, and a Category tapped within a folded one. */
   const [open, setOpen] = useState<RingSlice | null>(null)
   const [inner, setInner] = useState<TagPart | null>(null)
@@ -44,10 +44,7 @@ export function WhereItWent({ view }: { view: MonthView }) {
   const colors = useMemo(
     () =>
       new Map(
-        rings.slices.map((s) => [
-          s.name,
-          s.rank === null ? MIX_REST : MIX_COLORS[s.rank],
-        ]),
+        rings.slices.map((s) => [s.name, s.rank === null ? REST : MIX[s.rank]]),
       ),
     [rings],
   )
@@ -69,7 +66,6 @@ export function WhereItWent({ view }: { view: MonthView }) {
 
   return (
     <ChartCard
-      bare
       caption={
         open ? (
           <button
@@ -80,9 +76,7 @@ export function WhereItWent({ view }: { view: MonthView }) {
             <ChevronLeft size={14} aria-hidden />
             {inner ? open.name : 'All Categories'}
           </button>
-        ) : (
-          'Everyday, by Category'
-        )
+        ) : undefined
       }
       headline={
         <span className="flex flex-wrap gap-x-3">
@@ -137,7 +131,7 @@ export function WhereItWent({ view }: { view: MonthView }) {
             {category ? (
               <Stores
                 category={category}
-                color={colors.get(open!.name) ?? MIX_REST}
+                color={colors.get(open!.name) ?? REST}
               />
             ) : (
               <ul className="divide-y divide-border">
@@ -160,14 +154,10 @@ export function WhereItWent({ view }: { view: MonthView }) {
                               setHover(name)
                           }}
                           onPointerLeave={() => setHover(null)}
-                          className="flex w-full items-center gap-2 py-1.5 text-left text-[13px] hover:bg-sunken/50"
+                          className="row flex w-full items-center gap-2 py-1.5 text-left text-[13px]"
                         >
                           <LegendSwatch
-                            color={
-                              isSlice
-                                ? (colors.get(name) ?? MIX_REST)
-                                : MIX_REST
-                            }
+                            color={isSlice ? (colors.get(name) ?? REST) : REST}
                           />
                           <span className="min-w-0 flex-1 truncate">
                             {name}
@@ -217,7 +207,7 @@ function Stores({ category, color }: { category: TagPart; color: string }) {
                 {dollars(s.value)}
               </span>
             </span>
-            <span className="mt-0.5 block h-1.5 rounded-full bg-sunken">
+            <span className="mt-0.5 block h-1.5 rounded-full bg-border">
               <span
                 className="block h-full rounded-full"
                 style={{

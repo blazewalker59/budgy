@@ -131,7 +131,7 @@ function SheetDropdown<T extends string>({
 }) {
   const [open, setOpen] = useState(false)
   const rows = (list: Array<Option<T>>, close: () => void) => (
-    <div className="overflow-hidden rounded-xl border border-border bg-surface">
+    <div className="border-y border-border">
       {list.map((o) => {
         const on = o.value === value
         return (
@@ -145,7 +145,7 @@ function SheetDropdown<T extends string>({
               if (!on) onChange(o.value)
               close()
             }}
-            className="flex min-h-12 w-full items-center gap-3 border-b border-border px-4 text-left text-base last:border-b-0 active:bg-accent-soft disabled:opacity-45"
+            className="flex min-h-12 w-full items-center gap-3 border-b border-border text-left text-base last:border-b-0 active:bg-accent-soft disabled:opacity-45"
           >
             <span className={cn('min-w-0 flex-1', on && 'font-semibold')}>
               {o.label}
@@ -192,9 +192,7 @@ function SheetDropdown<T extends string>({
                 .filter((o): o is OptionGroup<T> => 'group' in o)
                 .map((g) => (
                   <section key={g.group} className="flex flex-col gap-1.5">
-                    <h3 className="px-1 text-[11px] font-semibold tracking-wide text-muted uppercase">
-                      {g.group}
-                    </h3>
+                    <h3 className="text-[15px] font-bold">{g.group}</h3>
                     {rows(g.options, close)}
                   </section>
                 ))}

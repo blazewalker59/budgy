@@ -25,7 +25,7 @@ export function ComingUp({
 }) {
   const months = [...new Set(items.map((o) => o.due.slice(0, 7)))].sort()
   return (
-    <Section title="Coming up" hint="next 60 days, unpaid">
+    <Section title="Coming up">
       {/* One grid so "in N days" and the amounts line up in every row. */}
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 text-[13px] tabular-nums">
         {months.map((month, i) => {
@@ -37,10 +37,10 @@ export function ComingUp({
               aria-label={title}
               className={cn(
                 'col-span-4 grid grid-cols-subgrid',
-                i > 0 && 'border-t border-border',
+                i > 0 && 'mt-1 border-t border-border',
               )}
             >
-              <h3 className="col-span-4 flex items-baseline justify-between bg-sunken/60 px-3 pt-2 pb-1 text-xs">
+              <h3 className="col-span-4 flex items-baseline justify-between pt-2 pb-1 text-xs">
                 <span className="font-bold text-foreground">{title}</span>
                 <span className="text-muted">
                   {dollars(mine.reduce((s, o) => s + o.plan.amount, 0))}
@@ -50,7 +50,7 @@ export function ComingUp({
                 {mine.map((o) => (
                   <li
                     key={dueKey(o)}
-                    className="col-span-4 grid grid-cols-subgrid items-center px-3 py-1.5"
+                    className="col-span-4 grid grid-cols-subgrid items-center py-1.5"
                   >
                     <span className="text-xs font-semibold text-planned">
                       {dayLabel(o.due)}

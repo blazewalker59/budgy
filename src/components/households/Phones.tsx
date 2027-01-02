@@ -21,8 +21,8 @@ export function Phones({ memberId }: { memberId: string }) {
   })
   if (!phones.data?.length) return null
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-surface p-3">
-      <h2 className="text-sm font-bold">Your phones</h2>
+    <section className="space-y-3">
+      <h2 className="head">Your phones</h2>
       <ul className="space-y-3">
         {phones.data.map((p) => (
           <li key={p.id}>
@@ -49,7 +49,7 @@ export function Phones({ memberId }: { memberId: string }) {
                   type="button"
                   disabled={signOut.isPending}
                   onClick={() => setLeaving(p.id)}
-                  className="min-h-11 rounded-full border border-border px-3 text-xs font-semibold disabled:opacity-50"
+                  className="btn min-h-11 px-3 text-xs"
                 >
                   Sign out
                 </button>
@@ -59,7 +59,7 @@ export function Phones({ memberId }: { memberId: string }) {
         ))}
       </ul>
       {signOut.isError && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="text-xs text-over">
           {signOut.error.message}
         </p>
       )}

@@ -41,8 +41,7 @@ export function IncomeMonths({
             y2: (m) => (m.received - m.spent) / 100,
             key: 'month',
             fill: (m) =>
-              m.received >= m.spent ? CHART_COLORS.accent : CHART_COLORS.over,
-            fillOpacity: 0.85,
+              m.received >= m.spent ? CHART_COLORS.bar : CHART_COLORS.over,
             radius: 2,
           }),
           ruleY([0], { id: 'zero', stroke: CHART_COLORS.muted }),
@@ -90,7 +89,7 @@ export function IncomeMonths({
   return (
     <ChartCard
       legend={[
-        { label: 'Left over', color: CHART_COLORS.accent },
+        { label: 'Left over', color: CHART_COLORS.bar },
         { label: 'Spent more than pay', color: CHART_COLORS.over },
       ]}
       headline={

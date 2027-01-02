@@ -22,8 +22,7 @@ import { cn } from '@/lib/utils'
 
 export const DEMO_PERSONAS_KEY = ['demo-personas'] as const
 
-const button =
-  'min-h-11 rounded-full border border-border px-3 text-xs font-semibold disabled:opacity-50'
+const button = 'btn min-h-11 px-3 text-xs'
 
 export function AdminScreen() {
   const queryClient = useQueryClient()
@@ -82,13 +81,13 @@ export function AdminScreen() {
             <button
               type="submit"
               disabled={!label.trim() || create.isPending}
-              className="min-h-11 rounded-full bg-foreground px-4 text-sm font-semibold text-background disabled:opacity-50"
+              className="btn-main min-h-11 px-4 text-sm"
             >
               {create.isPending ? 'Making…' : 'New persona'}
             </button>
           </form>
           {create.isError && (
-            <p role="alert" className="text-sm text-danger">
+            <p role="alert" className="text-sm text-over">
               {create.error.message}
             </p>
           )}
@@ -102,7 +101,7 @@ export function AdminScreen() {
             </p>
           )}
           {personas.isError && (
-            <p role="alert" className="text-sm text-danger">
+            <p role="alert" className="text-sm text-over">
               {personas.error.message}
             </p>
           )}
@@ -220,7 +219,7 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
           <p className="text-sm font-semibold">
             {persona.name}
             {persona.acting && (
-              <span className="ml-2 rounded-full bg-amber-300 px-2 py-0.5 text-[11px] text-black">
+              <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-[11px]">
                 Acting as
               </span>
             )}
@@ -236,7 +235,7 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
           <button
             type="button"
             disabled={busy}
-            className={cn(button, 'bg-foreground text-background')}
+            className={cn(button, '!bg-accent !text-on-accent')}
             onClick={() => act.mutate({ id: persona.id, path: '/' })}
           >
             Act as
@@ -261,7 +260,7 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
           <button
             type="button"
             disabled={busy}
-            className={cn(button, 'text-danger')}
+            className={cn(button, 'text-over')}
             onClick={() => {
               if (window.confirm(`Delete ${persona.name}?`)) remove.mutate()
             }}
@@ -337,7 +336,7 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
           <button
             type="button"
             disabled={busy}
-            className={cn(button, 'bg-foreground text-background')}
+            className={cn(button, '!bg-accent !text-on-accent')}
             onClick={() => act.mutate({ id: link.id, path: link.path })}
           >
             Act as {link.name} and open the link
@@ -345,7 +344,7 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
         </div>
       )}
       {error && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-over">
           {error.message}
         </p>
       )}

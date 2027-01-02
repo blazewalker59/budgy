@@ -130,7 +130,7 @@ describe('Bills', () => {
   it('takes a purchase that looks like the payment, in one tap', () => {
     show()
     fireEvent.click(screen.getByText('Dry cleaning'))
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, that’s it' }))
+    fireEvent.click(screen.getByRole('button', { name: 'This paid it' }))
     expect(move).toHaveBeenCalledWith({ id: 'maybe', category: 'Household' })
     expect(save).toHaveBeenCalledWith({
       ...clean,

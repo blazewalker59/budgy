@@ -24,6 +24,7 @@ import { dbFromD1 } from '@/lib/db'
 import { user, verification } from '@/lib/db/schema'
 import { errorCode } from '@/lib/errors'
 import { canSignIn } from '@/lib/households/admission'
+import { PALETTE } from '@/lib/palette'
 import { overRateLimit } from '@/lib/rateLimit'
 import { digestHex, randomToken } from '@/lib/secret'
 import { BodyTooLarge, readLimited } from '@/lib/updates/http'
@@ -508,6 +509,13 @@ function escapeHtml(text: string): string {
     .replaceAll('"', '&quot;')
 }
 
+/** A theme's colors as CSS variables. */
+function vars(theme: keyof typeof PALETTE): string {
+  return `:root{${Object.entries(PALETTE[theme])
+    .map(([name, color]) => `--${name}:${color}`)
+    .join(';')}}`
+}
+
 /** A small page saying what went wrong. */
 function page(
   status: number,
@@ -520,15 +528,15 @@ function page(
 <meta name="color-scheme" content="light dark">
 <title>Budgy</title>
 <style>
-:root{--bg:#f5f5ef;--surface:#fff;--fg:#17191a;--muted:#5f6468;--accent:#1f6f5c}
-@media (prefers-color-scheme:dark){:root{--bg:#0e1110;--surface:#171b1a;--fg:#ecefed;--muted:#8f9794;--accent:#57c3a2}}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:15px/1.5 Figtree,system-ui,sans-serif}
-main{max-width:22rem;margin:1rem;padding:1.5rem;border-radius:14px;background:var(--surface)}
+${vars('light')}
+@media (prefers-color-scheme:dark){${vars('dark')}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--background);color:var(--foreground);font:15px/1.5 Figtree,system-ui,sans-serif}
+main{max-width:22rem;margin:1rem;padding:1.5rem;border-radius:16px;border:1px solid var(--border);background:var(--surface)}
 h1{margin:0 0 .5rem;font-size:1.05rem;display:flex;align-items:center;gap:.5rem}
-h1 i{width:.5rem;height:.5rem;border-radius:50%;background:var(--accent)}
+h1 svg{width:1.25rem;height:1.25rem;fill:none;stroke-width:8;stroke-linecap:round}
 p{margin:0;color:var(--muted)}
 </style></head>
-<body><main><h1><i></i>Budgy</h1><p>${escapeHtml(message)}</p></main></body></html>`
+<body><main><h1><svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(-90 32 32)"><circle cx="32" cy="32" r="24" stroke="var(--foreground)" stroke-dasharray="98.8 151"/><circle cx="32" cy="32" r="24" stroke="var(--accent)" stroke-dasharray="31 151" stroke-dashoffset="-110"/></g></svg>Budgy</h1><p>${escapeHtml(message)}</p></main></body></html>`
   return new Response(html, {
     status,
     headers: {

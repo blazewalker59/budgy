@@ -3,16 +3,12 @@ import {
   Bot,
   Download,
   FlaskConical,
-  LayoutList,
   ListChecks,
   LogOut,
   Moon,
-  PieChart,
-  Receipt,
   Search,
   Sun,
   Users,
-  Wallet,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { Member } from '@/lib/auth/session'
@@ -24,14 +20,16 @@ import { openPalette } from '@/lib/ledger/useLens'
 import { cn } from '@/lib/utils'
 import { useViewportFix } from '@/lib/viewport'
 import { CommandPalette } from '@/components/lens/CommandPalette'
+import { NavIcon } from '@/components/shared/Glyph'
+import { Mark } from '@/components/shared/Mark'
 import { LedgerSaveError } from '@/components/shared/LedgerSaveError'
 
 /** Four places; the Lens (the filters) follows from one to the next. */
 const NAV = [
-  { to: '/', label: 'Overview', icon: PieChart },
-  { to: '/spending', label: 'Spending', icon: Receipt },
-  { to: '/plan', label: 'Plan', icon: LayoutList },
-  { to: '/accounts', label: 'Accounts', icon: Wallet },
+  { to: '/', label: 'Overview', icon: 'overview' },
+  { to: '/spending', label: 'Spending', icon: 'spending' },
+  { to: '/plan', label: 'Plan', icon: 'plan' },
+  { to: '/accounts', label: 'Accounts', icon: 'accounts' },
 ] as const
 
 export function AppShell({
@@ -52,7 +50,7 @@ export function AppShell({
             to="/"
             className="flex items-center gap-1.5 text-sm font-extrabold"
           >
-            <img src="/favicon.svg" alt="" width={22} height={22} />
+            <Mark size={21} />
             budgy
           </Link>
           <nav className="hidden flex-1 items-center gap-0.5 sm:flex">
@@ -62,9 +60,9 @@ export function AppShell({
                 to={n.to}
                 search={keepLens}
                 activeOptions={{ exact: n.to === '/', includeSearch: false }}
-                className="rounded-full px-2.5 py-1 text-[13px] font-medium text-muted hover:text-foreground"
+                className="rounded-lg px-2.5 py-1 text-[13px] font-semibold text-muted hover:text-foreground"
                 activeProps={{
-                  className: 'bg-surface text-foreground shadow-sm',
+                  className: '!text-accent',
                 }}
               >
                 {n.label}
@@ -127,11 +125,7 @@ function BottomBar() {
                 : 'text-muted active:text-foreground',
             )}
           >
-            <n.icon
-              size={20}
-              strokeWidth={i === active ? 2.4 : 2}
-              aria-hidden
-            />
+            <NavIcon name={n.icon} />
             {n.label}
           </Link>
         ))}
@@ -172,7 +166,7 @@ function MemberMenu({ member, admin }: { member: Member; admin: boolean }) {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label="Account"
-        className="flex size-8 items-center justify-center overflow-hidden rounded-full bg-accent-soft text-xs font-bold text-accent"
+        className="flex size-8 items-center justify-center overflow-hidden rounded-full border border-rim text-xs font-bold"
       >
         {member.image ? (
           <img src={member.image} alt="" className="size-8" />
@@ -181,7 +175,7 @@ function MemberMenu({ member, admin }: { member: Member; admin: boolean }) {
         )}
       </button>
       {open && (
-        <div className="absolute right-0 top-10 w-56 rounded-xl border border-border bg-surface p-1.5 shadow-lg">
+        <div className="absolute right-0 top-10 w-56 rounded-xl border border-border bg-surface p-1.5 shadow-[var(--shadow-soft)]">
           <p className="px-2 py-1 text-sm font-semibold">{member.name}</p>
           <p className="truncate px-2 pb-1.5 text-xs text-muted">
             {member.email}
@@ -193,7 +187,7 @@ function MemberMenu({ member, admin }: { member: Member; admin: boolean }) {
                 setOpen(false)
                 install.install()
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-sunken"
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-accent-soft"
             >
               <Download size={15} aria-hidden /> Install app
             </button>
@@ -210,21 +204,21 @@ function MemberMenu({ member, admin }: { member: Member; admin: boolean }) {
           <Link
             to="/agents"
             onClick={() => setOpen(false)}
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-sunken"
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-accent-soft"
           >
             <Bot size={15} aria-hidden /> Agents
           </Link>
           <Link
             to="/household"
             onClick={() => setOpen(false)}
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-sunken"
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-accent-soft"
           >
             <Users size={15} aria-hidden /> Household
           </Link>
           <Link
             to="/setup"
             onClick={() => setOpen(false)}
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-sunken"
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-accent-soft"
           >
             <ListChecks size={15} aria-hidden /> Setup
           </Link>
@@ -232,7 +226,7 @@ function MemberMenu({ member, admin }: { member: Member; admin: boolean }) {
             <a
               href="/admin"
               onClick={() => setOpen(false)}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-sunken"
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-accent-soft"
             >
               <FlaskConical size={15} aria-hidden /> Demo sandbox
             </a>
@@ -240,7 +234,7 @@ function MemberMenu({ member, admin }: { member: Member; admin: boolean }) {
           <button
             type="button"
             onClick={() => void signOut().then(() => window.location.reload())}
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-sunken"
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-accent-soft"
           >
             <LogOut size={15} aria-hidden /> Sign out
           </button>

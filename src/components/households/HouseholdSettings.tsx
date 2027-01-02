@@ -48,8 +48,8 @@ export function HouseholdSettings({
       set(v)
     }
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-surface p-3">
-      <h2 className="text-sm font-bold">Household</h2>
+    <section className="space-y-3">
+      <h2 className="head">Household</h2>
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -72,28 +72,25 @@ export function HouseholdSettings({
           <TimeZoneSelect value={timeZone} onChange={edit(setTimeZone)} />
         </div>
         <div className="space-y-1">
-          <p className="text-sm font-semibold">People</p>
-          <p className="text-xs text-muted">
-            Who spending is filed to. Not who can sign in.
-          </p>
+          <p className="text-sm font-semibold">Whose spending</p>
           <PeopleEditor people={people} onChange={edit(setPeople)} />
         </div>
         <div className="flex items-center gap-3">
           <button
             type="submit"
             disabled={!name.trim() || save.isPending}
-            className="min-h-11 rounded-full bg-foreground px-4 text-sm font-semibold text-background disabled:opacity-50"
+            className="btn-main min-h-11 px-4 text-sm"
           >
             {save.isPending ? 'Saving…' : 'Save'}
           </button>
           {saved && (
-            <p role="status" className="text-sm text-accent">
-              Saved.
+            <p role="status" className="text-sm text-good">
+              Saved
             </p>
           )}
         </div>
         {save.isError && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-over">
             {save.error.message}
           </p>
         )}

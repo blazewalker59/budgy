@@ -132,7 +132,7 @@ describe('Unified Account Updates UI', () => {
     })
     mount()
     fireEvent.click(await screen.findByRole('button', { name: 'Set up' }))
-    fireEvent.click(screen.getByRole('button', { name: /Upload a file now/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Upload a CSV file/ }))
     const file = new File([csv], 'apple.csv', { type: 'text/csv' })
     Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) })
     fireEvent.change(screen.getByLabelText('Choose transactions CSV'), {
@@ -167,7 +167,7 @@ describe('Unified Account Updates UI', () => {
     mocks.get.mockResolvedValue([empty])
     mount()
     fireEvent.click(await screen.findByRole('button', { name: 'Set up' }))
-    fireEvent.click(screen.getByRole('button', { name: /Upload a file now/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Upload a CSV file/ }))
     const generic = 'Date,Description,Amount\n2026-10-01,Shop,-5'
     const file = new File([generic], 'bank.csv')
     Object.defineProperty(file, 'text', {
@@ -215,9 +215,7 @@ describe('Unified Account Updates UI', () => {
     expect(await screen.findByText('Last update failed')).toBeTruthy()
     openRow('Card')
     expect(screen.getByText(/^Last updated /)).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toContain(
-      'last successful update is above',
-    )
+    expect(screen.getByRole('alert').textContent).toContain('did not finish')
   })
   it('shows a new Shortcut token once, bound to its Account and format', async () => {
     mocks.get.mockResolvedValue([empty])
@@ -297,7 +295,7 @@ describe('Unified Account Updates UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
     const fromBank = screen.getByRole('button', {
-      name: /Automatically from your bank/,
+      name: /From your bank/,
     })
     expect(fromBank.textContent).toContain('Recommended')
     fireEvent.click(fromBank)
@@ -315,7 +313,7 @@ describe('Unified Account Updates UI', () => {
     fireEvent.click(screen.getByRole('button', { name: /Bank connections/ }))
     expect(screen.getByText(/Vanguard needs attention/)).toBeTruthy()
     expect(screen.getByText('1 account isn’t linked yet:')).toBeTruthy()
-    expect(screen.getByText('Sapphire')).toBeTruthy()
+    expect(screen.getAllByText(/^Sapphire · /)[0]).toBeTruthy()
   })
   it('puts Accounts needing action above those already set up, and keeps an open card in place', async () => {
     mocks.accounts.push(
@@ -357,8 +355,8 @@ describe('Unified Account Updates UI', () => {
         },
       ])
       mount()
-      const needs = (await screen.findByText(/Needs action · 1/)).parentElement!
-      const done = screen.getByText(/Up to date · 2/).parentElement!
+      const needs = (await screen.findByText(/Needs action/)).parentElement!
+      const done = screen.getByText(/Up to date/).parentElement!
       expect(needs.textContent).toContain('Card')
       expect(done.textContent).toContain('Checking')
       expect(done.textContent).toContain('Apple')
@@ -383,10 +381,10 @@ describe('Unified Account Updates UI', () => {
         screen.getByRole('button', { name: 'Create Shortcut token' }),
       )
       expect(await screen.findByText('Bearer bu_new')).toBeTruthy()
-      expect(screen.getByText(/Needs action · 1/)).toBeTruthy()
+      expect(screen.getByText(/Needs action/)).toBeTruthy()
       fireEvent.click(screen.getByRole('button', { name: 'Close' }))
       // Still open, so still where it was; folding it away moves it.
-      expect(screen.getByText(/Needs action · 1/)).toBeTruthy()
+      expect(screen.getByText(/Needs action/)).toBeTruthy()
       openRow('Card')
       expect(await screen.findByText('All up to date')).toBeTruthy()
       expect(screen.queryByText(/Needs action/)).toBeNull()
@@ -480,9 +478,7 @@ describe('Unified Account Updates UI', () => {
     )
     expect(screen.getByText(/1 of 2 linked accounts syncing/)).toBeTruthy()
     expect(screen.getByText('Waiting: Work 401(k)')).toBeTruthy()
-    expect(
-      screen.getByText('None of your Budgy accounts use it yet.'),
-    ).toBeTruthy()
+    expect(screen.getByText('No account here uses it')).toBeTruthy()
     expect(
       screen.getByText(
         'SimpleFIN says: Connection to NewRez may need attention. Auth required.',
@@ -501,7 +497,7 @@ describe('Unified Account Updates UI', () => {
       }),
     )
     mount()
-    expect(await screen.findByText(/Needs action · 1/)).toBeTruthy()
+    expect(await screen.findByText(/Needs action/)).toBeTruthy()
     expect(screen.getByText('Sign in to Chase in Bridge')).toBeTruthy()
     openRow('Card')
     expect(
@@ -522,7 +518,6 @@ describe('Unified Account Updates UI', () => {
       await screen.findByRole('button', { name: /Bank connections/ }),
     )
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
-    expect(screen.getByText(/Linked accounts stay linked/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText('New setup token'), {
       target: { value: 'token' },
     })

@@ -32,12 +32,9 @@ export function IncomePlan({
       <button
         type="button"
         onClick={onOpen}
-        className="flex w-full items-center justify-between gap-2 rounded-xl border border-dashed border-border px-3 py-2 text-left text-xs text-muted hover:border-accent"
+        className="btn min-h-9 px-3 text-[13px]"
       >
-        Enter your pay to see the Budget as a share of take-home.
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-foreground px-3 py-1 font-semibold text-background">
-          <Plus size={13} aria-hidden /> Add pay
-        </span>
+        <Plus size={14} aria-hidden /> Add pay
       </button>
     )
   const row = (label: string, s: IncomeSplit) => (
@@ -51,7 +48,7 @@ export function IncomePlan({
       <span
         className={cn(
           'truncate font-semibold',
-          s.left < 0 ? 'text-over' : 'text-accent',
+          s.left < 0 ? 'text-over' : 'text-good',
         )}
       >
         {s.left < 0 ? '−' : ''}
@@ -63,19 +60,15 @@ export function IncomePlan({
     </div>
   )
   return (
-    <section className="space-y-1.5 rounded-xl border border-border bg-surface p-3">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex w-full items-baseline justify-between gap-2 text-left"
-      >
-        <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+    <section className="space-y-2">
+      <button type="button" onClick={onOpen} className="head w-full text-left">
+        <h2>
           Of take-home pay
-          <span className="ml-1.5 font-normal normal-case tracking-normal">
+          <span className="ml-2 text-xs font-normal text-muted">
             {dollars(pay.monthly)}/mo
           </span>
         </h2>
-        <span className="flex items-center text-[11px] font-semibold text-accent">
+        <span className="flex items-center text-xs font-semibold text-accent">
           Pay
           <ChevronRight size={13} aria-hidden />
         </span>

@@ -13,7 +13,7 @@ import { dayWithYear } from './WorthSheet'
 import type { LineSeries } from '@/components/charts/AccountLines'
 import type { AccountsOverTime } from '@/lib/model/accountsOverTime'
 import { dollars, signedDollars } from '@/lib/model/money'
-import { ACCOUNT_GROUP_COLORS, MIX_COLORS, MIX_REST } from '@/lib/format'
+import { ACCOUNT_GROUP_COLORS, ACCOUNT_LINES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ChartCard, LegendSwatch } from '@/components/charts/ChartCard'
 import { AccountLines } from '@/components/charts/lazy'
@@ -23,11 +23,9 @@ const since = (values: Array<number>) => values.map((v) => v - values[0])
 export function AccountsChart({
   data,
   today,
-  headline,
 }: {
   data: AccountsOverTime
   today: string
-  headline: React.ReactNode
 }) {
   const [open, setOpen] = useState<string | null>(null)
   const group = data.groups.find((g) => g.title === open) ?? null
@@ -40,7 +38,7 @@ export function AccountsChart({
           return {
             key: l.account.name,
             name: l.account.displayName || l.account.name,
-            color: MIX_COLORS[i % MIX_COLORS.length],
+            color: ACCOUNT_LINES[Math.min(i, ACCOUNT_LINES.length - 1)],
             balances: l.values,
             change: since(l.values),
           }
@@ -48,7 +46,7 @@ export function AccountsChart({
       : data.groups.map((g) => ({
           key: g.title,
           name: g.title,
-          color: ACCOUNT_GROUP_COLORS[g.title] ?? MIX_REST,
+          color: ACCOUNT_GROUP_COLORS[g.title] ?? ACCOUNT_GROUP_COLORS.Other,
           balances: g.values,
           change: since(g.values),
         }))
@@ -86,45 +84,35 @@ export function AccountsChart({
             <ChevronLeft size={14} aria-hidden />
             All accounts
           </button>
-        ) : (
-          <span>How each kind of account moved since {first}</span>
-        )
+        ) : null
       }
-      headline={headline}
       footer={
-        <>
-          <ul className="grid grid-cols-1 gap-x-4 gap-y-0.5 text-[13px] text-foreground sm:grid-cols-2">
-            {series.map((s) => (
-              <li key={s.key}>
-                <button
-                  type="button"
-                  disabled={!!group}
-                  onClick={() => setOpen(s.key)}
-                  aria-label={
-                    group
-                      ? undefined
-                      : `${s.name}, ${dollars(s.balances[last])}, ${signedDollars(s.change[last])} since ${first}: see its accounts`
-                  }
-                  className="flex w-full items-center gap-2 rounded py-0.5 text-left enabled:hover:bg-sunken/50"
-                >
-                  <LegendSwatch color={s.color} shape="line" />
-                  <span className="min-w-0 flex-1 truncate">
-                    {labels.get(s.key) ?? s.name}
-                  </span>
-                  <span className="text-muted tabular-nums">
-                    {dollars(s.balances[last])}
-                  </span>
-                  <Change cents={s.change[last]} />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1.5">
-            Each line starts at zero on {first}; the bold one is{' '}
-            {total.name.toLowerCase()}.
-            {!group && ' Tap a kind of account for its accounts.'}
-          </p>
-        </>
+        <ul className="grid grid-cols-1 gap-x-4 gap-y-0.5 text-[13px] text-foreground sm:grid-cols-2">
+          {series.map((s) => (
+            <li key={s.key}>
+              <button
+                type="button"
+                disabled={!!group}
+                onClick={() => setOpen(s.key)}
+                aria-label={
+                  group
+                    ? undefined
+                    : `${s.name}, ${dollars(s.balances[last])}, ${signedDollars(s.change[last])} since ${first}: see its accounts`
+                }
+                className="flex w-full items-center gap-2 rounded py-0.5 text-left enabled:hover:bg-accent-soft"
+              >
+                <LegendSwatch color={s.color} shape="line" />
+                <span className="min-w-0 flex-1 truncate">
+                  {labels.get(s.key) ?? s.name}
+                </span>
+                <span className="text-muted tabular-nums">
+                  {dollars(s.balances[last])}
+                </span>
+                <Change cents={s.change[last]} />
+              </button>
+            </li>
+          ))}
+        </ul>
       }
     >
       <AccountLines
@@ -137,7 +125,7 @@ export function AccountsChart({
   )
 }
 
-/** A change since the first day: green up, red down. */
+/** A change since the first day: red when it's down. */
 function Change({ cents }: { cents: number }) {
   // By the dollars shown: a few cents either way reads as no change.
   const shown = Math.round(cents / 100)
@@ -145,7 +133,7 @@ function Change({ cents }: { cents: number }) {
     <span
       className={cn(
         'w-16 shrink-0 text-right font-semibold tabular-nums',
-        shown > 0 ? 'text-accent' : shown < 0 ? 'text-over' : 'text-muted',
+        shown > 0 ? 'text-good' : shown < 0 ? 'text-over' : 'text-muted',
       )}
     >
       {signedDollars(cents)}

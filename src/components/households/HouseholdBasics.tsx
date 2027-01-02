@@ -58,8 +58,8 @@ export function PeopleEditor({
   return (
     <div className="space-y-2">
       <ul className="space-y-2">
-        <li className="flex min-h-11 items-center rounded-lg bg-sunken px-3 text-sm text-muted">
-          {JOINT} <span className="ml-1 text-xs">(shared, always here)</span>
+        <li className="flex min-h-9 items-center text-sm text-muted">
+          {JOINT}
         </li>
         {people.map((person, i) => (
           <li key={i} className="flex items-center gap-2">
@@ -77,7 +77,7 @@ export function PeopleEditor({
               type="button"
               aria-label={`Remove ${person || `person ${i + 1}`}`}
               onClick={() => onChange(people.filter((_, j) => j !== i))}
-              className="flex size-11 items-center justify-center rounded-full text-muted hover:bg-sunken hover:text-foreground"
+              className="flex size-11 items-center justify-center rounded-full text-muted hover:bg-accent-soft hover:text-foreground"
             >
               <X size={16} aria-hidden />
             </button>
@@ -88,7 +88,7 @@ export function PeopleEditor({
         <button
           type="button"
           onClick={() => onChange([...people, ''])}
-          className="inline-flex min-h-11 items-center gap-1 rounded-full border border-border px-3 text-sm font-semibold"
+          className="btn min-h-11 px-3 text-sm"
         >
           <Plus size={14} aria-hidden /> Add a person
         </button>

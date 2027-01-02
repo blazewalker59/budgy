@@ -60,20 +60,10 @@ export function ShortcutUpload({
 
   return (
     <div className="space-y-3 border-t border-border pt-3 text-xs">
-      <p className="text-muted">
-        Send an export from your iPhone’s share sheet. The token can only add
-        purchases to {account.name}. It can’t read anything.
-      </p>
-
       {created ? (
-        <div
-          role="status"
-          className="space-y-2 rounded-xl border border-accent/50 bg-accent-soft p-3"
-        >
-          <p className="font-semibold">Build the Shortcut</p>
-          <p className="text-muted">
-            Copy the token now. It won’t be shown again.
-          </p>
+        <div role="status" className="space-y-2">
+          <p className="head">Build the Shortcut</p>
+          <p className="text-muted">Copy the token now. It shows only once.</p>
           <ol className="list-decimal space-y-1.5 pl-4">
             <li>
               In Shortcuts, make a new Shortcut named “Send to Budgy (
@@ -93,8 +83,7 @@ export function ShortcutUpload({
               Set <b>Request Body</b> to File and choose <b>Shortcut Input</b>.
             </li>
             <li>
-              Add <b>Show Notification</b> with the Contents of URL. It shows
-              what was added.
+              Add <b>Show Notification</b> with the Contents of URL.
             </li>
           </ol>
           <p className="text-muted">
@@ -110,13 +99,12 @@ export function ShortcutUpload({
                 To send purchases, export a CSV from your bank. Tap{' '}
                 <strong>Share</strong> → <strong>your Shortcut</strong>.
               </>
-            )}{' '}
-            Overlapping dates are fine.
+            )}
           </p>
           <button
             type="button"
             onClick={() => setCreated(null)}
-            className="min-h-11 rounded-full border border-border px-3 font-semibold"
+            className="btn min-h-11 px-3"
           >
             Done
           </button>
@@ -141,7 +129,7 @@ export function ShortcutUpload({
             type="button"
             disabled={!format || create.isPending}
             onClick={() => create.mutate()}
-            className="min-h-11 rounded-full bg-foreground px-4 font-semibold text-background disabled:opacity-50"
+            className="btn-main min-h-11 px-4"
           >
             {create.isPending ? 'Creating…' : 'Create Shortcut token'}
           </button>
@@ -149,9 +137,9 @@ export function ShortcutUpload({
       )}
 
       {!!mine.length && (
-        <ul className="divide-y divide-border rounded-xl border border-border">
+        <ul className="divide-y divide-border border-t border-border">
           {mine.map((t) => (
-            <li key={t.id} className="px-3 py-1.5">
+            <li key={t.id} className="py-1.5">
               {revoking === t.id ? (
                 <ConfirmPanel
                   question="Revoke this token?"

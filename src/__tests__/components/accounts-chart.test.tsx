@@ -40,7 +40,6 @@ function show() {
     <AccountsChart
       data={accountsOverTime(book, '2026-11-01', '2026-11-04')}
       today="2026-11-16"
-      headline="Net worth −$700 since Nov 1"
     />,
     { ledger: book },
   )

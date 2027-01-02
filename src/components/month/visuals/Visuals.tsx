@@ -16,6 +16,7 @@ import { paydays as paydaysOf } from '@/lib/model/pay'
 import { lastDayOf } from '@/lib/model/dates'
 import { cn } from '@/lib/utils'
 import { FlowChart, PaceChart } from '@/components/charts/lazy'
+import { tabClass } from '@/components/shared/Layout'
 
 const VISUALS = [
   { key: 'pace', label: 'Pace' },
@@ -115,13 +116,7 @@ export function Visuals({
     switch (key) {
       case 'pace':
         return (
-          <PaceChart
-            pace={pace}
-            view={view}
-            paydays={paydays}
-            bills={bills}
-            bare
-          />
+          <PaceChart pace={pace} view={view} paydays={paydays} bills={bills} />
         )
       case 'where':
         return <WhereItWent view={view} />
@@ -130,7 +125,7 @@ export function Visuals({
           <DayByDay view={view} today={today} paydays={paydays} bills={bills} />
         )
       case 'flow':
-        return <FlowChart view={view} takeHome={takeHome} bare />
+        return <FlowChart view={view} takeHome={takeHome} />
     }
   }
 
@@ -148,13 +143,13 @@ export function Visuals({
         if (e.key === 'ArrowLeft') show(index - 1)
         else if (e.key === 'ArrowRight') show(index + 1)
       }}
-      className="rounded-xl border border-border bg-surface p-3 outline-none"
+      className="rounded-2xl border border-border bg-surface p-3 outline-none"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <div
           role="tablist"
           aria-label="Visual"
-          className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none]"
+          className="flex min-w-0 gap-4 overflow-x-auto [scrollbar-width:none]"
         >
           {VISUALS.map((v, i) => (
             <button
@@ -166,12 +161,7 @@ export function Visuals({
               aria-selected={i === index}
               tabIndex={i === index ? 0 : -1}
               onClick={() => show(i)}
-              className={cn(
-                'shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition',
-                i === index
-                  ? 'bg-foreground text-surface'
-                  : 'text-muted hover:bg-sunken hover:text-foreground',
-              )}
+              className={tabClass(i === index, 'sm')}
             >
               {v.label}
             </button>
@@ -183,7 +173,7 @@ export function Visuals({
             type="button"
             onClick={() => show(index - 1)}
             aria-label="Previous visual"
-            className="rounded-full p-1.5 text-muted hover:bg-sunken hover:text-foreground"
+            className="rounded-full p-1.5 text-muted hover:bg-accent-soft hover:text-foreground"
           >
             <ChevronLeft size={16} aria-hidden />
           </button>
@@ -191,7 +181,7 @@ export function Visuals({
             type="button"
             onClick={() => show(index + 1)}
             aria-label="Next visual"
-            className="rounded-full p-1.5 text-muted hover:bg-sunken hover:text-foreground"
+            className="rounded-full p-1.5 text-muted hover:bg-accent-soft hover:text-foreground"
           >
             <ChevronRight size={16} aria-hidden />
           </button>

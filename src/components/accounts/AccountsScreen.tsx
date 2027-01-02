@@ -14,7 +14,7 @@ import { AccountUpdates } from './AccountUpdates'
 import { AccountName, AccountRef } from './AccountName'
 import { RemoveStarting } from './RemoveStarting'
 import { AccountsChart } from './AccountsChart'
-import { Baseline, WorthSheet, dayWithYear } from './WorthSheet'
+import { Baseline, WorthSheet } from './WorthSheet'
 import { RulesTab } from './RulesTab'
 import { MoneyInTab } from './MoneyInTab'
 import { Duplicates } from './Duplicates'
@@ -22,7 +22,6 @@ import type { WorthView } from './WorthSheet'
 import type { Account, AccountKind } from '@/lib/model/types'
 import type { Lens } from '@/lib/model/lens'
 import type { Equity } from '@/lib/model/accounts'
-import { filtersOf } from '@/lib/model/lens'
 import { accountsOverTime } from '@/lib/model/accountsOverTime'
 import { LensBar } from '@/components/lens/LensBar'
 import { useBook } from '@/lib/ledger/book'
@@ -40,11 +39,11 @@ import {
 import { ACCOUNT_KINDS, ACCOUNT_KIND_LABELS } from '@/lib/model/types'
 import { useHousehold } from '@/lib/households/useHousehold'
 import { dayLabel, daysBetween } from '@/lib/model/dates'
-import { dollars, shortDollars, signedDollars } from '@/lib/model/money'
+import { dollars, shortDollars } from '@/lib/model/money'
 import { everyTxn } from '@/lib/model/ledger'
 import { ownerColor } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { Segmented, Stat } from '@/components/shared/Layout'
+import { Stat, Tabs } from '@/components/shared/Layout'
 import { Dropdown } from '@/components/shared/Dropdown'
 
 /** A Balance older than this is worth updating. */
@@ -62,31 +61,18 @@ const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
 export function AccountsScreen({ lens, tab }: { lens: Lens; tab: Tab }) {
   const navigate = useNavigate({ from: '/accounts' })
   return (
-    <div className="mx-auto max-w-3xl space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-extrabold tracking-tight">
-          {tab === 'rules'
-            ? 'Store Rules'
-            : tab === 'updates'
-              ? 'Update Accounts'
-              : tab === 'money-in'
-                ? 'Money in'
-                : 'Accounts'}
-        </h1>
-        <Segmented
-          label="Accounts section"
-          value={tab}
-          options={TABS}
-          onChange={(t) =>
-            void navigate({
-              search: (s) => ({
-                ...s,
-                tab: t === 'accounts' ? undefined : t,
-              }),
-            })
-          }
-        />
-      </div>
+    <div className="mx-auto max-w-3xl space-y-4">
+      <h1 className="sr-only">Accounts</h1>
+      <Tabs
+        label="Accounts section"
+        value={tab}
+        options={TABS}
+        onChange={(t) =>
+          void navigate({
+            search: (s) => ({ ...s, tab: t === 'accounts' ? undefined : t }),
+          })
+        }
+      />
       {tab === 'rules' ? (
         <RulesTab />
       ) : tab === 'money-in' ? (
@@ -118,9 +104,6 @@ function AccountsList({ lens }: { lens: Lens }) {
       ),
     }
   }, [book.ix.ledger, lens.people, lens.kinds])
-  const others = filtersOf(lens).filter(
-    (f) => f.type !== 'person' && f.type !== 'kind',
-  ).length
   const [sheet, setSheet] = useState<string | null>(null)
   const [showClosed, setShowClosed] = useState(false)
   const latest = useMemo(
@@ -162,14 +145,9 @@ function AccountsList({ lens }: { lens: Lens }) {
 
   return (
     <>
-      <LensBar
-        page="/accounts"
-        note={
-          others ? 'Accounts uses only people and account types.' : undefined
-        }
-      />
+      <LensBar page="/accounts" />
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-4">
         {(
           [
             { view: 'assets', label: 'Have', value: worth.assets },
@@ -194,11 +172,7 @@ function AccountsList({ lens }: { lens: Lens }) {
         ))}
       </div>
       {overTime && history && (
-        <AccountsChart
-          data={overTime}
-          today={book.today}
-          headline={`Net worth ${signedDollars(history.now - history.start)} since ${dayWithYear(history.baseline, book.today)}`}
-        />
+        <AccountsChart data={overTime} today={book.today} />
       )}
       {history && <Baseline history={history} today={book.today} />}
 
@@ -210,13 +184,10 @@ function AccountsList({ lens }: { lens: Lens }) {
           0,
         )
         return (
-          <section
-            key={g.title}
-            className="overflow-hidden rounded-xl border border-border bg-surface"
-          >
-            <div className="flex items-baseline justify-between border-b border-border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-              <span>{g.title}</span>
-              <span className="tabular-nums">
+          <section key={g.title}>
+            <div className="head">
+              <h2>{g.title}</h2>
+              <span className="text-[13px] font-normal text-muted tabular-nums">
                 {g.kinds.includes('property')
                   ? `equity ${dollars(list.reduce((n, a) => n + (equities.get(a.name)?.equity ?? 0), 0))}`
                   : `${isDebt(list[0]) ? 'owed ' : ''}${dollars(total)}`}
@@ -228,16 +199,16 @@ function AccountsList({ lens }: { lens: Lens }) {
       })}
 
       {closed.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-border bg-surface">
+        <section>
           <button
             type="button"
             onClick={() => setShowClosed(!showClosed)}
-            className="w-full px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted"
+            className="min-h-9 text-xs font-semibold text-accent"
           >
             {showClosed ? 'Hide' : 'Show'} {closed.length} closed
           </button>
           {showClosed && (
-            <ul className="divide-y divide-border border-t border-border opacity-70">
+            <ul className="divide-y divide-border border-t border-border">
               {closed.map(row)}
             </ul>
           )}
@@ -278,12 +249,12 @@ function StartingPurchases({ onOpen }: { onOpen: (name: string) => void }) {
   if (!byAccount.length) return null
   const total = byAccount.reduce((n, [, c]) => n + c, 0)
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface text-xs">
+    <section className="text-xs">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex min-h-11 w-full items-center gap-1.5 px-3 text-left text-[11px] font-semibold uppercase tracking-wide text-muted"
+        className="head w-full !justify-start gap-1.5 text-left"
       >
         {open ? (
           <ChevronDown size={13} aria-hidden />
@@ -291,18 +262,15 @@ function StartingPurchases({ onOpen }: { onOpen: (name: string) => void }) {
           <ChevronRight size={13} aria-hidden />
         )}
         Starting purchases
-        <span className="font-normal normal-case tracking-normal">
-          · {total.toLocaleString()} from the first bulk import
+        <span className="text-xs font-normal text-muted">
+          {total.toLocaleString()} from the first bulk import
         </span>
       </button>
       {open && (
-        <div className="space-y-2 border-t border-border px-3 py-2.5">
+        <div className="space-y-2 py-2.5">
           <ol className="list-decimal space-y-0.5 pl-4 text-muted">
-            <li>
-              Open each account and upload its export. Categories and notes
-              carry over.
-            </li>
-            <li>Remove whatever’s left.</li>
+            <li>Upload each account’s export.</li>
+            <li>Remove what’s left.</li>
           </ol>
           <ul className="flex flex-wrap gap-1.5">
             {byAccount.map(([name, n]) => (
@@ -310,7 +278,7 @@ function StartingPurchases({ onOpen }: { onOpen: (name: string) => void }) {
                 <button
                   type="button"
                   onClick={() => onOpen(name)}
-                  className="rounded-full border border-border bg-sunken px-2 py-0.5 font-semibold hover:border-accent"
+                  className="rounded-full border border-rim px-2 py-0.5 font-semibold hover:bg-accent-soft"
                 >
                   <AccountRef name={name} />{' '}
                   <span className="font-normal text-muted">
@@ -358,7 +326,7 @@ function AccountRow({
       <button
         type="button"
         onClick={onOpen}
-        className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-1.5 text-left text-[13px] hover:bg-sunken"
+        className="row grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1.5 text-left text-[13px]"
       >
         <span className="flex min-w-0 items-center gap-1.5 font-semibold">
           <span
@@ -423,7 +391,7 @@ function AddAccount({ onAdded }: { onAdded: (name: string) => void }) {
   )
   return (
     <form
-      className="space-y-1.5 rounded-xl border border-dashed border-border p-2"
+      className="space-y-1.5"
       onSubmit={(e) => {
         e.preventDefault()
         const n = name.trim()
@@ -474,7 +442,7 @@ function AddAccount({ onAdded }: { onAdded: (name: string) => void }) {
         <button
           type="submit"
           disabled={!name.trim() || taken}
-          className="inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1 text-xs font-semibold text-background disabled:opacity-40"
+          className="btn px-3 py-1 text-xs"
         >
           <Plus size={13} aria-hidden /> Add
         </button>

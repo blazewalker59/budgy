@@ -52,44 +52,28 @@ export function AgentsScreen() {
   const token = created ?? 'bg_…'
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <div>
-        <h1 className="text-lg font-extrabold tracking-tight">Agents</h1>
-        <p className="text-xs text-muted">
-          Let an AI agent, like Claude or your own bot, use Budgy as you. It
-          can:
-        </p>
-        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">
-          <li>Answer questions about your spending</li>
-          <li>Send Budget Alerts and a daily digest</li>
-          <li>
-            Import purchases, change categories and add notes, if you allow it
-          </li>
-        </ul>
-      </div>
+    <div className="mx-auto max-w-2xl space-y-7">
+      <h1 className="text-lg font-extrabold tracking-tight">Agents</h1>
 
       {created ? (
-        <section
-          role="status"
-          className="space-y-2 rounded-xl border border-accent/50 bg-accent-soft px-3 py-2.5 text-[13px]"
-        >
-          <p className="font-semibold">Your new token</p>
+        <section role="status" className="space-y-2 text-[13px]">
+          <h2 className="head">Your new token</h2>
           <p className="text-xs text-muted">
-            Copy it now. It won’t be shown again. Keep it secret, since anyone
-            with it can read your budget.
+            Copy it now. It shows only once, and anyone with it can read your
+            budget.
           </p>
           <CopyLine text={created} label="token" />
           <button
             type="button"
             onClick={() => setCreated(null)}
-            className="rounded-full px-2 py-0.5 text-xs font-semibold text-muted"
+            className="btn min-h-9 px-3 text-xs"
           >
             Done
           </button>
         </section>
       ) : (
         <form
-          className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-2.5"
+          className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault()
             if (name.trim()) create.mutate({ name: name.trim(), write })
@@ -115,7 +99,7 @@ export function AgentsScreen() {
           <button
             type="submit"
             disabled={!name.trim() || create.isPending}
-            className="rounded-full bg-foreground px-3 py-1 text-xs font-semibold text-background disabled:opacity-40"
+            className="btn-main px-3 py-1 text-xs"
           >
             {create.isPending ? 'Creating…' : 'Create token'}
           </button>
@@ -127,43 +111,33 @@ export function AgentsScreen() {
         </form>
       )}
 
-      <section className="space-y-2 rounded-xl border border-border bg-surface px-3 py-2.5 text-[13px]">
-        <p className="font-semibold">Connect an agent</p>
-        <p className="text-xs text-muted">
-          Add an MCP server with this URL and header.
-        </p>
+      <section className="space-y-2 text-[13px]">
+        <h2 className="head">Connect an agent</h2>
+        <p className="text-xs text-muted">MCP server and header</p>
         <CopyLine text={endpoint} label="URL" />
         <CopyLine text={`Authorization: Bearer ${token}`} label="header" />
-        <p className="pt-1 text-xs text-muted">Or run this in Claude Code.</p>
+        <p className="pt-1 text-xs text-muted">Claude Code</p>
         <CopyLine
           text={`claude mcp add --transport http budgy ${endpoint} --header "Authorization: Bearer ${token}"`}
           label="Claude Code command"
         />
       </section>
 
-      <section className="space-y-2 rounded-xl border border-border bg-surface px-3 py-2.5 text-[13px]">
-        <p className="font-semibold">A daily digest</p>
-        <p className="text-xs text-muted">
-          Have your agent run this each morning, for example as a Claude
-          scheduled task or a cron job. The digest only covers what’s been
-          imported. With a token that can import, the agent adds new purchases
-          first.
-        </p>
+      <section className="space-y-2 text-[13px]">
+        <h2 className="head">Prompt for a daily digest</h2>
         <CopyLine text={DAILY_PROMPT} label="daily prompt" />
       </section>
 
       <section>
-        <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-muted">
-          Your tokens
-        </h2>
+        <h2 className="head">Your tokens</h2>
         {tokens.isPending ? (
           <p className="text-xs text-muted">Loading…</p>
         ) : !tokens.data?.length ? (
-          <p className="text-xs text-muted">None yet.</p>
+          <p className="text-xs text-muted">None yet</p>
         ) : (
-          <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+          <ul className="divide-y divide-border">
             {tokens.data.map((t) => (
-              <li key={t.id} className="px-3 py-1.5 text-[13px]">
+              <li key={t.id} className="py-1.5 text-[13px]">
                 {revoking === t.id ? (
                   <ConfirmPanel
                     question={`Revoke “${t.name}”?`}

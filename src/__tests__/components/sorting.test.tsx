@@ -36,9 +36,7 @@ describe('UnsortedStores', () => {
 
   it('says when nothing is left', () => {
     renderApp(<UnsortedStores />, { ledger: ledger({ txns: [txn()] }) })
-    expect(screen.getByRole('status').textContent).toBe(
-      'Nothing left to categorize.',
-    )
+    expect(screen.getByRole('status').textContent).toBe('All categorized')
   })
 })
 

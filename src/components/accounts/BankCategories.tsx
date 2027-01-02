@@ -23,20 +23,13 @@ export function BankCategories({ limit }: { limit?: number }) {
   if (!rows.length) return null
   const shown = limit ? rows.slice(0, limit) : rows
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <div className="border-b border-border px-3 py-1.5">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-          Bank categories
-          <span className="ml-1.5 font-normal normal-case tracking-normal">
-            what your bank calls them, and where they go
-          </span>
-        </h2>
-      </div>
+    <section>
+      <h2 className="head">From your bank</h2>
       <ul className="divide-y divide-border">
         {shown.map((c) => (
           <li
             key={c.name}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 text-[13px]"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1.5 text-[13px]"
           >
             <span className="min-w-0">
               <span className="block truncate font-semibold">{c.name}</span>

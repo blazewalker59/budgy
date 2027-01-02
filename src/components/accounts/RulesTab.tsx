@@ -28,11 +28,7 @@ export function RulesTab() {
   const suggestions = useMemo(() => suggestRules(ix), [ix])
   const uses = useMemo(() => ruleUses(ix), [ix])
   return (
-    <div className="space-y-3">
-      <p className="px-1 text-xs text-muted">
-        Each rule sets a store’s category for past and future purchases. A
-        category you pick for one purchase still wins.
-      </p>
+    <div className="space-y-5">
       {suggestions.length > 0 && <Suggestions list={suggestions} />}
       <RuleList uses={uses} />
       <AddRule />
@@ -53,14 +49,9 @@ function Suggestions({ list }: { list: ReturnType<typeof suggestRules> }) {
       category: s.category,
     })
   return (
-    <section className="overflow-hidden rounded-xl border border-nice/40 bg-surface">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-          Suggested
-          <span className="ml-1.5 font-normal normal-case tracking-normal">
-            stores you keep moving to the same category
-          </span>
-        </h2>
+    <section>
+      <div className="head">
+        <h2>Suggested</h2>
         {list.length > 1 && (
           <button
             type="button"
@@ -75,7 +66,7 @@ function Suggestions({ list }: { list: ReturnType<typeof suggestRules> }) {
         {list.map((s) => (
           <li
             key={s.store}
-            className="flex items-center justify-between gap-2 px-3 py-1.5"
+            className="flex items-center justify-between gap-2 py-1.5"
           >
             <span className="min-w-0">
               <span className="font-semibold">{s.store}</span>
@@ -90,7 +81,7 @@ function Suggestions({ list }: { list: ReturnType<typeof suggestRules> }) {
               <button
                 type="button"
                 onClick={() => make(s)}
-                className="rounded-full bg-foreground px-2.5 py-0.5 text-xs font-semibold text-background"
+                className="btn px-2.5 py-0.5 text-xs"
               >
                 Make rule
               </button>
@@ -101,7 +92,7 @@ function Suggestions({ list }: { list: ReturnType<typeof suggestRules> }) {
                 }
                 aria-label={`Dismiss the suggestion for ${s.store}`}
                 title="Don’t suggest this again"
-                className="rounded-full p-1 text-muted hover:bg-sunken hover:text-foreground"
+                className="rounded-full p-1 text-muted hover:bg-accent-soft hover:text-foreground"
               >
                 <X size={14} aria-hidden />
               </button>
@@ -152,10 +143,11 @@ function RuleList({ uses }: { uses: ReturnType<typeof ruleUses> }) {
     change(r, { category: null, tag: null })
   }
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border px-3 py-1.5">
-        <h2 className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-muted">
-          Rules · {uses.length}
+    <section>
+      <div className="head flex-wrap !items-center gap-y-1">
+        <h2 className="whitespace-nowrap">
+          Store rules{' '}
+          <span className="text-xs font-normal text-muted">{uses.length}</span>
         </h2>
         {narrow.length > 1 && (
           <button
@@ -173,7 +165,6 @@ function RuleList({ uses }: { uses: ReturnType<typeof ruleUses> }) {
               }
             }}
             className="ml-auto shrink-0 text-xs font-semibold text-accent"
-            title="Some rules only cover purchases imported under one category. This applies them to every purchase."
           >
             Apply all to every purchase
           </button>
@@ -188,17 +179,12 @@ function RuleList({ uses }: { uses: ReturnType<typeof ruleUses> }) {
           />
         )}
       </div>
-      {!uses.length && (
-        <p className="px-3 py-2 text-xs text-muted">
-          No rules yet. Add one below, or change a purchase’s category and
-          choose <strong>Always</strong>.
-        </p>
-      )}
+      {!uses.length && <p className="py-2 text-sm text-muted">No rules yet</p>}
       <ul className="divide-y divide-border text-[13px]">
         {shown.map(({ rule: r, purchases, last }) => (
           <li
             key={`${r.sourceCategory}|${r.store}`}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-1.5 sm:grid-cols-[minmax(0,1fr)_12rem_auto]"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-1.5 sm:grid-cols-[minmax(0,1fr)_12rem_auto]"
           >
             <span className="min-w-0">
               <span className="block truncate font-semibold">{r.store}</span>
@@ -234,7 +220,7 @@ function RuleList({ uses }: { uses: ReturnType<typeof ruleUses> }) {
               onClick={() => change(r, { category: null, tag: null })}
               aria-label={`Remove the rule for ${r.store}`}
               title="Remove this rule"
-              className="row-span-2 rounded-full p-1 text-muted hover:bg-sunken hover:text-over sm:order-last sm:row-span-1"
+              className="row-span-2 rounded-full p-1 text-muted hover:bg-accent-soft hover:text-over sm:order-last sm:row-span-1"
             >
               <X size={14} aria-hidden />
             </button>
@@ -276,7 +262,7 @@ function AddRule() {
     store.trim()
   return (
     <form
-      className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs"
+      className="flex flex-wrap items-center gap-2 text-xs"
       onSubmit={(e) => {
         e.preventDefault()
         if (!name || !category) return
@@ -310,7 +296,7 @@ function AddRule() {
       <button
         type="submit"
         disabled={!name || !category}
-        className="ml-auto rounded-full bg-foreground px-3 py-1 font-semibold text-background disabled:opacity-40"
+        className="btn-main ml-auto px-3 py-1"
       >
         Add rule
       </button>
@@ -330,12 +316,10 @@ function Transfers() {
   )
   if (!txns.length) return null
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <h2 className="border-b border-border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-        Transfers · {txns.length}
-        <span className="ml-1.5 font-normal normal-case tracking-normal">
-          between your own accounts, not counted as spending
-        </span>
+    <section>
+      <h2 className="head">
+        Between your accounts
+        <span className="text-xs font-normal text-muted">{txns.length}</span>
       </h2>
       <TxnList txns={txns} limit={20} />
     </section>

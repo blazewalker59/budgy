@@ -34,23 +34,15 @@ export function MoneyInTab() {
   const latest = months.at(0)
 
   if (query.isPending)
-    return <p className="px-1 text-xs text-muted">Loading money in…</p>
+    return <p className="text-xs text-muted">Loading money in…</p>
   if (query.isError)
     return (
-      <p role="alert" className="px-1 text-xs text-over">
+      <p role="alert" className="text-xs text-over">
         {query.error.message}
       </p>
     )
   if (!items.length)
-    return (
-      <section className="rounded-xl border border-border bg-surface p-3 text-xs text-muted">
-        <p className="font-semibold text-foreground">No money in yet.</p>
-        <p>
-          Money coming into checking and savings accounts shows up here after
-          their next update: a bank sync, or an uploaded export.
-        </p>
-      </section>
-    )
+    return <p className="text-sm text-muted">No money in yet</p>
 
   const shown =
     show === 'review' ? items.filter((m) => m.use === 'review') : items
@@ -61,28 +53,19 @@ export function MoneyInTab() {
   return (
     <>
       {latest && (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-4">
           <Stat
             label={`Income · ${monthLabel(latest.month)}`}
             value={dollars(latest.income)}
           />
           <Stat
-            label="Offsets"
+            label="Paid back"
             value={dollars(latest.offsets)}
             tone={latest.offsets ? 'good' : undefined}
           />
-          <Stat
-            label="To review"
-            value={String(toReview)}
-            tone={toReview ? 'planned' : undefined}
-          />
+          <Stat label="To review" value={String(toReview)} />
         </div>
       )}
-      <p className="px-1 text-xs text-muted">
-        Money in never counts as spending by itself. File money that pays you
-        back (a Venmo for a shared purchase) as an <strong>Offset</strong> and
-        it comes off that category, like a refund.
-      </p>
       <Segmented
         label="Which money in"
         value={show}
@@ -93,22 +76,19 @@ export function MoneyInTab() {
         ]}
       />
       {!shown.length && (
-        <p className="px-1 text-xs text-muted">Nothing to review.</p>
+        <p className="text-xs text-muted">Nothing to review.</p>
       )}
       {[...byMonth].map(([month, list]) => {
         const totals = months.find((t) => t.month === month)
         return (
-          <section
-            key={month}
-            className="overflow-hidden rounded-xl border border-border bg-surface"
-          >
-            <div className="flex items-baseline justify-between gap-2 border-b border-border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-              <span>{monthLabel(month, true)}</span>
+          <section key={month}>
+            <div className="head">
+              <h2>{monthLabel(month, true)}</h2>
               {totals && (
-                <span className="tabular-nums normal-case tracking-normal">
+                <span className="text-xs font-normal text-muted tabular-nums">
                   {dollars(totals.total)} in · {dollars(totals.income)} income
                   {totals.offsets > 0 &&
-                    ` · ${dollars(totals.offsets)} offsets`}
+                    ` · ${dollars(totals.offsets)} paid back`}
                 </span>
               )}
             </div>
@@ -143,7 +123,7 @@ function MoneyInRow({ item: m }: { item: MoneyIn }) {
     })
 
   return (
-    <li className="grid grid-cols-2 items-center gap-x-2 gap-y-1 px-3 py-1.5 text-[13px] @2xl:grid-cols-[3rem_minmax(0,1fr)_5.5rem_7.5rem_minmax(0,1fr)]">
+    <li className="grid grid-cols-2 items-center gap-x-2 gap-y-1 py-1.5 text-[13px] @2xl:grid-cols-[3rem_minmax(0,1fr)_5.5rem_7.5rem_minmax(0,1fr)]">
       <span className="hidden text-xs text-muted @2xl:block">
         {dayLabel(m.date)}
       </span>
@@ -159,7 +139,7 @@ function MoneyInRow({ item: m }: { item: MoneyIn }) {
           <AccountRef name={m.account} /> · {m.description}
         </p>
       </div>
-      <span className="text-right font-semibold tabular-nums text-accent">
+      <span className="text-right font-semibold tabular-nums">
         +{money(m.amount)}
       </span>
       <Dropdown<MoneyInUse>
@@ -178,12 +158,6 @@ function MoneyInRow({ item: m }: { item: MoneyIn }) {
         options={MONEY_IN_USES.map((use) => ({
           value: use,
           label: MONEY_IN_LABELS[use],
-          hint:
-            use === 'offset'
-              ? 'comes off a category'
-              : use === 'transfer'
-                ? 'between our accounts'
-                : undefined,
         }))}
       />
       {isOffset ? (
@@ -205,7 +179,7 @@ function MoneyInRow({ item: m }: { item: MoneyIn }) {
               defaultValue={((m.offset ?? m.amount) / 100).toFixed(2)}
               inputMode="decimal"
               aria-label={`How much of ${label} comes off ${m.category}`}
-              title="How much comes off (part of it, if the rest was yours)"
+              title="How much comes off"
               className="field w-20 text-right tabular-nums"
               onBlur={(e) => {
                 const cents = parseDollars(e.target.value)
@@ -227,8 +201,7 @@ function MoneyInRow({ item: m }: { item: MoneyIn }) {
       )}
       {m.use === 'offset' && (
         <div className="col-span-full -mt-0.5 text-[11px] text-muted @2xl:col-start-2">
-          Takes {money(m.offset ?? m.amount)} off {m.category} in{' '}
-          {monthLabel(m.month)}.
+          {money(m.offset ?? m.amount)} off {m.category}, {monthLabel(m.month)}
         </div>
       )}
     </li>

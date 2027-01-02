@@ -1,5 +1,5 @@
 /**
- * Setup's steps as the Member sees them: their names and what each is for,
+ * Setup's steps as the Member sees them: their names
  * and every step's state for this Household right now.
  */
 import { useMemo } from 'react'
@@ -9,42 +9,33 @@ import { useHousehold } from '@/lib/households/useHousehold'
 import { useSession } from '@/lib/ledger/useLedger'
 import { setupFinished, setupProgress } from '@/lib/model/setup'
 
-export const STEP_COPY: Record<SetupStep, { title: string; detail: string }> = {
+export const STEP_COPY: Record<SetupStep, { title: string }> = {
   household: {
     title: 'Your Household',
-    detail: 'Its name, time zone and who’s in it.',
   },
   partner: {
     title: 'Invite your partner',
-    detail: 'Share the budget. Skip this if it’s just you.',
   },
   categories: {
     title: 'Review categories',
-    detail: 'Hide the ones you don’t need and rename the rest.',
   },
   connect: {
     title: 'Connect your money',
-    detail: 'Add your cards and bank accounts.',
   },
   history: {
     title: 'Bring in history',
-    detail: 'A few months back makes the Budget useful.',
   },
   sort: {
     title: 'Categorize your spending',
-    detail: 'File the stores that came in Uncategorized.',
   },
   pay: {
     title: 'Add your pay',
-    detail: 'Take-home pay, so the Budget has a ceiling.',
   },
   targets: {
     title: 'Set Targets',
-    detail: 'What each category should cost a month.',
   },
   bills: {
     title: 'Plan bills',
-    detail: 'Insurance, renewals and other lumpy bills.',
   },
 }
 

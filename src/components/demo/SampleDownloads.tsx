@@ -42,9 +42,7 @@ export function SampleDownloads({ compact = false }: { compact?: boolean }) {
           <button
             type="button"
             onClick={() => downloadSample(s.kind)}
-            className={cn(
-              'min-h-11 rounded-full border border-border px-3 text-xs font-semibold',
-            )}
+            className={cn('btn min-h-11 px-3 text-xs')}
           >
             Download {s.file}
           </button>

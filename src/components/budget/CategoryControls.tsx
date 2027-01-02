@@ -64,10 +64,7 @@ export function CategoryControls({
           onChange={(e) => e.target.setCustomValidity('')}
           className="field min-h-11 min-w-40 flex-1"
         />
-        <button
-          type="submit"
-          className="min-h-11 rounded-full bg-foreground px-3 text-xs font-semibold text-background"
-        >
+        <button type="submit" className="btn-main min-h-11 px-3 text-xs">
           Rename
         </button>
         <button
@@ -87,7 +84,7 @@ export function CategoryControls({
           type="button"
           onClick={() => setEditing(true)}
           aria-label={`Rename ${name}`}
-          className="inline-flex min-h-11 items-center gap-1 rounded-full border border-border px-3 text-xs font-semibold"
+          className="btn min-h-11 px-3 text-xs"
         >
           <Pencil size={13} aria-hidden /> Rename
         </button>
@@ -95,7 +92,7 @@ export function CategoryControls({
           type="button"
           onClick={() => hide.mutate({ name, hidden: !hidden })}
           aria-label={hidden ? `Show ${name}` : `Hide ${name}`}
-          className="inline-flex min-h-11 items-center gap-1 rounded-full border border-border px-3 text-xs font-semibold"
+          className="btn min-h-11 px-3 text-xs"
         >
           {hidden ? (
             <>
@@ -121,7 +118,6 @@ export function CategoryControls({
       {confirming && (
         <ConfirmPanel
           question={`Delete ${name}?`}
-          detail="Nothing is filed there yet."
           action="Delete"
           onConfirm={() => {
             setConfirming(false)
@@ -130,11 +126,6 @@ export function CategoryControls({
           }}
           onCancel={() => setConfirming(false)}
         />
-      )}
-      {hidden && (
-        <p className="text-xs text-muted">
-          Hidden from pickers and the Budget. Its purchases still count.
-        </p>
       )}
     </div>
   )

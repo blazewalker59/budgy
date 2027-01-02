@@ -151,19 +151,18 @@ export function AccountUpdates() {
     )
   const settled = cards.filter((c) => !c.needsAction)
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <BankConnections open={banksOpen} onOpenChange={setBanksOpen} />
-      {!cards.length && (
-        <p className="rounded-xl border border-border bg-surface p-4 text-sm text-muted">
-          No accounts yet. Add one on the Accounts tab.
-        </p>
-      )}
+      {!cards.length && <p className="text-sm text-muted">No accounts yet</p>}
       {!!needing.length && (
-        <section className="space-y-1.5">
-          <h2 className="text-xs font-bold uppercase tracking-wide text-nice">
-            Needs action · {needing.length}
+        <section>
+          <h2 className="head">
+            Needs action
+            <span className="text-xs font-normal text-muted">
+              {needing.length}
+            </span>
           </h2>
-          <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+          <ul className="divide-y divide-border">
             {byBank(needing).map((item) =>
               'institution' in item ? (
                 <SignInRow
@@ -179,19 +178,14 @@ export function AccountUpdates() {
         </section>
       )}
       {!!settled.length && (
-        <section className="space-y-1.5">
-          <h2 className="text-xs font-bold uppercase tracking-wide text-muted">
-            {needing.length
-              ? `Up to date · ${settled.length}`
-              : 'All up to date'}
+        <section>
+          <h2 className="head">
+            {needing.length ? 'Up to date' : 'All up to date'}
+            <span className="text-xs font-normal text-muted">
+              {settled.length}
+            </span>
           </h2>
-          <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
-            {settled.map(row)}
-          </ul>
-          <p className="px-1 text-xs text-muted">
-            “Through” is the last day a sync covered; the newest purchases can
-            take a day or two to post.
-          </p>
+          <ul className="divide-y divide-border">{settled.map(row)}</ul>
         </section>
       )}
     </div>
@@ -246,7 +240,7 @@ function SignInRow({
   accounts: Array<Account>
 }) {
   return (
-    <li className="flex items-center gap-2 px-3 py-1">
+    <li className="flex items-center gap-2 py-1">
       <div className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5">
         <span
           aria-hidden
@@ -272,7 +266,7 @@ function SignInRow({
         href={SIMPLEFIN_BRIDGE}
         target="_blank"
         rel="noreferrer"
-        className="inline-flex min-h-9 shrink-0 items-center rounded-full bg-foreground px-3 text-xs font-semibold text-background"
+        className="btn min-h-9 shrink-0 px-3 text-xs"
       >
         Open Bridge
       </a>
@@ -304,12 +298,12 @@ function AccountRow({
   onPanel: (panel: Panel | null) => void
   onConnectBank: () => void
 }) {
-  const { primary } = describe(situation, state)
+  const { primary } = describe(situation)
   // Needing action, the fix sits on the row itself; otherwise it's inside.
   const inline = needsAction && primary !== null && panel !== primary.panel
   return (
     <li>
-      <div className="flex items-center gap-2 px-3 py-1">
+      <div className="flex items-center gap-2 py-1">
         <button
           type="button"
           aria-expanded={expanded}
@@ -349,7 +343,7 @@ function AccountRow({
         )}
       </div>
       {expanded && (
-        <div className="border-t border-border bg-background/40 px-3 py-3">
+        <div className="pb-3 pl-[18px]">
           <AccountCard
             account={account}
             state={state}
@@ -421,10 +415,10 @@ type Primary = {
 }
 
 /** What an Account's details say, and the one thing it asks for (if any). */
-function describe(
-  situation: Situation,
-  state: UpdateState | undefined,
-): { summary: string; primary: Primary | null } {
+function describe(situation: Situation): {
+  summary: string | null
+  primary: Primary | null
+} {
   const { spending, bank, paused, unlinkedBanks, method } = situation
   if (bank && paused)
     return {
@@ -454,26 +448,22 @@ function describe(
     }
   if (bank)
     return {
-      summary: `Updates automatically from ${bank.name} (${bank.institution}).`,
+      summary: `From ${bank.name}, ${bank.institution}`,
       primary: null,
     }
-  if (method === 'shortcut')
-    return { summary: 'Updates from its iPhone Shortcut.', primary: null }
+  if (method === 'shortcut') return { summary: null, primary: null }
   if (spending)
     return {
-      summary: state?.success
-        ? 'Updated by uploading exports. Set up an easier way.'
-        : 'Not set up yet. Choose how purchases come in.',
+      summary: null,
       primary: { label: 'Set up updates', short: 'Set up', panel: 'choose' },
     }
   if (unlinkedBanks)
     return {
-      summary:
-        'Its balance is entered by hand. Link its bank to update it automatically.',
+      summary: null,
       primary: { label: 'Link bank', panel: 'link' },
     }
   return {
-    summary: 'Its balance is entered by hand.',
+    summary: null,
     primary: { label: 'Record balance', record: true },
   }
 }
@@ -487,7 +477,7 @@ const TONE_TEXT: Record<Tone, string> = {
 const TONE_DOT: Record<Tone, string> = {
   over: 'bg-over',
   nice: 'bg-nice',
-  muted: 'bg-border',
+  muted: 'bg-faint',
 }
 
 /**
@@ -563,7 +553,7 @@ function AccountCard({
     .at(-1)
   const best = recommend(account, unlinkedBanks > 0)
 
-  const { summary, primary } = describe(situation, state)
+  const { summary, primary } = describe(situation)
 
   return (
     <div className="space-y-2.5 text-xs">
@@ -582,7 +572,7 @@ function AccountCard({
           {summary}
         </p>
       ) : (
-        <p className="text-muted">{summary}</p>
+        summary && <p className="text-muted">{summary}</p>
       )}
       {spending && <UpdateStatus state={state} />}
       {(!spending || bank) && (
@@ -592,8 +582,8 @@ function AccountCard({
             : 'No balance recorded yet'}
           {bank
             ? bank.syncedThrough
-              ? `. Synced through ${bank.syncedThrough}.${spending && !bank.historyComplete ? ' Older history is still coming in.' : ''}`
-              : '. Its first sync starts shortly and brings in up to 6 months of history, where the bank allows.'
+              ? `. Synced through ${bank.syncedThrough}.${spending && !bank.historyComplete ? ' Older history still coming in.' : ''}`
+              : '. First sync soon.'
             : '.'}
         </p>
       )}
@@ -641,7 +631,7 @@ function AccountCard({
         {panel
           ? 'Close'
           : method === 'manual' && spending
-            ? 'What are my options?'
+            ? 'Ways to update'
             : 'Other ways to update'}
       </button>
       {primary && !showsAction && panel !== primary.panel && (
@@ -671,7 +661,7 @@ function PrimaryAction({
   /** On a row: the short label, a smaller button. */
   compact?: boolean
 }) {
-  const style = `inline-flex shrink-0 items-center rounded-full bg-foreground font-semibold text-background ${compact ? 'min-h-9 px-3 text-xs' : 'min-h-11 px-4 text-xs'}`
+  const style = `btn shrink-0 ${compact ? 'min-h-9 px-3 text-xs' : 'min-h-11 px-4 text-xs'}`
   const label = compact ? (primary.short ?? primary.label) : primary.label
   if (primary.retry && bank) return <RetryBank bank={bank} />
   if (primary.href)
@@ -723,7 +713,7 @@ function RetryBank({ bank }: { bank: BankAccount }) {
         type="button"
         disabled={retry.isPending}
         onClick={() => retry.mutate()}
-        className="min-h-11 rounded-full bg-foreground px-4 font-semibold text-background disabled:opacity-50"
+        className="btn min-h-11 px-4"
       >
         {retry.isPending ? 'Retrying…' : 'Retry'}
       </button>
@@ -758,16 +748,12 @@ function UpdateOptions({
     panel: Panel
     icon: React.ReactNode
     title: string
-    body: string
     current: boolean
   }> = [
     {
       panel: 'link',
       icon: <Landmark size={16} aria-hidden />,
-      title: 'Automatically from your bank',
-      body: spending
-        ? 'For banks in SimpleFIN Bridge. Purchases and the balance sync several times a day.'
-        : 'For banks in SimpleFIN Bridge. The balance syncs on its own.',
+      title: hasConnection ? 'From your bank' : 'Connect your bank',
       current: method === 'bank',
     },
   ]
@@ -777,14 +763,12 @@ function UpdateOptions({
         panel: 'shortcut',
         icon: <Share size={16} aria-hidden />,
         title: 'From your iPhone’s share sheet',
-        body: 'For cards SimpleFIN can’t reach, like Apple Card. Set up a Shortcut once, then share exports to it from Wallet or your bank.',
         current: method === 'shortcut',
       },
       {
         panel: 'upload',
         icon: <FileUp size={16} aria-hidden />,
-        title: 'Upload a file now',
-        body: 'Choose a CSV export, review what’s new, then confirm.',
+        title: 'Upload a CSV file',
         current: false,
       },
     )
@@ -792,7 +776,7 @@ function UpdateOptions({
   return (
     <div className="space-y-2 border-t border-border pt-3">
       <p className="font-semibold">How should {account.name} update?</p>
-      <ul className="space-y-2">
+      <ul className="divide-y divide-border border-y border-border">
         {options.map((o) => (
           <li key={o.panel}>
             <button
@@ -802,29 +786,23 @@ function UpdateOptions({
                   ? onConnectBank()
                   : onPick(o.panel)
               }
-              className="flex w-full items-start gap-2.5 rounded-lg border border-border bg-background p-2.5 text-left hover:border-foreground"
+              className="row flex min-h-11 w-full items-center gap-2.5 py-2 text-left"
             >
-              <span className="mt-0.5 shrink-0">{o.icon}</span>
+              <span className="shrink-0 text-muted">{o.icon}</span>
               <span className="min-w-0">
                 <span className="flex flex-wrap items-center gap-1.5 font-semibold">
                   {o.title}
                   {o.current ? (
-                    <span className="rounded-full bg-sunken px-1.5 py-0.5 text-[10px] text-muted">
+                    <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] text-muted">
                       Current
                     </span>
                   ) : (
                     o.panel === best && (
-                      <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">
+                      <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] text-foreground">
                         Recommended
                       </span>
                     )
                   )}
-                </span>
-                <span className="block text-muted">
-                  {o.body}
-                  {o.panel === 'link' && !hasConnection
-                    ? ' Connect SimpleFIN in Bank connections above first.'
-                    : ''}
                 </span>
               </span>
             </button>
@@ -832,17 +810,13 @@ function UpdateOptions({
         ))}
       </ul>
       {!spending && (
-        <p className="text-muted">
-          Or{' '}
-          <Link
-            to="/accounts"
-            search={{ kinds: [account.kind], people: [account.owner] }}
-            className="font-semibold text-accent"
-          >
-            record a balance by hand
-          </Link>{' '}
-          on the Accounts tab.
-        </p>
+        <Link
+          to="/accounts"
+          search={{ kinds: [account.kind], people: [account.owner] }}
+          className="inline-flex min-h-11 items-center font-semibold text-accent"
+        >
+          Record a balance
+        </Link>
       )}
     </div>
   )
@@ -859,7 +833,7 @@ function UpdateStatus({ state }: { state?: UpdateState }) {
   return (
     <div className="space-y-1 text-xs">
       {state.success && (
-        <p className="flex items-center gap-1.5 text-accent">
+        <p className="flex items-center gap-1.5 text-good">
           <Check size={13} aria-hidden />
           Last updated {timestamp(state.success.finishedAt)} ·{' '}
           {state.success.source
@@ -869,15 +843,12 @@ function UpdateStatus({ state }: { state?: UpdateState }) {
       )}
       {latest.status === 'running' && (
         <p role="status" className="text-muted">
-          {active
-            ? 'Updating…'
-            : 'An update was interrupted. Retry the same export.'}
+          {active ? 'Updating…' : 'Interrupted. Retry the same export.'}
         </p>
       )}
       {(latest.status === 'failed' || latest.status === 'attention') && (
         <p role="alert" className="text-over">
           {latest.message}
-          {state.success ? ' The last successful update is above.' : ''}
         </p>
       )}
       {!!latest.issues?.length && (
@@ -945,7 +916,7 @@ function ExportUpdate({
         return
       }
       setDone(
-        `Updated ${account.name}: ${result.summary.added} added, ${result.summary.alreadyHad + result.summary.duplicates.length} already present, ${result.summary.notSpending} excluded.${result.moneyInAdded ? ` ${result.moneyInAdded} new money in to see under Money in.` : ''}`,
+        `Updated ${account.name}: ${result.summary.added} added, ${result.summary.alreadyHad + result.summary.duplicates.length} already present, ${result.summary.notSpending} excluded.${result.moneyInAdded ? ` ${result.moneyInAdded} new under Money in.` : ''}`,
       )
       setPreview(null)
       setText('')
@@ -962,11 +933,7 @@ function ExportUpdate({
   })
   return (
     <div className="space-y-3 border-t border-border pt-3">
-      <p className="text-xs text-muted">
-        Adds new purchases only. Balances and existing purchases stay as they
-        are.
-      </p>
-      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-border px-3 text-xs font-semibold">
+      <label className="btn min-h-11 cursor-pointer gap-2 px-3 text-xs">
         <FileUp size={14} aria-hidden />
         Choose transactions CSV
         <input
@@ -1038,7 +1005,7 @@ function ExportUpdate({
         <button
           type="button"
           disabled={!format || update.isPending}
-          className="min-h-11 rounded-full bg-foreground px-4 text-xs font-semibold text-background disabled:opacity-50"
+          className="btn-main min-h-11 px-4 text-xs"
           onClick={() => {
             if (format) update.mutate({ commit: false, text, format })
           }}
@@ -1047,17 +1014,15 @@ function ExportUpdate({
         </button>
       )}
       {preview && (
-        <div className="space-y-2 rounded-xl bg-background p-3 text-xs">
+        <div className="space-y-2 border-t border-border pt-3 text-xs">
           <p className="font-semibold">
             {preview.summary.added} new purchases ·{' '}
             {preview.summary.alreadyHad + preview.summary.duplicates.length}{' '}
             already present · {preview.summary.notSpending} excluded
           </p>
           <p className="text-muted">
-            {preview.fromDate} through {preview.toDate}. Payments and transfers
-            are left out of spending.
-            {preview.incoming > 0 &&
-              ` ${preview.incoming} incoming will be kept under Money in.`}
+            {preview.fromDate} through {preview.toDate}
+            {preview.incoming > 0 && ` · ${preview.incoming} to Money in`}
           </p>
           <ul className="space-y-1">
             {preview.summary.filed.slice(0, 5).map((row, index) => (
@@ -1071,24 +1036,20 @@ function ExportUpdate({
               </li>
             ))}
           </ul>
-          <p className="text-muted">
-            New stores go to Uncategorized. Existing categories and notes stay
-            as they are.
-          </p>
           <button
             type="button"
             disabled={update.isPending}
             onClick={() => {
               if (format) update.mutate({ commit: true, text, format })
             }}
-            className="min-h-11 rounded-full bg-foreground px-4 text-xs font-semibold text-background disabled:opacity-50"
+            className="btn-main min-h-11 px-4 text-xs"
           >
             {update.isPending ? 'Updating…' : 'Confirm update'}
           </button>
         </div>
       )}
       {done && (
-        <p role="status" className="text-xs text-accent">
+        <p role="status" className="text-xs text-good">
           {done}
         </p>
       )}

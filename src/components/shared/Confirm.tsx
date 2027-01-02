@@ -19,7 +19,7 @@ export function ConfirmPanel({
     <div
       role="alertdialog"
       aria-label={question}
-      className="space-y-2 rounded-lg border border-over/40 bg-over-soft p-3 text-[13px] text-foreground"
+      className="space-y-2 rounded-xl border border-over p-3 text-[13px] text-foreground"
     >
       <p>
         <strong>{question}</strong>
@@ -29,15 +29,11 @@ export function ConfirmPanel({
         <button
           type="button"
           onClick={onConfirm}
-          className="min-h-9 rounded-full bg-over px-4 font-semibold text-surface"
+          className="min-h-9 rounded-[10px] bg-over px-4 font-semibold text-on-accent"
         >
           {action}
         </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="min-h-9 rounded-full bg-surface px-4 font-semibold"
-        >
+        <button type="button" onClick={onCancel} className="btn min-h-9 px-4">
           Cancel
         </button>
       </div>

@@ -91,20 +91,6 @@ export function AccountSheet({
       <Details account={account} />
       {account.kind === 'property' && <EquityLine name={name} />}
       <UpdateBalance account={account} today={book.today} />
-      {['credit', 'checking', 'savings'].includes(account.kind) && (
-        <p className="px-1 text-xs text-muted">
-          For regular purchase updates, use{' '}
-          <Link
-            to="/accounts"
-            search={{ tab: 'updates' }}
-            onClick={onClose}
-            className="font-semibold text-accent"
-          >
-            Updates
-          </Link>
-          . Use the upload below to add past balances.
-        </p>
-      )}
       {points.length > 1 && (
         <WorthChart
           points={points}
@@ -119,7 +105,7 @@ export function AccountSheet({
       />
       {own.length > 0 && <BalanceList account={account} rows={own} />}
       {reach && (
-        <p className="px-1 text-xs text-muted">
+        <p className="text-xs text-muted">
           {reach.purchases} purchases, {dayLabel(reach.first)} ’
           {reach.first.slice(2, 4)} to {dayLabel(reach.last)}.{' '}
           <Link
@@ -127,7 +113,7 @@ export function AccountSheet({
             search={{ accounts: [name] }}
             className="font-semibold text-accent"
           >
-            See them in Spending
+            See in Spending
           </Link>
         </p>
       )}
@@ -165,7 +151,7 @@ function Details({ account }: { account: Account }) {
     saveAccount.mutate({ ...rest, ...patch, isNew: false })
   }
   return (
-    <section className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs">
+    <section className="flex flex-wrap items-center gap-1.5 text-xs">
       <Dropdown<AccountKind>
         value={account.kind}
         onChange={(kind) => save({ kind })}
@@ -271,7 +257,7 @@ function CloseOrDelete({
         <button
           type="button"
           onClick={() => save(false)}
-          className="min-h-9 rounded-full bg-sunken px-4 text-[13px] font-semibold"
+          className="btn min-h-9 px-4 text-[13px]"
         >
           Reopen account
         </button>
@@ -279,7 +265,7 @@ function CloseOrDelete({
         <button
           type="button"
           onClick={() => setAsking('close')}
-          className="min-h-9 rounded-full border border-over/40 px-4 text-[13px] font-semibold text-over hover:bg-over-soft"
+          className="min-h-9 rounded-[10px] px-3 text-[13px] font-semibold text-over hover:bg-over-soft"
         >
           Close account
         </button>
@@ -308,7 +294,7 @@ function EquityLine({ name }: { name: string }) {
   const e = equity(ix.ledger).find((x) => x.property === name)
   if (!e) return null
   return (
-    <p className="px-1 text-xs text-muted">
+    <p className="text-xs text-muted">
       {e.loans.length ? (
         <>
           Value {dollars(e.value)} − owed {dollars(e.owed)} (
@@ -318,7 +304,7 @@ function EquityLine({ name }: { name: string }) {
           </strong>
         </>
       ) : (
-        'To see equity, add the mortgage as a Loan account and set Against to this property.'
+        'No loan against it'
       )}
     </p>
   )
@@ -337,7 +323,7 @@ function UpdateBalance({
   const cents = parseDollars(amount)
   return (
     <form
-      className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs"
+      className="flex flex-wrap items-center gap-1.5 text-xs"
       onSubmit={(e) => {
         e.preventDefault()
         if (cents === null) return
@@ -370,7 +356,7 @@ function UpdateBalance({
       <button
         type="submit"
         disabled={cents === null}
-        className="ml-auto rounded-full bg-foreground px-3 py-1 font-semibold text-background disabled:opacity-40"
+        className="btn-main ml-auto px-3 py-1"
       >
         Save
       </button>
@@ -521,7 +507,7 @@ function ImportHistory({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 px-1 text-xs font-semibold text-accent"
+        className="inline-flex items-center gap-1 text-xs font-semibold text-accent"
       >
         <FileUp size={13} aria-hidden /> Upload an export
       </button>
@@ -529,10 +515,10 @@ function ImportHistory({
   const span = (r: Array<{ date: string }>) =>
     `${monthLabel(r[0].date.slice(0, 7))} to ${monthLabel(r[r.length - 1].date.slice(0, 7))}`
   return (
-    <section className="space-y-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold">Upload an export</h2>
-        <label className="inline-flex cursor-pointer items-center gap-1 font-semibold text-accent">
+    <section className="space-y-2 text-xs">
+      <div className="head">
+        <h2>Upload an export</h2>
+        <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-accent">
           <FileUp size={13} aria-hidden /> Choose CSV
           <input
             type="file"
@@ -549,15 +535,6 @@ function ImportHistory({
           />
         </label>
       </div>
-      <ul className="list-disc space-y-0.5 pl-4 text-muted">
-        <li>
-          <strong>Transactions export.</strong> Its spending becomes this
-          account’s purchases.
-        </li>
-        <li>
-          <strong>Balance history.</strong> One date and balance per line.
-        </li>
-      </ul>
       <textarea
         value={text}
         onChange={(e) => {
@@ -588,16 +565,17 @@ function ImportHistory({
       )}
 
       {parsed?.kind === 'transactions' && (
-        <div className="space-y-1.5 rounded-lg bg-sunken px-2 py-1.5">
+        <div className="space-y-1.5 border-t border-border pt-2">
           <p>
             <strong>
               {parsed.changes.length} transactions, {span(parsed.changes)}
             </strong>{' '}
-            <span className="text-muted">(from “{parsed.column}”)</span>. Enter
-            one balance you know to work out the rest.
+            <span className="text-muted">(from “{parsed.column}”)</span>
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold">{balanceLabel(account)}</span>
+            <span className="font-semibold">
+              A {balanceLabel(account).toLowerCase()} you know
+            </span>
             <input
               value={known}
               onChange={(e) => setKnown(e.target.value)}
@@ -649,17 +627,11 @@ function ImportHistory({
                 ))}
             </ul>
           )}
-          {rows.length > 1 && (
-            <p className="text-muted">
-              Check one against a statement. If it’s off, transactions may be
-              missing or the direction is backwards.
-            </p>
-          )}
         </div>
       )}
 
       {purchases && (
-        <div className="space-y-1 rounded-lg bg-sunken px-2 py-1.5">
+        <div className="space-y-1 border-t border-border pt-2">
           <label className="flex items-center gap-1.5 font-semibold">
             <input
               type="checkbox"
@@ -723,9 +695,10 @@ function ImportHistory({
                 className="mt-0.5"
               />
               <span>
-                Replace the {startingHere} starting purchases over these dates.
-                Categories and notes carry over
-                {preview?.carried ? ` (${preview.carried})` : ''}.
+                Replace the {startingHere} starting purchases over these dates
+                {preview?.carried
+                  ? `, keeping ${preview.carried} categories and notes`
+                  : ''}
               </span>
             </label>
           )}
@@ -745,13 +718,13 @@ function ImportHistory({
           </label>
         )}
         {done !== null && (
-          <span className="font-semibold text-accent">{done}</span>
+          <span className="font-semibold text-good">{done}</span>
         )}
         <button
           type="button"
           disabled={saving || (!rows.length && !posting)}
           onClick={() => void save()}
-          className="rounded-full bg-foreground px-3 py-1 font-semibold text-background disabled:opacity-40"
+          className="btn-main px-3 py-1"
         >
           {saving
             ? 'Saving…'
@@ -776,11 +749,8 @@ function StartingHere({ name }: { name: string }) {
   )
   if (!n) return null
   return (
-    <div className="space-y-2 px-1 text-xs text-muted">
-      <p>
-        {n.toLocaleString()} of them are from the first bulk import. Upload this
-        account’s export to replace them.
-      </p>
+    <div className="space-y-2 text-xs text-muted">
+      <p>{n.toLocaleString()} of them from the first bulk import</p>
       <RemoveStarting account={name} count={n} />
     </div>
   )
@@ -800,14 +770,14 @@ function BalanceList({
   const newest = [...rows].reverse()
   const shown = all ? newest : newest.slice(0, 6)
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface text-[13px]">
+    <section className="text-[13px]">
       <ul className="divide-y divide-border tabular-nums">
         {shown.map((b, i) => {
           const before = newest[newest.indexOf(b) + 1]
           return (
             <li
               key={b.date}
-              className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 px-3 py-1"
+              className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 py-1"
             >
               <span>
                 {dayLabel(b.date)} ’{b.date.slice(2, 4)}
@@ -835,12 +805,12 @@ function BalanceList({
           )
         })}
       </ul>
-      <div className="flex border-t border-border text-xs font-semibold">
+      <div className="flex justify-between border-t border-border text-xs font-semibold">
         {newest.length > 6 && (
           <button
             type="button"
             onClick={() => setAll(!all)}
-            className="flex-1 py-1.5 text-accent"
+            className="py-1.5 text-accent"
           >
             {all ? 'Show fewer' : `Show all ${newest.length}`}
           </button>
@@ -849,13 +819,13 @@ function BalanceList({
           type="button"
           onClick={() => setConfirm(true)}
           disabled={confirm}
-          className="flex-1 py-1.5 text-muted hover:text-over disabled:opacity-50"
+          className="py-1.5 text-muted hover:text-over disabled:opacity-50"
         >
           Clear history
         </button>
       </div>
       {confirm && (
-        <div className="border-t border-border p-2">
+        <div className="border-t border-border py-2">
           <ConfirmPanel
             question={`Clear all ${newest.length} ${newest.length === 1 ? 'balance' : 'balances'}?`}
             detail="This account’s balance history goes. This can’t be undone."

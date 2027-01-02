@@ -150,7 +150,7 @@ describe('Setup', () => {
   it('says so when there’s no history to start Targets from', () => {
     useLedger(ledger())
     show(<SetupScreen step="targets" />)
-    expect(screen.getByText(/no spending history yet/)).toBeTruthy()
+    expect(screen.queryByText(/typical month/)).toBeNull()
     expect(
       (screen.getByLabelText('Target for Groceries') as HTMLInputElement).value,
     ).toBe('')

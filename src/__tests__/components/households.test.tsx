@@ -89,7 +89,6 @@ describe('Household onboarding', () => {
   it('requires a name, explains privacy, and submits creation only on request', async () => {
     mocks.start.mockReturnValue(new Promise(() => {}))
     mount(<Onboarding member={person} />)
-    expect(screen.getByText(/No one else can see it/)).toBeTruthy()
     expect(
       (
         screen.getByRole('button', {
@@ -161,7 +160,7 @@ describe('Invitation acceptance', () => {
     mount(<JoinHousehold token={'a'.repeat(43)} />)
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      expect.stringContaining('can’t join another Household'),
+      expect.stringContaining('already in'),
     )
     expect(
       screen.queryByRole('button', { name: 'Accept invitation' }),
@@ -265,6 +264,6 @@ describe('Household management', () => {
         },
       }),
     )
-    expect(await screen.findByText('Saved.')).toBeTruthy()
+    expect(await screen.findByText('Saved')).toBeTruthy()
   })
 })

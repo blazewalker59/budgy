@@ -21,24 +21,24 @@ export function UnsortedStores() {
   const stores = useMemo(() => unsortedStores(ix), [ix])
   if (!stores.length)
     return (
-      <p role="status" className="text-sm text-accent">
-        Nothing left to categorize.
+      <p role="status" className="text-sm text-good">
+        All categorized
       </p>
     )
   const shown = more ? stores : stores.slice(0, PAGE)
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <div className="border-b border-border px-3 py-1.5">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-          To categorize · {stores.length}{' '}
-          {stores.length === 1 ? 'store' : 'stores'}
-        </h2>
-      </div>
+    <section>
+      <h2 className="head">
+        To categorize
+        <span className="text-xs font-normal text-muted">
+          {stores.length} {stores.length === 1 ? 'store' : 'stores'}
+        </span>
+      </h2>
       <ul className="divide-y divide-border">
         {shown.map((s) => (
           <li
             key={s.store}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 text-[13px]"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1.5 text-[13px]"
           >
             <span className="min-w-0">
               <span className="block truncate font-semibold">{s.store}</span>
@@ -66,7 +66,7 @@ export function UnsortedStores() {
         <button
           type="button"
           onClick={() => setMore((m) => !m)}
-          className="min-h-11 w-full border-t border-border text-xs font-semibold text-muted"
+          className="min-h-11 w-full border-t border-border text-left text-xs font-semibold text-accent"
         >
           {more ? 'Show fewer' : `Show all ${stores.length}`}
         </button>

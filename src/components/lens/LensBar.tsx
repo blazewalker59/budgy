@@ -34,13 +34,11 @@ export function LensChip({
   return (
     <span
       className={cn(
-        'inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-sunken py-0.5 pl-2 text-xs font-semibold',
+        'inline-flex max-w-full items-center gap-1 rounded-full bg-accent-soft py-0.5 pl-2 text-xs font-semibold',
         onRemove ? 'pr-0.5' : 'pr-2',
         faded && 'opacity-50',
       )}
-      title={
-        faded ? 'Not used on this screen. Kept for other screens.' : undefined
-      }
+      title={faded ? 'Not on this screen' : undefined}
     >
       {f.type === 'person' && (
         <span
@@ -83,12 +81,12 @@ function sameLens(a: object, b: object): boolean {
 
 export function LensBar({
   page,
-  note,
+  unused,
   children,
 }: {
   page: LensPage
-  /** What this screen does with the Lens, when it isn't everything. */
-  note?: string
+  /** Filters this screen can't use just now, though it does use their kind. */
+  unused?: (f: LensFilter) => boolean
   /** Screen controls on the right (a period switch). */
   children?: React.ReactNode
 }) {
@@ -102,19 +100,19 @@ export function LensBar({
   const filters = filtersOf(lens)
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface px-2 py-1.5">
+    <div className="flex flex-wrap items-center gap-1.5 py-0.5">
       {filters.map((f) => (
         <LensChip
           key={filterKey(f)}
           filter={f}
-          faded={!honors(page, f)}
+          faded={!honors(page, f) || !!unused?.(f)}
           onRemove={() => show(withoutFilter(lens, f))}
         />
       ))}
       <button
         type="button"
         onClick={() => openPalette()}
-        className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-xs font-semibold text-accent hover:border-accent"
+        className="btn px-2.5 py-1 text-xs"
       >
         <Plus size={12} aria-hidden /> Filter
         <kbd className="ml-0.5 hidden rounded border border-border px-1 font-sans text-[10px] text-muted sm:inline">
@@ -133,9 +131,9 @@ export function LensBar({
             onBlur={() => setForget(false)}
             className={cn(
               'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold',
-              forget ? 'text-over' : 'text-planned',
+              forget ? 'text-over' : 'text-foreground',
             )}
-            title="Saved lens. Tap twice to forget it."
+            title="Forget these filters"
           >
             <Star size={12} className="fill-current" aria-hidden />
             {forget ? `Forget “${saved.name}”?` : saved.name}
@@ -165,14 +163,14 @@ export function LensBar({
               onChange={(e) => setNaming(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && setNaming(null)}
               maxLength={40}
-              placeholder="Name this lens"
-              aria-label="Name this lens"
+              placeholder="Name these filters"
+              aria-label="Name these filters"
               className="field w-36 py-0.5 text-xs"
             />
             <button
               type="submit"
               disabled={!naming.trim()}
-              className="rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-background disabled:opacity-40"
+              className="btn-main px-2 py-0.5 text-xs"
             >
               Save
             </button>
@@ -187,7 +185,6 @@ export function LensBar({
           Clear
         </button>
       )}
-      {note && <span className="text-[11px] text-muted">{note}</span>}
       {children && <div className="ml-auto">{children}</div>}
     </div>
   )

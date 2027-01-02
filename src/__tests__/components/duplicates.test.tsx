@@ -76,10 +76,10 @@ describe('Duplicates', () => {
         }),
       ]),
     })
-    expect(screen.getByText('2 possible duplicates')).toBeTruthy()
+    expect(screen.getByText('2 purchases may be here twice')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: /2 possible/ }))
+    fireEvent.click(screen.getByRole('button', { name: /2 purchases/ }))
     expect(screen.getAllByRole('button', { name: 'Merge' })).toHaveLength(2)
     // Only how the two differ: where each came from, a second name.
     const line = screen.getAllByText(/ · bank sync \+ starting$/)[0]

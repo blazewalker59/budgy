@@ -22,22 +22,19 @@ export function Duplicates() {
   const [open, setOpen] = useState(false)
   if (!pairs.length) return null
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
+    <section className="border-b border-border">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex min-h-12 w-full items-center gap-2.5 px-3 text-left"
+        className="flex min-h-11 w-full items-center gap-2.5 text-left"
       >
         <Copy size={14} aria-hidden className="shrink-0 text-nice" />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">
             {pairs.length === 1
-              ? '1 possible duplicate'
-              : `${pairs.length} possible duplicates`}
-          </span>
-          <span className="block truncate text-xs text-muted">
-            The same purchase may be counted twice
+              ? '1 purchase may be here twice'
+              : `${pairs.length} purchases may be here twice`}
           </span>
         </span>
         <ChevronDown
@@ -67,7 +64,7 @@ function Pair({ pair }: { pair: DuplicatePair }) {
   // Most pairs are the same row twice; only say how they differ.
   const sameStore = stays.store.toLowerCase() === goes.store.toLowerCase()
   return (
-    <li className="flex items-center gap-2 px-3 py-2 text-[13px]">
+    <li className="flex items-center gap-2 py-2 text-[13px]">
       <div className="min-w-0 flex-1">
         <p className="truncate">
           <span className="font-semibold tabular-nums">
@@ -92,7 +89,7 @@ function Pair({ pair }: { pair: DuplicatePair }) {
         type="button"
         disabled={busy}
         onClick={() => merge.mutate(ids)}
-        className="min-h-9 shrink-0 rounded-full bg-accent px-3 text-xs font-semibold text-surface disabled:opacity-50"
+        className="btn min-h-9 shrink-0 px-3 text-xs"
       >
         Merge
       </button>
@@ -100,7 +97,7 @@ function Pair({ pair }: { pair: DuplicatePair }) {
         type="button"
         disabled={busy}
         onClick={() => keep.mutate(ids)}
-        className="min-h-9 shrink-0 rounded-full bg-sunken px-3 text-xs font-semibold disabled:opacity-50"
+        className="btn min-h-9 shrink-0 px-3 text-xs"
       >
         Keep both
       </button>

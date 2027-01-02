@@ -50,7 +50,7 @@ export function HouseholdScreen() {
     )
   if (details.isError)
     return (
-      <p role="alert" className="text-sm text-danger">
+      <p role="alert" className="text-sm text-over">
         {details.error.message}
       </p>
     )
@@ -60,18 +60,15 @@ export function HouseholdScreen() {
   const owner = household.role === 'owner'
   const busy = manage.isPending
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="mx-auto max-w-2xl space-y-7">
       <header>
         <h1 className="text-lg font-extrabold tracking-tight">
           {household.name}
         </h1>
-        <p className="text-sm text-muted">
-          Everyone here can see and edit the budget. The owner manages who’s in.
-        </p>
       </header>
       <HouseholdSettings household={household} />
-      <section className="space-y-3 rounded-xl border border-border bg-surface p-3">
-        <h2 className="text-sm font-bold">Members</h2>
+      <section className="space-y-3">
+        <h2 className="head">Members</h2>
         <ul className="space-y-3">
           {members.map((member) => (
             <li
@@ -93,7 +90,7 @@ export function HouseholdScreen() {
                   <button
                     type="button"
                     disabled={busy}
-                    className="min-h-11 rounded-full border border-border px-3 text-xs font-semibold disabled:opacity-50"
+                    className="btn min-h-11 px-3 text-xs"
                     onClick={() =>
                       setConfirmation({
                         action: 'transfer',
@@ -107,7 +104,7 @@ export function HouseholdScreen() {
                   <button
                     type="button"
                     disabled={busy}
-                    className="min-h-11 rounded-full px-3 text-xs font-semibold text-danger disabled:opacity-50"
+                    className="min-h-11 rounded-full px-3 text-xs font-semibold text-over disabled:opacity-50"
                     onClick={() =>
                       setConfirmation({
                         action: 'remove',
@@ -124,7 +121,7 @@ export function HouseholdScreen() {
           ))}
         </ul>
         {confirmation && (
-          <div className="space-y-2 rounded-lg border border-border bg-background p-3">
+          <div className="space-y-2 rounded-xl border border-over p-3">
             <p className="text-sm">
               {confirmation.action === 'remove'
                 ? `Remove ${confirmation.name}? They lose access and their agent tokens stop working. Their purchases and notes stay.`
@@ -134,7 +131,7 @@ export function HouseholdScreen() {
               <button
                 type="button"
                 disabled={busy}
-                className="min-h-11 rounded-full bg-foreground px-4 text-sm font-semibold text-background disabled:opacity-50"
+                className="btn-main min-h-11 px-4 text-sm"
                 onClick={() => manage.mutate(confirmation)}
               >
                 {manage.isPending ? 'Saving…' : 'Confirm'}
@@ -142,7 +139,7 @@ export function HouseholdScreen() {
               <button
                 type="button"
                 disabled={busy}
-                className="min-h-11 rounded-full px-4 text-sm"
+                className="btn min-h-11 px-4 text-sm"
                 onClick={() => setConfirmation(null)}
               >
                 Cancel
@@ -152,12 +149,8 @@ export function HouseholdScreen() {
         )}
       </section>
       {owner && (
-        <section className="space-y-3 rounded-xl border border-border bg-surface p-3">
-          <h2 className="text-sm font-bold">Invite someone</h2>
-          <p className="text-xs text-muted">
-            Enter the email of their Google account, then send them the link
-            yourself. It works once and expires in 7 days.
-          </p>
+        <section className="space-y-3">
+          <h2 className="head">Invite someone</h2>
           <InviteForm onInvited={refresh} />
           {invites.length > 0 && (
             <ul className="space-y-2">
@@ -175,7 +168,7 @@ export function HouseholdScreen() {
                   <button
                     type="button"
                     disabled={busy}
-                    className="min-h-11 rounded-full px-3 text-xs font-semibold text-danger disabled:opacity-50"
+                    className="min-h-11 rounded-full px-3 text-xs font-semibold text-over disabled:opacity-50"
                     onClick={() =>
                       manage.mutate({ action: 'revoke', id: pending.id })
                     }
@@ -190,11 +183,11 @@ export function HouseholdScreen() {
       )}
       {!owner && !members.some((m) => m.role === 'owner') && (
         <p role="status" className="text-sm text-muted">
-          This Household has no owner yet, so no one can send invites.
+          No owner yet, so no one can invite.
         </p>
       )}
       {manage.isError && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-over">
           {manage.error.message}
         </p>
       )}
@@ -242,20 +235,20 @@ export function InviteForm({ onInvited }: { onInvited?: () => Promise<void> }) {
           maxLength={254}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="partner@example.com"
+          placeholder="Their Google account’s email"
         />
         <button
           type="submit"
           disabled={invite.isPending || !email.trim()}
-          className="min-h-11 rounded-full bg-foreground px-4 text-sm font-semibold text-background disabled:opacity-50"
+          className="btn-main min-h-11 px-4 text-sm"
         >
           {invite.isPending ? 'Creating…' : 'Create invite link'}
         </button>
       </form>
       {link && (
-        <div role="status" className="space-y-2 rounded-lg bg-accent-soft p-3">
+        <div role="status" className="space-y-2 border-t border-border pt-3">
           <p className="text-sm font-semibold">
-            Copy this link now. It won’t be shown again.
+            Copy this link now. It shows only once.
           </p>
           <input
             aria-label="Invitation link"
@@ -266,7 +259,7 @@ export function InviteForm({ onInvited }: { onInvited?: () => Promise<void> }) {
           />
           <button
             type="button"
-            className="min-h-11 rounded-full border border-border px-4 text-sm font-semibold"
+            className="btn min-h-11 px-4 text-sm"
             onClick={() =>
               void navigator.clipboard
                 .writeText(link)
@@ -284,7 +277,7 @@ export function InviteForm({ onInvited }: { onInvited?: () => Promise<void> }) {
         </div>
       )}
       {invite.isError && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-over">
           {invite.error.message}
         </p>
       )}

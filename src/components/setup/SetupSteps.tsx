@@ -23,8 +23,8 @@ import { suggestPlans } from '@/lib/model/detect'
 import { monthLabel, monthRange, shiftMonth } from '@/lib/model/dates'
 import { dollars, parseDollars } from '@/lib/model/money'
 import { CADENCE_LABELS, PAY_CADENCE_LABELS } from '@/lib/model/types'
-import { TAG_BG } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { CategoryIcon } from '@/components/shared/Glyph'
 import { HouseholdSettings } from '@/components/households/HouseholdSettings'
 import { InviteForm } from '@/components/households/HouseholdScreen'
 import {
@@ -58,8 +58,7 @@ export function SetupStepView({ step }: { step: SetupStep }) {
   }
 }
 
-const linkClass =
-  'inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm font-semibold'
+const linkClass = 'btn min-h-11 px-4 text-sm'
 
 function HouseholdStep() {
   const details = useHousehold()
@@ -90,7 +89,7 @@ function PartnerStep() {
   return (
     <div className="space-y-3">
       {others > 0 && (
-        <p className="text-sm text-accent">
+        <p className="text-sm text-good">
           {others === 1
             ? '1 other person is in your Household.'
             : `${others} other people are in your Household.`}
@@ -102,13 +101,7 @@ function PartnerStep() {
         </p>
       )}
       {household.role === 'owner' ? (
-        <>
-          <p className="text-sm text-muted">
-            Enter their Google account’s email, then send them the link
-            yourself. It works once and expires in 7 days.
-          </p>
-          <InviteForm onInvited={() => details.refetch().then(() => {})} />
-        </>
+        <InviteForm onInvited={() => details.refetch().then(() => {})} />
       ) : (
         <p className="text-sm text-muted">Only the owner can invite people.</p>
       )}
@@ -128,19 +121,14 @@ function CategoriesStep() {
       .sort((a, b) => a.name.localeCompare(b.name))
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">
-        Turn off what doesn’t apply. Hidden ones leave the Budget and pickers,
-        and anything already filed there still counts. Change a tag or add one
-        later on Plan.
-      </p>
       {(['everyday', 'housing'] as const).map(
         (g) =>
           group(g).length > 0 && (
-            <section key={g} className="space-y-1">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+            <section key={g}>
+              <h3 className="head">
                 {g === 'everyday' ? 'Everyday' : 'Housing'}
               </h3>
-              <ul className="divide-y divide-border rounded-lg border border-border">
+              <ul className="divide-y divide-border border-b border-border">
                 {group(g).map((c) => (
                   <CategoryChoice key={c.name} category={c} />
                 ))}
@@ -148,12 +136,7 @@ function CategoriesStep() {
             </section>
           ),
       )}
-      {!all.length && (
-        <p className="text-sm text-muted">
-          No categories yet. Add them on Plan, or let your first upload bring
-          its own.
-        </p>
-      )}
+      {!all.length && <p className="text-sm text-muted">No categories yet</p>}
     </div>
   )
 }
@@ -166,18 +149,15 @@ function CategoryChoice({ category }: { category: Category }) {
   const [error, setError] = useState<string | null>(null)
   const on = !category.hidden
   return (
-    <li className="flex min-h-11 items-center gap-2 px-2 py-1 text-sm">
+    <li className="flex min-h-11 items-center gap-2 py-1 text-sm">
       <input
         type="checkbox"
         checked={on}
         aria-label={`Use ${category.name}`}
         onChange={() => hide.mutate({ name: category.name, hidden: on })}
-        className="size-5 shrink-0 accent-current"
+        className="size-5 shrink-0 accent-accent"
       />
-      <span
-        aria-hidden
-        className={cn('size-2 shrink-0 rounded-full', TAG_BG[category.tag])}
-      />
+      <CategoryIcon name={category.name} tag={category.tag} />
       {editing ? (
         <form
           className="flex flex-1 items-center gap-1.5"
@@ -206,10 +186,7 @@ function CategoryChoice({ category }: { category: Category }) {
             aria-label={`New name for ${category.name}`}
             className="field min-h-9 flex-1"
           />
-          <button
-            type="submit"
-            className="min-h-9 rounded-full bg-foreground px-3 text-xs font-semibold text-background"
-          >
+          <button type="submit" className="btn-main min-h-9 px-3 text-xs">
             Save
           </button>
         </form>
@@ -222,7 +199,7 @@ function CategoryChoice({ category }: { category: Category }) {
             type="button"
             aria-label={`Rename ${category.name}`}
             onClick={() => setEditing(true)}
-            className="flex size-9 items-center justify-center rounded-full text-muted hover:bg-sunken hover:text-foreground"
+            className="flex size-9 items-center justify-center rounded-full text-muted hover:bg-accent-soft hover:text-foreground"
           >
             <Pencil size={14} aria-hidden />
           </button>
@@ -242,53 +219,29 @@ function ConnectStep() {
   const [banksOpen, setBanksOpen] = useState(true)
   const open = ix.ledger.accounts.filter((a) => !a.closed)
   return (
-    <div className="space-y-3 text-sm">
+    <div className="space-y-6 text-sm">
       {open.length > 0 && (
-        <p>
-          <span className="font-semibold text-accent">
-            {open.length === 1 ? '1 account' : `${open.length} accounts`} so
-            far.
-          </span>{' '}
-          <Link to="/accounts" className="font-semibold text-accent underline">
-            See them on Accounts
-          </Link>
-        </p>
+        <Link to="/accounts" className="block font-semibold text-accent">
+          {open.length === 1 ? '1 account' : `${open.length} accounts`} so far
+        </Link>
       )}
       <Option title="Sync from your bank">
-        <p className="text-muted">
-          SimpleFIN Bridge reads your banks and cards, and Budgy checks it a few
-          times a day. Your bank logins stay with Bridge. Each account you link
-          brings in up to 6 months of history, where the bank allows.
-        </p>
         <div className="text-xs">
           <SimplefinNote />
         </div>
         <BankConnections open={banksOpen} onOpenChange={setBanksOpen} />
       </Option>
-      <Option title="Upload an export">
-        <p className="text-muted">
-          Download a CSV of purchases from your card or bank’s website. Add the
-          account on Accounts, open it, and choose{' '}
-          <strong>Upload an export</strong>. Works for any card, Apple Card too.
-        </p>
+      <Option title="Upload a CSV">
         <Link to="/accounts" className={linkClass}>
-          Go to Accounts
+          Choose an account
         </Link>
       </Option>
-      <Option title="iPhone Shortcut">
-        <p className="text-muted">
-          Send an Apple Card export to Budgy from your phone’s share sheet. Set
-          it up under Accounts, Updates.
-        </p>
+      <Option title="From your iPhone’s share sheet">
         <Link to="/accounts" search={{ tab: 'updates' }} className={linkClass}>
           Set up a Shortcut
         </Link>
       </Option>
-      <Option title="Just the balance">
-        <p className="text-muted">
-          For investments, loans and your home: add the account and type its
-          balance now and then. It counts toward net worth, not spending.
-        </p>
+      <Option title="Type a balance">
         <Link to="/accounts" className={linkClass}>
           Add an account
         </Link>
@@ -305,56 +258,44 @@ function Option({
   children: React.ReactNode
 }) {
   return (
-    <section className="space-y-2 rounded-lg border border-border bg-background p-3">
-      <h3 className="font-bold">{title}</h3>
+    <section className="space-y-3">
+      <h3 className="head">{title}</h3>
       {children}
     </section>
   )
 }
 
 function HistoryStep() {
-  const { ix, today } = useBook()
+  const { ix } = useBook()
   const spending = ix.ledger.accounts.filter(
     (a) => !a.closed && ['credit', 'checking', 'savings'].includes(a.kind),
   )
   const first = new Map<string, string>()
   for (const t of ix.ledger.txns)
     if ((first.get(t.account) ?? '9999') > t.date) first.set(t.account, t.date)
-  const since = monthLabel(shiftMonth(today.slice(0, 7), -3))
   return (
     <div className="space-y-3 text-sm">
-      <p className="text-muted">
-        Typical months, the starting point for Targets, come from the last 3
-        full months. A linked bank brings in up to 6 months where the bank
-        allows, but some only share a few weeks. Upload older purchases for any
-        card or bank that doesn’t reach back to {since}.
-      </p>
-      <p className="text-muted">
-        On Accounts, open the account and choose{' '}
-        <strong>Upload an export</strong>. Budgy works out the columns and skips
-        anything it already has.
-      </p>
       {spending.length > 0 ? (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border border-b border-border">
           {spending.map((a) => (
             <li
               key={a.name}
-              className="flex items-center justify-between gap-2 px-3 py-2"
+              className="flex items-center justify-between gap-2 py-2"
             >
               <span className="min-w-0 truncate font-semibold">{a.name}</span>
               <span className="shrink-0 text-xs text-muted">
                 {first.has(a.name)
                   ? `from ${monthLabel(first.get(a.name)!.slice(0, 7), true)}`
-                  : 'nothing yet'}
+                  : 'No purchases'}
               </span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-muted">Add a card or bank account first.</p>
+        <p className="text-muted">No accounts yet</p>
       )}
       <Link to="/accounts" className={linkClass}>
-        Go to Accounts
+        Upload older purchases
       </Link>
     </div>
   )
@@ -367,10 +308,8 @@ function SortStep() {
     <div className="space-y-3 text-sm">
       <p className="text-muted">
         {purchases === 0
-          ? 'Nothing to categorize until purchases come in.'
-          : `${unsorted} of ${purchases} purchases are Uncategorized.`}{' '}
-        Pick a category for a store and every purchase there goes to it, now and
-        later. You can change it on Accounts, Rules.
+          ? 'No purchases yet'
+          : `${unsorted} of ${purchases} purchases are Uncategorized`}
       </p>
       {purchases > 0 && <UnsortedStores />}
       <BankCategories limit={20} />
@@ -384,16 +323,12 @@ function PayStep() {
   const pay = useMemo(() => takeHome(book.ix.ledger.pay, book.today), [book])
   return (
     <div className="space-y-3 text-sm">
-      <p className="text-muted">
-        Enter what lands in the bank each payday, and how often. Budgy never
-        guesses it from deposits.
-      </p>
       {pay.schedules.length > 0 && (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border border-b border-border">
           {pay.schedules.map(({ schedule }) => (
             <li
               key={schedule.id}
-              className="flex items-center justify-between gap-2 px-3 py-2"
+              className="flex items-center justify-between gap-2 py-2"
             >
               <span className="font-semibold">{schedule.name}</span>
               <span className="text-xs text-muted">
@@ -407,7 +342,7 @@ function PayStep() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="min-h-11 rounded-full bg-foreground px-4 font-semibold text-background"
+        className="btn-main min-h-11 px-4"
       >
         {pay.schedules.length ? 'Change pay' : 'Add pay'}
       </button>
@@ -465,21 +400,17 @@ function TargetsStep() {
   })
   return (
     <div className="space-y-3 text-sm">
-      <p className="text-muted">
-        {known
-          ? `Each starts at its typical month (the last 3 full months), rounded up. Adjust any, then save. They apply from ${monthLabel(thisMonth)}.`
-          : 'There’s no spending history yet, so there’s nothing to start from. Type the ones you know, or skip this and set them on Plan once a few months are in.'}
-      </p>
       {names.length > 0 && (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border border-b border-border">
           {names.map((n) => (
             <li
               key={n}
-              className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-3 py-1.5"
+              className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-1.5"
             >
               <span className="truncate font-semibold">{n}</span>
               <span className="text-xs text-muted">
-                {known && `typical ${dollars(history.get(n)?.typical ?? 0)}`}
+                {known &&
+                  `${dollars(history.get(n)?.typical ?? 0)} in a typical month`}
               </span>
               <input
                 inputMode="decimal"
@@ -501,7 +432,7 @@ function TargetsStep() {
         onClick={() =>
           setTargets.mutate({ startsMonth: thisMonth, targets: changes })
         }
-        className="min-h-11 rounded-full bg-foreground px-4 font-semibold text-background disabled:opacity-50"
+        className="btn-main min-h-11 px-4"
       >
         {changes.length
           ? `Save ${changes.length} ${changes.length === 1 ? 'Target' : 'Targets'}`
@@ -519,17 +450,12 @@ function BillsStep() {
   const plans = book.ix.ledger.plans
   return (
     <div className="space-y-3 text-sm">
-      <p className="text-muted">
-        Add bills you know are coming, like car insurance twice a year or an
-        annual renewal. Ones less often than monthly are set aside for, not
-        counted in Targets.
-      </p>
       {plans.length > 0 && (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border border-b border-border">
           {plans.map((p) => (
             <li
               key={p.id}
-              className="flex items-center justify-between gap-2 px-3 py-2"
+              className="flex items-center justify-between gap-2 py-2"
             >
               <span className="font-semibold">{p.name}</span>
               <span className="text-xs text-muted">
@@ -539,13 +465,10 @@ function BillsStep() {
           ))}
         </ul>
       )}
-      <p className="text-muted">
-        {suggestions.length
-          ? `Budgy found ${suggestions.length} that look regular. Add them from Plan, Bills.`
-          : 'Budgy suggests bills once it sees a year or so of history.'}
-      </p>
       <Link to="/plan" search={{ tab: 'bills' }} className={linkClass}>
-        Go to Bills
+        {suggestions.length
+          ? `See ${suggestions.length} that look like bills`
+          : 'Add bills'}
       </Link>
     </div>
   )

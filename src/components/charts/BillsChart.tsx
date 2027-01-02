@@ -40,9 +40,7 @@ export function BillsChart({
             y2: (m) => m.monthly / 100,
             key: 'month',
             fill: (m) =>
-              m.month === picked
-                ? CHART_COLORS.muted
-                : faded(CHART_COLORS.muted),
+              m.month === picked ? CHART_COLORS.bar : faded(CHART_COLORS.bar),
             radius: 2,
           }),
           barY(

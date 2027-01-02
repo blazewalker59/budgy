@@ -44,7 +44,6 @@ export function PaceChart({
   view,
   paydays,
   bills,
-  bare,
 }: {
   pace: MonthPace
   view: MonthView
@@ -52,7 +51,6 @@ export function PaceChart({
   paydays: Array<string>
   /** Planned bills due in the month. */
   bills: Array<Occurrence>
-  bare?: boolean
 }) {
   const days = pace.daily.length
   const over = pace.overPace > 0
@@ -111,8 +109,8 @@ export function PaceChart({
                       id: 'even-pace',
                       x: 'day',
                       y: 'y',
-                      stroke: CHART_COLORS.accent,
-                      strokeOpacity: 0.8,
+                      stroke: CHART_COLORS.highlight,
+                      strokeOpacity: 0.9,
                       strokeDasharray: '6 4',
                     },
                   ),
@@ -122,8 +120,8 @@ export function PaceChart({
           decorative(
             ruleX(paydays.map(dayOf), {
               id: 'paydays',
-              stroke: CHART_COLORS.accent,
-              strokeOpacity: 0.3,
+              stroke: CHART_COLORS.payday,
+              strokeOpacity: 0.45,
             }),
           ),
           decorative(
@@ -233,7 +231,7 @@ export function PaceChart({
                   ? [{ label: 'Even pace', value: dollars(r.even) }]
                   : []),
                 ...(paydays.includes(r.date)
-                  ? [{ label: 'Payday', value: '', color: CHART_COLORS.accent }]
+                  ? [{ label: 'Payday', value: '', color: CHART_COLORS.payday }]
                   : []),
                 ...bills
                   .filter((o) => o.due === r.date)
@@ -259,12 +257,6 @@ export function PaceChart({
 
   return (
     <ChartCard
-      bare={bare}
-      caption={
-        pace.months
-          ? `Everyday, against your last ${pace.months} months`
-          : 'Everyday, day by day'
-      }
       headline={
         pace.today >= 0 && (
           <>
@@ -278,7 +270,7 @@ export function PaceChart({
                 <span
                   className={cn(
                     'font-semibold',
-                    over ? 'text-over' : 'text-accent',
+                    over ? 'text-over' : 'text-good',
                   )}
                 >
                   {dollars(Math.abs(pace.overPace))} {over ? 'over' : 'under'}
@@ -304,19 +296,19 @@ export function PaceChart({
           <Key color={line} shape="line">
             This month
           </Key>
-          {pace.usual && <Key color={CHART_COLORS.muted}>Your usual range</Key>}
+          {pace.usual && <Key color={CHART_COLORS.muted}>Usual</Key>}
           {pace.target > 0 && (
-            <Key color={CHART_COLORS.accent} shape="dash">
-              Even pace to Budget
+            <Key color={CHART_COLORS.highlight} shape="dash">
+              Even pace
             </Key>
           )}
           {paydays.length > 0 && (
-            <Key color={CHART_COLORS.accent} shape="rule">
+            <Key color={CHART_COLORS.payday} shape="rule">
               Payday
             </Key>
           )}
           {bills.length > 0 && (
-            <span className="text-planned">● bill paid ○ due</span>
+            <span className="text-planned">● Bill paid ○ due</span>
           )}
         </span>
       }

@@ -47,7 +47,7 @@ export function WorthSheet({
   const assets = useMemo(() => worthParts(ledger, 'assets'), [ledger])
   const debts = useMemo(() => worthParts(ledger, 'debts'), [ledger])
   return (
-    <Sheet title="What makes up net worth" onClose={onClose}>
+    <Sheet title="Net worth" onClose={onClose}>
       <Segmented
         label="Which figure"
         value={view}
@@ -100,18 +100,18 @@ function Equation({
 }) {
   const scale = Math.max(have, owe, 1)
   const rows = [
-    { label: 'Have', value: have, color: 'bg-accent', text: dollars(have) },
+    { label: 'Have', value: have, color: 'bg-bar', text: dollars(have) },
     { label: 'Owe', value: owe, color: 'bg-over', text: `−${dollars(owe)}` },
   ]
   return (
-    <section className="space-y-2 rounded-xl border border-border bg-surface p-3">
+    <section className="space-y-2">
       {rows.map((r) => (
         <div key={r.label} className="space-y-1">
           <div className="flex items-baseline justify-between text-[13px]">
             <span className="text-muted">{r.label}</span>
             <span className="font-semibold tabular-nums">{r.text}</span>
           </div>
-          <div className="h-2 w-full rounded-full bg-sunken">
+          <div className="h-2 w-full rounded-full bg-border">
             <div
               className={cn('h-2 rounded-full', r.color)}
               style={{ width: `${(Math.max(r.value, 0) / scale) * 100}%` }}
@@ -153,24 +153,22 @@ function Parts({
   const [open, setOpen] = useState<string | null>(null)
   const scale = Math.max(...parts.map((p) => p.total), 1)
   if (!parts.length)
-    return <p className="text-sm text-muted">No balances here yet.</p>
+    return <p className="text-sm text-muted">No balances yet</p>
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <h2 className="border-b border-border px-3 py-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase">
-        {title}
-      </h2>
+    <section>
+      <h2 className="head">{title}</h2>
       <ul className="divide-y divide-border">
         {parts.map((p) => {
           const key = `${p.sign}${p.title}`
           const expanded = open === key
-          const color = p.sign > 0 ? 'bg-accent' : 'bg-over'
+          const color = p.sign > 0 ? 'bg-bar' : 'bg-over'
           return (
             <li key={key}>
               <button
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setOpen(expanded ? null : key)}
-                className="flex min-h-11 w-full flex-col gap-1 px-3 py-2 text-left hover:bg-sunken"
+                className="row flex min-h-11 w-full flex-col gap-1 py-2 text-left"
               >
                 <span className="flex w-full items-baseline gap-2 text-[13px]">
                   {expanded ? (
@@ -189,7 +187,7 @@ function Parts({
                     {dollars(p.total)}
                   </span>
                 </span>
-                <span className="block h-1.5 w-full rounded-full bg-sunken">
+                <span className="block h-1.5 w-full rounded-full bg-border">
                   <span
                     className={cn('block h-1.5 rounded-full', color)}
                     style={{
@@ -199,13 +197,13 @@ function Parts({
                 </span>
               </button>
               {expanded && (
-                <ul className="bg-background/60 pb-1">
+                <ul className="pb-1">
                   {p.accounts.map(({ account, amount }) => (
                     <li key={account.name}>
                       <button
                         type="button"
                         onClick={() => onOpenAccount(account.name)}
-                        className="flex min-h-11 w-full flex-col gap-1 py-1.5 pr-3 pl-8 text-left hover:bg-sunken"
+                        className="row flex min-h-11 w-full flex-col gap-1 py-1.5 pl-5 text-left"
                       >
                         <span className="flex w-full items-baseline gap-2 text-[13px]">
                           <span className="min-w-0 flex-1 truncate">
@@ -219,7 +217,7 @@ function Parts({
                             {dollars(amount)}
                           </span>
                         </span>
-                        <span className="block h-1 w-full rounded-full bg-sunken">
+                        <span className="block h-1 w-full rounded-full bg-border">
                           <span
                             className={cn('block h-1 rounded-full', color)}
                             style={{
@@ -269,7 +267,7 @@ export function Baseline({
   const [date, setDate] = useState(history.baseline)
   const change = history.now - history.start
   return (
-    <section className="space-y-2 rounded-xl border border-border bg-surface p-3 text-[13px]">
+    <section className="space-y-2 text-[13px]">
       <div className="flex items-baseline justify-between gap-2">
         <span>
           <span className="text-muted">
@@ -301,16 +299,12 @@ export function Baseline({
       {history.late.length > 0 && (
         <p className="text-xs text-muted">
           {history.late.length === 1
-            ? `${history.late[0]} has no balance before this date, so adding it counts as growth.`
-            : `${history.late.length} accounts have no balance before this date, so adding them counts as growth.`}
+            ? `${history.late[0]}: no balance before then`
+            : `${history.late.length} accounts: no balance before then`}
         </p>
       )}
       {editing && (
         <div className="space-y-2 border-t border-border pt-2">
-          <p className="text-xs text-muted">
-            Net worth history starts here. Pick the day your accounts were all
-            set up.
-          </p>
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="date"
@@ -327,7 +321,7 @@ export function Baseline({
                 save.mutate({ date })
                 setEditing(false)
               }}
-              className="min-h-11 rounded-full bg-accent px-4 font-semibold text-surface disabled:opacity-50"
+              className="btn-main min-h-11 px-4"
             >
               Save
             </button>
@@ -338,7 +332,7 @@ export function Baseline({
                 save.mutate({ date: today })
                 setEditing(false)
               }}
-              className="min-h-11 rounded-full bg-sunken px-4 font-semibold disabled:opacity-50"
+              className="btn min-h-11 px-4"
             >
               Today
             </button>
@@ -350,7 +344,7 @@ export function Baseline({
                   save.mutate({ date: null })
                   setEditing(false)
                 }}
-                className="min-h-11 rounded-full bg-sunken px-4 font-semibold disabled:opacity-50"
+                className="btn min-h-11 px-4"
               >
                 Automatic
               </button>

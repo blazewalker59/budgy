@@ -26,10 +26,8 @@ import {
   Filter,
   FilterX,
   Folder,
-  LayoutList,
   ListChecks,
   Loader2,
-  PieChart,
   Receipt,
   Search,
   Star,
@@ -62,6 +60,7 @@ import { dayLabel } from '@/lib/model/dates'
 import { money } from '@/lib/model/money'
 import { currentTheme, setTheme } from '@/lib/theme'
 import { lockScroll } from '@/lib/scrollLock'
+import { NavIcon } from '@/components/shared/Glyph'
 import { cn } from '@/lib/utils'
 
 const I = 16
@@ -277,21 +276,21 @@ function Palette({
         'overview',
         'Overview',
         '/',
-        <PieChart size={I} />,
+        <NavIcon name="overview" size={I} />,
         'home month pace this month coming up',
       ),
       go(
         'spending',
         'Spending',
         '/spending',
-        <Receipt size={I} />,
+        <NavIcon name="spending" size={I} />,
         'explore purchases transactions',
       ),
       go(
         'plan',
         'Plan',
         '/plan',
-        <LayoutList size={I} />,
+        <NavIcon name="plan" size={I} />,
         'budget targets take-home pay',
       ),
       go(
@@ -306,7 +305,7 @@ function Palette({
         'accounts',
         'Accounts',
         '/accounts',
-        <Wallet size={I} />,
+        <NavIcon name="accounts" size={I} />,
         'net worth balances equity home loans upload export csv import',
       ),
       go(
@@ -527,7 +526,7 @@ function Palette({
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center px-3 pt-3 sm:pt-[12vh]">
       <div
-        className="palette-scrim absolute inset-0 bg-black/30 backdrop-blur-[2px]"
+        className="palette-scrim absolute inset-0 bg-scrim"
         onClick={onClose}
         aria-hidden
       />
@@ -535,7 +534,7 @@ function Palette({
         role="dialog"
         aria-modal="true"
         aria-label="Search or filter"
-        className="palette-pop relative flex max-h-[85vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_24px_64px_rgb(0_0_0/0.22)] sm:max-h-[70vh]"
+        className="palette-pop relative flex max-h-[85vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-[var(--shadow-soft)] sm:max-h-[70vh]"
       >
         <div className="flex items-center gap-3 border-b border-border px-4 py-3">
           {book.ix.ledger.txns.length === 0 ? (
@@ -559,15 +558,15 @@ function Palette({
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Store, person, over 50, last month, or a page"
-            className="min-w-0 flex-1 bg-transparent text-[16px] font-medium outline-none placeholder:text-muted/70"
+            placeholder="Store, person, over 50, last month"
+            className="min-w-0 flex-1 bg-transparent text-[16px] font-medium !outline-none placeholder:text-muted"
           />
           <Kbd>esc</Kbd>
         </div>
         {lensFilters.length > 0 && (
           <div className="flex flex-wrap items-center gap-1 border-b border-border px-4 py-2">
-            <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-muted">
-              Active filters
+            <span className="mr-1 text-xs font-semibold text-muted">
+              Filters
             </span>
             {lensFilters.map((f) => (
               <LensChip
@@ -590,7 +589,7 @@ function Palette({
             <div
               aria-hidden
               className={cn(
-                'pointer-events-none absolute inset-x-2 rounded-xl bg-accent/10 ring-1 ring-accent/20',
+                'pointer-events-none absolute inset-x-2 rounded-xl bg-accent-soft',
                 glow.animate &&
                   'transition-[transform,height] duration-150 ease-[cubic-bezier(0.2,0.9,0.3,1.15)]',
               )}
@@ -677,13 +676,13 @@ function Palette({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-sunken/60 px-4 py-2 text-[11px] text-muted">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-[11px] text-muted">
           <span className="flex items-center gap-1">
             <Kbd>↑</Kbd>
             <Kbd>↓</Kbd> move
           </span>
           <span className="flex items-center gap-1">
-            <Kbd>↵</Kbd> apply
+            <Kbd>↵</Kbd> choose
           </span>
           <span className="hidden items-center gap-1 sm:flex">
             <Kbd>⇥</Kbd> add &amp; keep typing

@@ -1,6 +1,6 @@
 /**
- * Where the spending comes from: each card or account, colored by whose it
- * is. Selected sources are solid, the rest faded. Tap one to select it.
+ * Where the spending comes from: each card or account. Selected sources are
+ * solid, the rest faded. Tap one to select it; its tooltip says whose it is.
  */
 
 import { barX, defineChart } from '@tanstack/charts'
@@ -9,10 +9,9 @@ import { scaleBand } from '@tanstack/charts/scales/band'
 import { scaleLinear } from '@tanstack/charts/scales/linear'
 import { tooltip } from '@tanstack/charts/tooltip'
 import { useMemo } from 'react'
-import { ChartCard } from './ChartCard'
+import { CHART_COLORS, ChartCard, FAINT_BAR } from './ChartCard'
 import type { SourceShare } from '@/lib/model/breakdown'
 import { dollars } from '@/lib/model/money'
-import { ownerColor } from '@/lib/format'
 
 export function SourceChart({
   sources,
@@ -36,8 +35,7 @@ export function SourceChart({
           x1: () => 0,
           x2: (s) => s.amount / 100,
           key: 'account',
-          // Unselected sources fade (a hex color with alpha).
-          fill: (s) => `${ownerColor(s.owner)}${s.selected ? 'e6' : '40'}`,
+          fill: (s) => (s.selected ? CHART_COLORS.bar : FAINT_BAR),
           inset: 2,
           radius: 2,
         }),
@@ -71,13 +69,7 @@ export function SourceChart({
   }, [sources, perMonth, total])
 
   return (
-    <ChartCard
-      legend={[...new Set(sources.map((s) => s.owner))].map((o) => ({
-        label: o,
-        color: ownerColor(o),
-      }))}
-      headline={<span>Tap an account to filter</span>}
-    >
+    <ChartCard>
       <Chart
         definition={definition}
         height={sources.length * 24 + 28}

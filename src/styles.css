@@ -7,68 +7,147 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
-  Budgy: a quiet ledger. Light is the base; `.dark` on <html> (set before
-  paint from the Member's choice or the device) switches every token.
-  Tags have one color each, used the same everywhere.
+  Budgy, black with blue on it: the iPhone app's colors, by the same names
+  (native/src/ui/palette.rs; src/__tests__/lib/palette.test.ts keeps the two
+  alike, and every color here). Light is the base; `.dark` on <html> (set
+  before paint from the Member's choice or the device) switches every one.
+  Blue is only what's pressed, chosen, focused or under way, and a chart's
+  leading line: grounds, lines and ordinary bars are greys.
 */
 :root {
-  --background: #f6f5f1;
+  --background: #f5f5f6;
   --surface: #ffffff;
-  --sunken: #efeee9;
-  --border: #e4e2db;
-  --foreground: #17191a;
-  --muted: #62676b;
-  --accent: #1f6f5c;
-  --accent-soft: #e3f0ec;
-  --over: #c2412d;
-  --over-soft: #fbe9e5;
-  --planned: #6a4fd1;
-  --planned-soft: #eeeafc;
-  --need: #2f6db5;
-  --nice: #b7791f;
-  --fluff: #c2417a;
-  /* Spending by day, least to most: each step readable under --foreground. */
-  --heat-1: #d3e9e1;
-  --heat-2: #b8dccf;
-  --heat-3: #9dccbb;
-  --heat-4: #73b39d;
-  --heat-5: #4a9a80;
-  /* Liquid glass (the phone's bottom bar): a tinted pane, a bright rim
-     where light catches the top edge, and a soft shadow underneath. */
-  --glass: rgb(255 255 255 / 0.58);
-  --glass-active: rgb(255 255 255 / 0.9);
-  --glass-rim: rgb(255 255 255 / 0.85);
-  --glass-edge: rgb(23 25 26 / 0.08);
-  --glass-shadow:
-    0 10px 30px rgb(23 25 26 / 0.14), 0 2px 6px rgb(23 25 26 / 0.06);
+  --sunken: #eaeaec;
+  --border: #dededf;
+  --foreground: #0a0a0b;
+  --muted: #5d5e62;
+  --accent: #0b4fd8;
+  --good: #0a0a0b;
+  --bar: #85868b;
+  --highlight: #0b4fd8;
+  --accent-soft: #eeeeef;
+  --on-accent: #ffffff;
+  --over: #ca1a01;
+  --over-soft: #fdebe7;
+  --planned: #003e21;
+  --need: #2f6770;
+  --nice: #746022;
+  --fluff: #771a4e;
+  --rim: #c3c4c7;
+  --outline: #cdced1;
+  --key-top: #f8f8f9;
+  --key-edge: #d9d9dc;
+  /* A day’s spending, least to most, and a payday’s mark on one. */
+  --heat-1: #e9e9eb;
+  --heat-2: #d9d9dc;
+  --heat-3: #c8c8cc;
+  --heat-4: #b5b6ba;
+  --heat-5: #86b2fa;
+  --payday: #0b3a96;
+  /* Shares of a whole, kinds of Account, and one kind’s Accounts. */
+  --mix-1: #0b4fd8;
+  --mix-2: #a74f7b;
+  --mix-3: #b3832c;
+  --mix-4: #00545b;
+  --mix-5: #8f3d04;
+  --mix-6: #6d9370;
+  --mix-7: #3781ab;
+  --mix-8: #5b382e;
+  --mix-9: #706e42;
+  --kind-1: #00545b;
+  --kind-2: #8f3d04;
+  --kind-3: #0b4fd8;
+  --kind-4: #6d9370;
+  --kind-5: #b3832c;
+  --kind-6: #3781ab;
+  --kind-7: #a74f7b;
+  --kind-8: #7c7d82;
+  --line-1: #0b4fd8;
+  --line-2: #a74f7b;
+  --line-3: #b3832c;
+  --line-4: #00545b;
+  --line-5: #8f3d04;
+  --line-6: #6d9370;
+  --line-7: #3781ab;
+  --line-8: #7c7d82;
+  --rest: #7c7d82;
+  /* The phone’s bottom bar, and what’s behind a sheet. */
+  --glass: rgb(255 255 255 / 0.74);
+  --glass-rim: rgb(255 255 255 / 0.95);
+  --glass-active: rgb(10 10 11 / 0.07);
+  --glass-active-edge: rgb(10 10 11 / 0.05);
+  --scrim: rgb(0 0 0 / 0.34);
+  --under-key: rgb(10 10 11 / 0.08);
+  --shadow-soft: 0 10px 30px rgb(10 10 11 / 0.12);
+  color-scheme: light;
 }
 
 .dark {
-  --background: #101312;
-  --surface: #171b1a;
-  --sunken: #0c0f0e;
-  --border: #262c2a;
-  --foreground: #edf0ee;
-  --muted: #95a09b;
-  --accent: #5cc4a8;
-  --accent-soft: #15302a;
-  --over: #ff8a73;
-  --over-soft: #3a1d17;
-  --planned: #a995ff;
-  --planned-soft: #241d3d;
-  --need: #7fb2f0;
-  --nice: #e9b35a;
-  --fluff: #f08bb7;
-  --heat-1: #1b2c27;
-  --heat-2: #1b3b33;
-  --heat-3: #1c4c40;
-  --heat-4: #1d5f4e;
-  --heat-5: #1f755e;
-  --glass: rgb(30 36 34 / 0.55);
+  --background: #000000;
+  --surface: #101112;
+  --sunken: #0a0b0c;
+  --border: #28292b;
+  --foreground: #ffffff;
+  --muted: #9c9da1;
+  --accent: #2f7fff;
+  --good: #ffffff;
+  --bar: #7d7e83;
+  --highlight: #c4dbfb;
+  --accent-soft: #1a1b1d;
+  --on-accent: #000000;
+  --over: #fa663e;
+  --over-soft: #331510;
+  --planned: #a2eac4;
+  --need: #6cbfda;
+  --nice: #deb567;
+  --fluff: #bf849f;
+  --rim: #4b4c50;
+  --outline: #3a3b3e;
+  --key-top: #202123;
+  --key-edge: #303134;
+  /* A day’s spending, least to most, and a payday’s mark on one. */
+  --heat-1: #1c1d1f;
+  --heat-2: #2b2c2f;
+  --heat-3: #3b3c40;
+  --heat-4: #4c4d52;
+  --heat-5: #1d57bd;
+  --payday: #c4dbfb;
+  /* Shares of a whole, kinds of Account, and one kind’s Accounts. */
+  --mix-1: #2f7fff;
+  --mix-2: #ea94bb;
+  --mix-3: #f2cb8f;
+  --mix-4: #8fe7dd;
+  --mix-5: #c77532;
+  --mix-6: #96b572;
+  --mix-7: #336ea6;
+  --mix-8: #8d747d;
+  --mix-9: #666825;
+  --kind-1: #8fe7dd;
+  --kind-2: #c77532;
+  --kind-3: #2f7fff;
+  --kind-4: #96b572;
+  --kind-5: #f2cb8f;
+  --kind-6: #336ea6;
+  --kind-7: #ea94bb;
+  --kind-8: #85868b;
+  --line-1: #2f7fff;
+  --line-2: #ea94bb;
+  --line-3: #f2cb8f;
+  --line-4: #8fe7dd;
+  --line-5: #c77532;
+  --line-6: #96b572;
+  --line-7: #336ea6;
+  --line-8: #85868b;
+  --rest: #85868b;
+  /* The phone’s bottom bar, and what’s behind a sheet. */
+  --glass: rgb(23 24 26 / 0.78);
+  --glass-rim: rgb(255 255 255 / 0.13);
   --glass-active: rgb(255 255 255 / 0.12);
-  --glass-rim: rgb(255 255 255 / 0.16);
-  --glass-edge: rgb(255 255 255 / 0.08);
-  --glass-shadow: 0 10px 30px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.3);
+  --glass-active-edge: rgb(255 255 255 / 0.08);
+  --scrim: rgb(0 0 0 / 0.6);
+  --under-key: rgb(0 0 0 / 0.28);
+  --shadow-soft: 0 10px 30px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -79,14 +158,23 @@
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
+  --color-good: var(--good);
+  --color-bar: var(--bar);
+  --color-highlight: var(--highlight);
   --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
   --color-over: var(--over);
   --color-over-soft: var(--over-soft);
   --color-planned: var(--planned);
-  --color-planned-soft: var(--planned-soft);
   --color-need: var(--need);
   --color-nice: var(--nice);
   --color-fluff: var(--fluff);
+  --color-rim: var(--rim);
+  --color-outline: var(--outline);
+  --color-key-top: var(--key-top);
+  --color-key-edge: var(--key-edge);
+  --color-payday: var(--payday);
+  --color-rest: var(--rest);
   --font-sans: 'Figtree', system-ui, -apple-system, sans-serif;
 }
 
@@ -104,25 +192,98 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* The keyboard's place, on anything that doesn't draw its own. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-color: var(--rim) transparent;
+}
+
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'],
+progress {
+  accent-color: var(--accent);
+}
+
 /* Form controls: quiet until touched. In the components layer, so
    utilities (padding, width) still win. */
 @layer components {
+  /* The one thing to do here: filled blue. */
+  .btn-main,
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 10px;
+    font-weight: 600;
+    transition: background-color 120ms;
+  }
+  .btn-main {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .btn-main:hover {
+    background: color-mix(in oklab, var(--accent) 88%, var(--foreground));
+  }
+  /* Anything else to press: blue words in a grey outline. */
+  .btn {
+    border: 1px solid var(--outline);
+    color: var(--accent);
+  }
+  .btn:hover {
+    background: var(--accent-soft);
+  }
+  .btn-main:disabled,
+  .btn:disabled {
+    border-color: transparent;
+    background: var(--accent-soft);
+    color: var(--muted);
+  }
+  /* A group's name, on a rule; its rows follow with lines between. */
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: 12px;
+    border-bottom: 1.5px solid var(--foreground);
+    padding-bottom: 4px;
+    font-size: 15px;
+    line-height: 1.35;
+    font-weight: 700;
+    color: var(--foreground);
+  }
+  /* A row that presses. Under a mouse its ground reaches past its words,
+     which stay in line with the heading's rule. */
+  @media (hover: hover) {
+    .row:hover {
+      background: var(--accent-soft);
+      box-shadow:
+        -8px 0 0 var(--accent-soft),
+        8px 0 0 var(--accent-soft);
+    }
+  }
   /* Liquid glass: blurs and saturates whatever scrolls beneath it. */
   .glass {
     background: var(--glass);
     -webkit-backdrop-filter: blur(22px) saturate(180%);
     backdrop-filter: blur(22px) saturate(180%);
-    border: 1px solid var(--glass-edge);
-    box-shadow:
-      inset 0 1px 0 var(--glass-rim),
-      inset 0 -1px 0 var(--glass-edge),
-      var(--glass-shadow);
+    border: 1px solid var(--glass-rim);
+    box-shadow: var(--shadow-soft);
   }
   .glass-pill {
     background: var(--glass-active);
-    box-shadow:
-      inset 0 1px 0 var(--glass-rim),
-      0 1px 3px rgb(0 0 0 / 0.08);
+    border: 1px solid var(--glass-active-edge);
     transition: transform 380ms cubic-bezier(0.3, 1.35, 0.4, 1);
   }
   @media (prefers-reduced-motion: reduce) {
@@ -131,10 +292,10 @@ body {
     }
   }
   .field {
-    border: 1px solid var(--border);
+    border: 1px solid var(--outline);
     background: var(--surface);
-    border-radius: 6px;
-    padding: 2px 6px;
+    border-radius: 8px;
+    padding: 2px 8px;
     font: inherit;
     font-size: 13px;
     color: var(--foreground);
@@ -145,7 +306,10 @@ body {
     outline-offset: -1px;
   }
   .field.has-value {
-    border-color: var(--planned);
+    border-color: var(--rim);
+  }
+  .field::placeholder {
+    color: var(--muted);
   }
 }
 
@@ -176,7 +340,7 @@ body {
   outline: none;
 }
 .ts-chart:focus-visible {
-  outline: 1.5px solid var(--border);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 0.5rem;
 }

@@ -20,7 +20,7 @@ export function CopyLine({ text, label }: { text: string; label: string }) {
       <div className="flex items-stretch gap-1.5">
         <code
           ref={code}
-          className="min-w-0 flex-1 rounded-lg bg-background px-2 py-1.5 font-mono text-[11px] break-all whitespace-pre-wrap select-all"
+          className="min-w-0 flex-1 rounded-lg bg-sunken px-2 py-1.5 font-mono text-[11px] break-all whitespace-pre-wrap select-all"
         >
           {text}
         </code>
@@ -39,7 +39,7 @@ export function CopyLine({ text, label }: { text: string; label: string }) {
                 setState('select')
               })
           }
-          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-xs font-semibold hover:bg-sunken"
+          className="btn min-h-11 shrink-0 px-3 text-xs"
         >
           {state === 'copied' ? (
             <Check size={14} aria-hidden />

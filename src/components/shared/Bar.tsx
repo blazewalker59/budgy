@@ -2,7 +2,7 @@ import { cn } from '@/lib/utils'
 
 /**
  * Spent against a Target: the bar fills toward the Target and turns red
- * past it.
+ * past it. With no Target there is nothing to fill toward: a plain bar.
  */
 export function Bar({
   spent,
@@ -21,14 +21,14 @@ export function Bar({
   return (
     <div
       className={cn(
-        'relative h-1.5 w-full overflow-hidden rounded-full bg-sunken',
+        'relative h-1 w-full overflow-hidden rounded-full bg-border',
         className,
       )}
     >
       <div
         className={cn(
           'absolute inset-y-0 left-0 rounded-full',
-          over ? 'bg-over' : 'bg-accent',
+          over ? 'bg-over' : target === null ? 'bg-bar' : 'bg-accent',
         )}
         style={{ width: `${(Math.max(spent, 0) / scale) * 100}%` }}
       />

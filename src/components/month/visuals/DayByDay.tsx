@@ -49,7 +49,6 @@ export function DayByDay({
 
   return (
     <ChartCard
-      bare
       caption={
         <span className="inline-flex items-center gap-1">
           Less
@@ -145,7 +144,7 @@ export function DayByDay({
                       {Number(date.slice(8, 10))}
                     </span>
                     {paydays.includes(date) && (
-                      <span className="hidden rounded bg-accent px-1 text-[9px] font-bold text-surface sm:inline">
+                      <span className="hidden rounded bg-payday px-1 text-[9px] font-bold text-on-accent sm:inline">
                         PAY
                       </span>
                     )}
@@ -171,11 +170,11 @@ export function DayByDay({
         })}
       </div>
       {picked ? (
-        <div className="mt-2 rounded-lg bg-sunken p-2 text-xs text-foreground">
+        <div className="mt-3 border-t border-border pt-2 text-xs text-foreground">
           <p className="mb-1 font-semibold">
             {dayLabel(picked)} · {dollars(spentOn(picked))}
           </p>
-          {paydays.includes(picked) && <p className="text-accent">Payday</p>}
+          {paydays.includes(picked) && <p>Payday</p>}
           {bills
             .filter((o) => o.due === picked)
             .map((o) => (
@@ -204,11 +203,7 @@ export function DayByDay({
             ))}
           </ul>
         </div>
-      ) : (
-        <p className="mt-1.5 text-xs text-muted">
-          Tap a day for its purchases and bills. Dashed days are ahead.
-        </p>
-      )}
+      ) : null}
     </ChartCard>
   )
 }
@@ -254,7 +249,7 @@ function Marks({ payday, due }: { payday: boolean; due: Array<Occurrence> }) {
   return (
     <span aria-hidden className="flex items-center gap-0.5 sm:hidden">
       {payday && (
-        <span className="rounded-full bg-accent px-1 text-[9px] leading-tight font-bold text-surface">
+        <span className="rounded-full bg-payday px-1 text-[9px] leading-tight font-bold text-on-accent">
           $
         </span>
       )}

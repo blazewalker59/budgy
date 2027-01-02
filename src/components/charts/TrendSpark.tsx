@@ -9,7 +9,7 @@ import { Chart } from '@tanstack/charts/react'
 import { scaleBand } from '@tanstack/charts/scales/band'
 import { scaleLinear } from '@tanstack/charts/scales/linear'
 import { useMemo } from 'react'
-import { CHART_COLORS } from './ChartCard'
+import { CHART_COLORS, FAINT_BAR } from './ChartCard'
 
 interface Bar {
   key: string
@@ -54,11 +54,10 @@ export function TrendSpark({
             key: 'key',
             fill: (b) =>
               !b.strong
-                ? CHART_COLORS.muted
+                ? FAINT_BAR
                 : b.over
                   ? CHART_COLORS.over
-                  : CHART_COLORS.accent,
-            fillOpacity: 0.9,
+                  : CHART_COLORS.bar,
             radius: 1,
           }),
           ...(target

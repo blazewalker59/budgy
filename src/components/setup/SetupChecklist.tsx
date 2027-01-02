@@ -26,7 +26,7 @@ export function SetupChecklist() {
   return (
     <section
       aria-labelledby="finish-setup"
-      className="space-y-2 rounded-xl border border-accent/40 bg-surface p-3"
+      className="space-y-2 rounded-xl border border-border bg-surface p-3"
     >
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -34,20 +34,20 @@ export function SetupChecklist() {
             Finish setup
           </h2>
           <p className="text-xs text-muted">
-            {progress.settled} of {total} done. A few minutes each.
+            {progress.settled} of {total} done
           </p>
         </div>
         <button
           type="button"
           aria-label="Put setup away"
-          title="Put away (it stays under your account menu)"
+          title="Put away"
           onClick={() => setup.mutate({ dismissed: true })}
-          className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-sunken hover:text-foreground"
+          className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-accent-soft hover:text-foreground"
         >
           <X size={16} aria-hidden />
         </button>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-sunken" aria-hidden>
+      <div className="h-1.5 overflow-hidden rounded-full bg-border" aria-hidden>
         <div
           className="h-full rounded-full bg-accent"
           style={{ width: `${(progress.settled / total) * 100}%` }}
@@ -64,9 +64,7 @@ export function SetupChecklist() {
               <span
                 className={cn(
                   'flex size-5 shrink-0 items-center justify-center rounded-full border',
-                  s.done
-                    ? 'border-accent bg-accent text-surface'
-                    : 'border-border',
+                  s.done ? 'border-good text-good' : 'border-rim',
                 )}
               >
                 {s.done && <Check size={12} aria-hidden />}
@@ -93,7 +91,7 @@ export function SetupChecklist() {
         <Link
           to="/setup"
           search={{ step: progress.next.id }}
-          className="inline-flex min-h-11 items-center rounded-full bg-foreground px-4 text-sm font-semibold text-background"
+          className="btn-main min-h-11 px-4 text-sm"
         >
           Next: {STEP_COPY[progress.next.id].title}
         </Link>

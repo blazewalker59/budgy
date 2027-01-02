@@ -3,6 +3,7 @@
  * lets the Member do it here or jump to where it's done. Back, Skip and
  * Next move along; what's done is read from the Ledger (docs/adr/0013).
  */
+import { useEffect, useRef } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { STEP_COPY, useSetupProgress } from './progress'
@@ -18,6 +19,14 @@ export function SetupScreen({ step: chosen }: { step?: SetupStep }) {
   const setup = useSetup()
   const step = chosen ?? progress.next?.id ?? SETUP_STEPS[0]
   const index = SETUP_STEPS.indexOf(step)
+  // The step that's open is never off the side.
+  const nav = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    const list = nav.current
+    const on = list?.children[index] as HTMLElement | undefined
+    if (list && on)
+      list.scrollLeft = on.offsetLeft - (list.clientWidth - on.clientWidth) / 2
+  }, [index])
   const state = progress.steps[index]
   const go = (to: SetupStep | null) =>
     to
@@ -36,20 +45,20 @@ export function SetupScreen({ step: chosen }: { step?: SetupStep }) {
           </p>
         </div>
         <nav aria-label="Setup steps">
-          <ol className="flex gap-1 overflow-x-auto pb-1">
+          <ol ref={nav} className="relative flex gap-1 overflow-x-auto pb-1">
             {progress.steps.map((s, i) => (
-              <li key={s.id} className="shrink-0">
+              <li key={s.id} className="relative shrink-0">
                 <Link
                   to="/setup"
                   search={{ step: s.id }}
                   aria-current={s.id === step ? 'step' : undefined}
                   className={cn(
                     'flex min-h-11 items-center gap-1 rounded-full border border-border px-3 text-xs font-semibold text-muted',
-                    s.id === step && 'border-foreground text-foreground',
+                    s.id === step && 'border-accent text-accent',
                   )}
                 >
                   {s.done ? (
-                    <Check size={13} className="text-accent" aria-hidden />
+                    <Check size={13} className="text-good" aria-hidden />
                   ) : (
                     <span aria-hidden>{i + 1}</span>
                   )}
@@ -65,20 +74,13 @@ export function SetupScreen({ step: chosen }: { step?: SetupStep }) {
         </nav>
       </header>
 
-      <section
-        aria-labelledby="setup-step"
-        className="space-y-3 rounded-xl border border-border bg-surface p-3"
-      >
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-            Step {index + 1} of {SETUP_STEPS.length}
-            {state.done && <span className="text-accent"> · Done</span>}
-          </p>
-          <h2 id="setup-step" className="text-base font-extrabold">
-            {STEP_COPY[step].title}
-          </h2>
-          <p className="text-sm text-muted">{STEP_COPY[step].detail}</p>
-        </div>
+      <section aria-labelledby="setup-step" className="space-y-4">
+        <h2 id="setup-step" className="head">
+          {STEP_COPY[step].title}
+          {state.done && (
+            <span className="text-xs font-semibold text-good">Done</span>
+          )}
+        </h2>
         <SetupStepView step={step} />
       </section>
 
@@ -87,7 +89,7 @@ export function SetupScreen({ step: chosen }: { step?: SetupStep }) {
           type="button"
           disabled={!before}
           onClick={() => go(before)}
-          className="inline-flex min-h-11 items-center gap-1 rounded-full border border-border px-4 text-sm font-semibold disabled:opacity-40"
+          className="btn min-h-11 px-4 text-sm"
         >
           <ChevronLeft size={15} aria-hidden /> Back
         </button>
@@ -99,7 +101,7 @@ export function SetupScreen({ step: chosen }: { step?: SetupStep }) {
                 setup.mutate({ step, mark: 'skipped' })
                 go(after)
               }}
-              className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted"
+              className="min-h-11 rounded-[10px] px-4 text-sm font-semibold text-accent"
             >
               Skip
             </button>
@@ -112,7 +114,7 @@ export function SetupScreen({ step: chosen }: { step?: SetupStep }) {
                 setup.mutate({ step, mark: 'done' })
               go(after)
             }}
-            className="inline-flex min-h-11 items-center gap-1 rounded-full bg-foreground px-4 text-sm font-semibold text-background"
+            className="btn-main min-h-11 px-4 text-sm"
           >
             {after ? 'Next' : 'Finish'}
             <ChevronRight size={15} aria-hidden />
